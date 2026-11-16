@@ -1,0 +1,315 @@
+/* ==========================================================================
+   Chess DB — design system : tokens et styles de base
+   Thème sombre par défaut ; thème clair via <html data-theme="light">.
+   Règle : les composants n'utilisent QUE ces variables, jamais de couleur en dur.
+   ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* --- Surfaces (du plus profond au plus élevé) --------------------------- */
+  --bg-app: #141517;          /* fond de la fenêtre */
+  --bg-surface: #1c1d20;      /* panneaux, liste de parties */
+  --bg-elevated: #25272b;     /* menus, modales, popovers */
+  --bg-input: #17181b;        /* champs de saisie (légèrement en creux) */
+  --bg-hover: #2a2c31;
+  --bg-active: #33363c;
+  --bg-selected: #213550;     /* ligne sélectionnée, coup courant */
+
+  /* --- Bordures ----------------------------------------------------------- */
+  --border-subtle: #26282c;
+  --border: #34373c;
+  --border-strong: #6a6e76;   /* bord des champs : ≥ 3:1 (WCAG 1.4.11) */
+
+  /* --- Texte -------------------------------------------------------------- */
+  --text-primary: #e7e5e1;
+  --text-secondary: #b3b0a9;
+  --text-muted: #96938b;
+  --text-disabled: #5f5d58;
+  --text-on-accent: #ffffff;
+
+  /* --- Accent et états ---------------------------------------------------- */
+  --accent: #6aa5e6;              /* liens, focus, texte accentué */
+  --accent-solid: #2d6ab0;        /* fond des boutons principaux */
+  --accent-solid-hover: #3576c2;
+  --accent-subtle: rgb(106 165 230 / 0.14);
+  --focus-ring: #6aa5e6;
+
+  --success: #78b867;
+  --success-subtle: rgb(120 184 103 / 0.15);
+  --warning: #e0a84a;
+  --warning-subtle: rgb(224 168 74 / 0.15);
+  --danger: #ea6b60;
+  --danger-solid: #b8382e;
+  --danger-subtle: rgb(234 107 96 / 0.15);
+
+  /* --- Statistiques de résultats (barres blanc / nul / noir) -------------- */
+  --stat-white: #ebe9e4;
+  --stat-draw: #8d8a83;
+  --stat-black: #2b2d32;
+  --stat-border: #4b4f56;
+
+  /* --- Symboles NAG dans la notation -------------------------------------- */
+  --nag-brilliant: #3fc9a8;   /* !! */
+  --nag-good: #72c46f;        /* !  */
+  --nag-interesting: #e27fd8; /* !? */
+  --nag-dubious: #6fb8ea;     /* ?! */
+  --nag-mistake: #e8a53c;     /* ?  */
+  --nag-blunder: #f27a72;     /* ?? */
+
+  /* --- Divers ------------------------------------------------------------- */
+  --scrollbar-thumb: #3d4046;
+  --scrollbar-thumb-hover: #50545b;
+  --overlay: rgb(0 0 0 / 0.55);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.45);
+  --shadow-md: 0 4px 14px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 14px 36px rgb(0 0 0 / 0.55);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-app: #f3f2ef;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #ebeae6;
+  --bg-active: #e0ded9;
+  --bg-selected: #d9e6f6;
+
+  --border-subtle: #e7e5e0;
+  --border: #d4d1ca;
+  --border-strong: #8a877f;
+
+  --text-primary: #1c1d1f;
+  --text-secondary: #4a4945;
+  --text-muted: #69675f;
+  --text-disabled: #a3a09a;
+  --text-on-accent: #ffffff;
+
+  --accent: #1d60ad;
+  --accent-solid: #2462ab;
+  --accent-solid-hover: #1d5496;
+  --accent-subtle: rgb(36 98 171 / 0.1);
+  --focus-ring: #2462ab;
+
+  --success: #3b8531;
+  --success-subtle: rgb(59 133 49 / 0.12);
+  --warning: #93640c;
+  --warning-subtle: rgb(196 140 30 / 0.15);
+  --danger: #bf372d;
+  --danger-solid: #bf372d;
+  --danger-subtle: rgb(191 55 45 / 0.1);
+
+  --stat-white: #ffffff;
+  --stat-draw: #a3a099;
+  --stat-black: #34363b;
+  --stat-border: #aeaba3;
+
+  --nag-brilliant: #0a6e56;
+  --nag-good: #276f25;
+  --nag-interesting: #a2329a;
+  --nag-dubious: #1c669b;
+  --nag-mistake: #8a5600;
+  --nag-blunder: #b42f28;
+
+  --scrollbar-thumb: #c4c1ba;
+  --scrollbar-thumb-hover: #a8a59e;
+  --overlay: rgb(20 20 22 / 0.4);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.08);
+  --shadow-md: 0 4px 14px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 14px 36px rgb(0 0 0 / 0.16);
+}
+
+/* --- Échiquier : indépendant du thème de l'interface ------------------------ */
+:root {
+  --square-light: #ecdab9;
+  --square-dark: #ae8a68;
+  --coord-on-light: #8f6c4c;
+  --coord-on-dark: #f3e6cd;
+  --square-last-move: rgb(178 200 64 / 0.48);
+  --square-selected: rgb(20 85 30 / 0.5);
+  --square-move-dest: rgb(20 85 30 / 0.45);
+  --square-check: #e0402f;
+  --arrow-green: rgb(21 120 27 / 0.8);
+  --arrow-red: rgb(160 32 32 / 0.8);
+  --arrow-blue: rgb(0 60 160 / 0.8);
+  --arrow-yellow: rgb(230 143 0 / 0.8);
+
+  /* Texte posé sur les segments blanc / nul / noir des barres de résultats. */
+  --stat-text-on-light: #1c1d1f;
+  --stat-text-on-dark: #ebe9e4;
+}
+
+/* --- Typographie, espacement, formes, mouvement (communs aux deux thèmes) --- */
+:root {
+  --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+
+  --text-2xs: 11px;   /* légendes, coordonnées */
+  --text-xs: 12px;    /* métadonnées, badges */
+  --text-sm: 13px;    /* corps de texte, tableaux (app dense) */
+  --text-md: 14px;    /* notation, champs */
+  --text-lg: 16px;    /* titres de panneaux */
+  --text-xl: 20px;
+  --text-2xl: 26px;
+
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-full: 999px;
+
+  --control-h-sm: 24px;
+  --control-h: 30px;
+  --row-h: 28px;      /* hauteur fixe des lignes (virtual scroll) */
+  --header-h: 40px;
+
+  --duration-fast: 90ms;
+  --duration: 160ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-modal: 1000;
+  --z-tooltip: 1100;
+  --z-toast: 1200;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration: 0ms;
+  }
+}
+
+/* ==========================================================================
+   Styles de base
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+}
+h1 { font-size: var(--text-2xl); }
+h2 { font-size: var(--text-xl); }
+h3 { font-size: var(--text-lg); }
+h4 { font-size: var(--text-md); }
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent-subtle);
+}
+
+code,
+kbd {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+kbd {
+  display: inline-block;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+/* Chiffres alignés : Elo, dates, numéros de coups, compteurs. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

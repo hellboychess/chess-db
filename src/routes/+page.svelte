@@ -1,13 +1,15 @@
 <script lang="ts">
-  // Page provisoire (étape 4) : vérifie que le backend répond.
-  // L'interface réelle arrive aux étapes 5 à 8 (design system, échiquier, liste).
+  // Page provisoire : vérifie que le backend répond.
+  // L'interface réelle arrive aux étapes 6 à 8 (échiquier, liste, intégration).
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
+  import Badge from "$lib/components/ui/Badge.svelte";
 
   type DatabaseInfo = { path: string; games: number; players: number; events: number };
 
   let info = $state<DatabaseInfo | null>(null);
   let error = $state("");
+  const fmt = (n: number) => n.toLocaleString("fr-FR");
 
   onMount(async () => {
     try {
@@ -23,36 +25,42 @@
   {#if error}
     <p class="error">{error}</p>
   {:else if info}
-    <p>{info.games.toLocaleString("fr-FR")} parties · {info.players.toLocaleString("fr-FR")} joueurs · {info.events.toLocaleString("fr-FR")} tournois</p>
-    <p class="muted">{info.path}</p>
+    <div class="stats">
+      <Badge>{fmt(info.games)} parties</Badge>
+      <Badge>{fmt(info.players)} joueurs</Badge>
+      <Badge>{fmt(info.events)} tournois</Badge>
+    </div>
+    <p class="muted path">{info.path}</p>
   {:else}
     <p class="muted">Ouverture de la base…</p>
   {/if}
   <p class="muted">
-    Backend prêt. Ouvrez la console (clic droit → Inspecter) et utilisez
-    <code>window.__TAURI__.core.invoke</code> : <code>get_database_info</code>, <code>import_pgn</code>,
-    <code>get_games</code>, <code>get_game</code>.
+    Backend prêt. Console (clic droit → Inspecter) : <code>window.__TAURI__.core.invoke</code> avec
+    <code>get_database_info</code>, <code>import_pgn</code>, <code>get_games</code>, <code>get_game</code>.
   </p>
+  <p><a href="/design">Voir le design system →</a></p>
 </main>
 
 <style>
-  :global(body) {
-    margin: 0;
-    font-family: system-ui, sans-serif;
-    background: #1e1e1e;
-    color: #e6e6e6;
-  }
   main {
-    padding: 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
     max-width: 60rem;
+    padding: var(--space-8) var(--space-6);
   }
-  .muted {
-    color: #9a9a9a;
+  .stats {
+    display: flex;
+    gap: var(--space-2);
+  }
+  .path {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
   }
   .error {
-    color: #ff6b6b;
+    color: var(--danger);
   }
   code {
-    color: #c9d1ff;
+    color: var(--accent);
   }
 </style>

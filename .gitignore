@@ -11,3 +11,6 @@ vite.config.ts.timestamp-*
 
 # Données de test volumineuses
 /testdata/
+
+# Plugins Claude installÃ©s localement (hors projet)
+/plugins/

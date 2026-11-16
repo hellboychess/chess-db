@@ -195,6 +195,11 @@
     if (g) onopen?.(g.id, i);
   }
 
+  /** Recharge la liste (après un import : la base a changé). */
+  export function refresh() {
+    retry();
+  }
+
   /** Rend le focus clavier à la liste (retour depuis la vue d'une partie). */
   export function focus() {
     grid?.focus({ preventScroll: true });
@@ -356,7 +361,7 @@
           <button class="link" onclick={clearFilters}>Effacer les filtres</button>
         {:else}
           <p>La base est vide.</p>
-          <p class="muted">Importez un fichier PGN avec la commande <code>import_pgn</code> (voir le README).</p>
+          <p class="muted">Ajoutez des parties avec « Importer un PGN ».</p>
         {/if}
       </div>
     {/if}

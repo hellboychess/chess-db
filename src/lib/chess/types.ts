@@ -59,3 +59,27 @@ export type GameQuery = {
 };
 
 export type GamesPage = { total: number; offset: number; games: GameHeader[] };
+
+/** Évènement `import-progress` (toutes les 4096 parties et à la fin). */
+export type ImportProgress = {
+  games: number;
+  gamesWithErrors: number;
+  bytesRead: number;
+  totalBytes: number;
+  elapsedMs: number;
+};
+
+export type ImportReport = {
+  games: number;
+  plies: number;
+  gamesWithErrors: number;
+  /** Premières anomalies (numéro interne de la partie, à partir de 0). */
+  errorSamples: { gameId: number; message: string }[];
+  newPlayers: number;
+  newEvents: number;
+  newSites: number;
+  bytesRead: number;
+  elapsedMs: number;
+  /** Erreur de lecture qui a arrêté l'import ; les parties précédentes sont conservées. */
+  fatal: string | null;
+};

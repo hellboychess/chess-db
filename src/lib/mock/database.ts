@@ -3,7 +3,16 @@
 // contrat des commandes get_database_info / get_games / get_game, y compris
 // filtres et tris, et un léger délai réseau pour voir les états de chargement.
 
-import type { DatabaseInfo, Game, GameHeader, GameQuery, GamesPage, SortKey } from "$lib/chess/types";
+import type {
+  DatabaseInfo,
+  Game,
+  GameHeader,
+  GameQuery,
+  GamesPage,
+  ImportProgress,
+  ImportReport,
+  SortKey,
+} from "$lib/chess/types";
 import demoGame from "$lib/chess/demo-game.json";
 
 const COUNT = 300_000;
@@ -122,4 +131,42 @@ export async function getGame(id: number): Promise<Game> {
   if (!header) throw new Error(`Partie ${id} introuvable`);
   // Les coups sont toujours ceux de la partie de démonstration.
   return { ...(demoGame as Game), header: { ...header, plycount: demoGame.moves.length } };
+}
+
+export async function pickPgnFile(): Promise<string | null> {
+  await delay();
+  return String.raw`C:\Parties\exemple.pgn`;
+}
+
+/** Simule un import de 120 000 parties en 3 s ; la base fictive ne change pas. */
+export async function importPgn(_path: string, onProgress: (p: ImportProgress) => void): Promise<ImportReport> {
+  const games = 120_000;
+  const totalBytes = 104_000_000;
+  const steps = 30;
+  for (let i = 1; i <= steps; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    onProgress({
+      games: Math.round((games * i) / steps),
+      gamesWithErrors: Math.floor((3 * i) / steps),
+      bytesRead: Math.round((totalBytes * i) / steps),
+      totalBytes,
+      elapsedMs: i * 100,
+    });
+  }
+  return {
+    games,
+    plies: games * 82,
+    gamesWithErrors: 3,
+    errorSamples: [
+      { gameId: 4211, message: "coup « Nxe5 » refusé au demi-coup 37 : illegal san" },
+      { gameId: 58730, message: "coup « O-O » refusé au demi-coup 18 : illegal san" },
+      { gameId: 101992, message: "FEN invalide : 8/8/8/8 w - - 0 1" },
+    ],
+    newPlayers: 8_412,
+    newEvents: 1_207,
+    newSites: 650,
+    bytesRead: totalBytes,
+    elapsedMs: 3000,
+    fatal: null,
+  };
 }

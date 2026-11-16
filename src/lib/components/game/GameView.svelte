@@ -6,6 +6,8 @@
   import { tick, type Snippet } from "svelte";
   import Board from "$lib/components/board/Board.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
+  import { saveSettings, settings } from "$lib/settings.svelte";
   import { figurine, givesCheck } from "$lib/chess/notation";
   import type { Color } from "$lib/chess/board";
   import type { Game } from "$lib/chess/types";
@@ -110,6 +112,7 @@
     <div class="board-wrap">
       <Board
         {fen}
+        pieceSet={settings.pieceSet}
         {orientation}
         lastMove={current?.uci ?? null}
         check={current ? givesCheck(current.san) : false}
@@ -207,6 +210,17 @@
 
     <footer class="source">
       {@render footer?.()}
+      <label class="pieces">
+        Figurines
+        <select
+          value={settings.pieceSet}
+          onchange={(e) => ((settings.pieceSet = e.currentTarget.value as PieceSetId), saveSettings())}
+        >
+          {#each Object.entries(pieceSets) as [id, set] (id)}
+            <option value={id}>{set.name}</option>
+          {/each}
+        </select>
+      </label>
       <p class="muted keys">
         <kbd>←</kbd> <kbd>→</kbd> coup par coup, <kbd>↑</kbd> <kbd>↓</kbd> début et fin, <kbd>F</kbd> retourner{#if position},
           <kbd>Page↑</kbd> <kbd>Page↓</kbd> partie précédente ou suivante{/if}{#if onback}, <kbd>Échap</kbd> liste{/if}.
@@ -402,6 +416,21 @@
     padding: var(--space-4);
   }
 
+  .pieces {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-secondary);
+  }
+  .pieces select {
+    height: var(--control-h-sm);
+    padding: 0 var(--space-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-size: var(--text-xs);
+  }
   .source {
     display: flex;
     flex-direction: column;

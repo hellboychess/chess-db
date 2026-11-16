@@ -10,6 +10,7 @@
   import GameList from "$lib/components/games/GameList.svelte";
   import GameView from "$lib/components/game/GameView.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import ImportDialog from "$lib/components/import/ImportDialog.svelte";
   import { getDatabaseInfo, getGame, inTauri } from "$lib/api";
   import type { DatabaseInfo, Game, GameQuery } from "$lib/chess/types";
 
@@ -21,13 +22,22 @@
   const fmt = (n: number) => n.toLocaleString("fr-FR");
   const filtered = $derived(!!(query.player || query.white || query.black || query.event));
 
-  onMount(async () => {
+  async function loadInfo() {
     try {
       info = await getDatabaseInfo();
+      infoError = "";
     } catch (e) {
       infoError = String(e);
     }
-  });
+  }
+  onMount(loadInfo);
+
+  // --- Import ---
+  let importer: ImportDialog;
+  function onImported() {
+    loadInfo();
+    list.refresh();
+  }
 
   // --- Partie ouverte ---
   let list: GameList;
@@ -100,6 +110,8 @@
       />
     </label>
 
+    <Button variant="primary" onclick={() => importer.start()}>Importer un PGN</Button>
+
     <nav class="links">
       <a href="/viewer">Visionneuse</a>
       <a href="/design">Design system</a>
@@ -114,6 +126,8 @@
     <p class="note muted">Aperçu hors de l'app : base fictive de 300 000 parties.</p>
   {/if}
 </div>
+
+<ImportDialog bind:this={importer} onimported={onImported} />
 
 {#if opened}
   <section class="game-layer" aria-label="Partie">

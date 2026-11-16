@@ -23,6 +23,7 @@ fn database_dir(app: &tauri::App) -> Result<PathBuf, Box<dyn std::error::Error>>
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = database_dir(app)?;
             let db = Database::open(&dir)?;

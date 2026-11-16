@@ -234,6 +234,19 @@
       <stop offset="30%" style:stop-color="var(--square-check)" stop-opacity="0.85" />
       <stop offset="100%" style:stop-color="var(--square-check)" stop-opacity="0" />
     </radialGradient>
+    {#if set.gradient}
+      <linearGradient
+        id="{uid}-pieces"
+        gradientUnits="userSpaceOnUse"
+        x1={set.gradient.x1}
+        y1={set.gradient.y1}
+        x2={set.gradient.x2}
+        y2={set.gradient.y2}
+      >
+        <stop offset="0" stop-color="#fff" />
+        <stop offset="1" stop-color="#fff" stop-opacity="0" />
+      </linearGradient>
+    {/if}
   </defs>
 
   <!-- Cases -->
@@ -276,9 +289,14 @@
   <g aria-hidden="true">
     {#each pieces as p (p.id)}
       <g class="piece" style:transform="translate({col(p.square)}px, {row(p.square)}px)">
-        <svg width="1" height="1" viewBox="0 0 {set.viewBox} {set.viewBox}">
+        <svg width="1" height="1" viewBox="0 0 {set.viewBox} {set.viewBox}" fill-rule={set.fillRule}>
           {#each set.pieces[p.code] as path, i (i)}
-            <path fill={path.fill} d={path.d} />
+            <path
+              fill={path.fill === "gradient" ? `url(#${uid}-pieces)` : path.fill}
+              stroke={path.stroke}
+              stroke-width={path.strokeWidth}
+              d={path.d}
+            />
           {/each}
         </svg>
       </g>

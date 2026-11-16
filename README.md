@@ -43,9 +43,17 @@ await invoke('import_pgn', { path: 'C:\\chemin\\vers\\fichier.pgn' });
 // → { games, plies, gamesWithErrors, errorSamples, newPlayers, newEvents, newSites, bytesRead, elapsedMs, fatal }
 stop();
 
-await invoke('get_games', { page: 0, pageSize: 100 });   // pageSize ≤ 1000
-// → { total, page, pageSize, games: [{ id, white, black, whiteElo, blackElo, event, site,
-//                                      date, round, result, eco, plycount, hasError }] }
+await invoke('get_games', {
+  query: { player: 'carlsen', event: 'tata', sort: 'date', descending: true },
+  offset: 0, limit: 200,                                  // limit ≤ 1000
+});
+// query (facultatif) : player (Blancs ou Noirs), white, black, event — sous-chaînes
+//   sans casse ni accents ; sort : id | white | black | whiteElo | blackElo | result
+//   | event | date | eco | plycount ; descending.
+// → { total, offset, games: [{ id, white, black, whiteElo, blackElo, event, site,
+//                              date, round, result, eco, plycount, hasError }] }
+// La liste filtrée et triée est gardée en cache : les tranches suivantes ne coûtent
+// que la lecture des en-têtes.
 
 await invoke('get_game', { id: 42 });
 // → { header, fen, startFen,
@@ -54,12 +62,19 @@ await invoke('get_game', { id: 42 });
 
 ## Interface
 
-- `/viewer` — visionneuse : échiquier SVG (figurines Alpha), navigation
+- `/` — liste des parties : défilement virtualisé (seules les lignes visibles sont
+  dans le DOM, chargement par blocs de 200), tri au clic sur les en-têtes, filtres
+  Blancs / Noirs / Tournoi et recherche de joueur, ↑ ↓ Page↑ Page↓ Origine Fin,
+  Entrée ou double-clic pour ouvrir la partie.
+- `/viewer?id=N` — visionneuse : échiquier SVG (figurines Alpha), navigation
   ← → (coup par coup), ↑ ↓ ou Origine/Fin (début, fin), F (retourner),
   clic droit pour dessiner cercles et flèches (Maj = rouge, Alt = bleu,
-  Maj+Alt = jaune). Hors de Tauri (aperçu Vite), elle affiche une partie de
-  démonstration générée par `cargo run --example game_json -- <fichier.pgn>`.
+  Maj+Alt = jaune).
 - `/design` — référence du design system.
+
+Hors de Tauri (aperçu Vite), `src/lib/api.ts` répond avec une base fictive de
+300 000 parties (`src/lib/mock/database.ts`) ; les coups sont ceux de la partie de
+démonstration générée par `cargo run --example game_json -- <fichier.pgn>`.
 
 Licence des figurines : voir `src/lib/chess/pieces/LICENSES.md`
 (Alpha : usage personnel non commercial uniquement).

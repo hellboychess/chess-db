@@ -17,6 +17,7 @@ use std::time::Instant;
 
 use chess_db_lib::parser::{self, MAX_PLIES, movecode};
 use chess_db_lib::storage::Database;
+use chess_db_lib::storage::query::{GameQuery, QueryCache, SortKey};
 use pgn_reader::{RawTag, Reader, SanPlus, Visitor};
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, Position};
@@ -201,6 +202,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let t = Instant::now();
     let page = db.headers(db.len() / 2, 500);
     let page_ms = t.elapsed().as_secs_f64() * 1000.0;
+    // Requêtes de la liste de parties (cache neuf à chaque fois : temps à froid).
+    let sample_player = db.header(db.len() / 2).map(|h| h.white).unwrap_or_default();
+    let surname = sample_player.split(',').next().unwrap_or("").trim().to_owned();
+    let queries = [
+        ("tri par date ↓", GameQuery { sort: SortKey::Date, descending: true, ..Default::default() }),
+        ("tri par Blancs", GameQuery { sort: SortKey::White, ..Default::default() }),
+        ("filtre joueur", GameQuery { player: surname.clone(), ..Default::default() }),
+        ("filtre + tri Elo", GameQuery { player: surname.clone(), sort: SortKey::WhiteElo, ..Default::default() }),
+    ];
+    let mut query_lines = Vec::new();
+    for (name, q) in &queries {
+        let t = Instant::now();
+        let n = QueryCache::default().run(&db, q).len();
+        query_lines.push(format!("    {name:<17}: {:.1} ms ({} parties)", t.elapsed().as_secs_f64() * 1000.0, fmt_int(n as u64)));
+    }
+
     let t = Instant::now();
     let sample = db.game(db.len() / 2)?;
     let game_ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -217,6 +234,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("    Page de 500 en-têtes : {page_ms:.2} ms ({} lignes)", page.len());
     println!("    get_game (1 partie)  : {game_ms:.3} ms");
+    println!("  Requêtes (joueur « {surname} ») :");
+    for l in &query_lines {
+        println!("{l}");
+    }
     println!(
         "    Fidélité        : {} — {} parties comparées au rejeu de référence, {} écart(s)",
         if ok { "OK" } else { "ÉCHEC" },

@@ -1,9 +1,10 @@
 <script lang="ts">
   // Visionneuse : une partie sur l'échiquier, navigation au clavier et liste des coups.
-  // Dans l'app, ouvre une partie de la base par son numéro ; dans un simple navigateur
-  // (aperçu Vite, sans backend), affiche une partie de démonstration.
-  import { invoke } from "@tauri-apps/api/core";
+  // `/viewer?id=N` ouvre la partie N (numéro interne, à partir de 0) ; sans paramètre,
+  // la première partie de la base, ou la partie de démonstration si la base est vide.
+  import { page } from "$app/state";
   import { onMount, tick } from "svelte";
+  import { getDatabaseInfo, getGame, inTauri } from "$lib/api";
   import Board from "$lib/components/board/Board.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Input from "$lib/components/ui/Input.svelte";
@@ -11,8 +12,6 @@
   import type { Color } from "$lib/chess/board";
   import type { Game } from "$lib/chess/types";
   import demoGame from "$lib/chess/demo-game.json";
-
-  const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
   let game = $state<Game>(demoGame as Game);
   let isDemo = $state(true);
@@ -80,7 +79,8 @@
     loading = true;
     loadError = "";
     try {
-      game = await invoke<Game>("get_game", { id });
+      game = await getGame(id);
+      gameId = String(id + 1);
       isDemo = false;
       ply = 0;
     } catch (e) {
@@ -101,13 +101,15 @@
   }
 
   onMount(async () => {
+    const requested = Number(page.url.searchParams.get("id") ?? NaN);
+    if (Number.isInteger(requested) && requested >= 0) {
+      await openGame(requested);
+      return;
+    }
     if (!inTauri) return;
     try {
-      const info = await invoke<{ games: number }>("get_database_info");
-      if (info.games > 0) {
-        gameId = "1";
-        await openGame(0);
-      }
+      const info = await getDatabaseInfo();
+      if (info.games > 0) await openGame(0);
     } catch {
       /* base indisponible : on garde la partie de démonstration */
     }
@@ -160,6 +162,7 @@
   </div>
 
   <aside class="panel">
+    <nav class="back"><a href="/">Retour aux parties</a></nav>
     <header class="players">
       <div class="player">
         <span class="swatch white" aria-hidden="true"></span>
@@ -279,6 +282,10 @@
     overflow: hidden;
   }
 
+  .back {
+    padding: var(--space-2) var(--space-4) 0;
+    font-size: var(--text-sm);
+  }
   .players {
     display: flex;
     flex-direction: column;

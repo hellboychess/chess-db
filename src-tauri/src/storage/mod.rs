@@ -10,6 +10,7 @@
 //! nombre (import interrompu) est tronqué : la base reste cohérente.
 
 pub mod interner;
+pub mod query;
 pub mod record;
 
 use std::cell::Cell;

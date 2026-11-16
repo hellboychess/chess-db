@@ -5,7 +5,7 @@
 //! const { invoke } = window.__TAURI__.core;
 //! await invoke('get_database_info');
 //! await invoke('import_pgn', { path: 'C:\\chess\\twic.pgn' });
-//! await invoke('get_games', { page: 0, pageSize: 100 });
+//! await invoke('get_games', { query: { player: 'carlsen', sort: 'date', descending: true }, offset: 0, limit: 200 });
 //! await invoke('get_game', { id: 42 });
 //! ```
 //! L'import émet l'évènement `import-progress` (voir [`ImportProgressEvent`]).
@@ -20,6 +20,7 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::storage::query::{GameQuery, QueryCache};
 use crate::storage::{Database, Game, GameHeader, ImportProgress, ImportReport};
 
 pub const IMPORT_PROGRESS_EVENT: &str = "import-progress";
@@ -28,6 +29,8 @@ pub const MAX_PAGE_SIZE: usize = 1000;
 pub struct AppState {
     pub db: Mutex<Database>,
     pub dir: PathBuf,
+    /// Dernière requête de la liste de parties (voir [`QueryCache`]).
+    pub query_cache: Mutex<QueryCache>,
 }
 
 /// Erreur renvoyée au JS : la promesse `invoke` est rejetée avec ce message.
@@ -95,20 +98,32 @@ pub async fn import_pgn(app: AppHandle, path: String) -> CmdResult<ImportReport>
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GamesPage {
+    /// Nombre de parties satisfaisant la requête.
     pub total: u64,
-    pub page: u64,
-    pub page_size: usize,
+    pub offset: u64,
     pub games: Vec<GameHeader>,
 }
 
-/// Liste paginée des en-têtes (pages numérotées à partir de 0, au plus 1000 lignes).
-/// Les filtres viendront avec la liste de parties (étape 7) et l'index SQLite.
+/// Tranche `[offset, offset + limit)` de la liste filtrée et triée (au plus 1000 lignes).
+/// La requête complète est mise en cache : faire défiler la liste ne relance ni
+/// filtre ni tri, seuls les en-têtes de la tranche sont lus.
 #[tauri::command]
-pub async fn get_games(state: State<'_, AppState>, page: u64, page_size: usize) -> CmdResult<GamesPage> {
-    let page_size = page_size.clamp(1, MAX_PAGE_SIZE);
+pub async fn get_games(
+    state: State<'_, AppState>,
+    query: Option<GameQuery>,
+    offset: u64,
+    limit: usize,
+) -> CmdResult<GamesPage> {
+    let limit = limit.clamp(1, MAX_PAGE_SIZE);
     let db = lock_db(&state)?;
-    let start = page.saturating_mul(page_size as u64);
-    Ok(GamesPage { total: db.len(), page, page_size, games: db.headers(start, page_size) })
+    let ids = {
+        let mut cache = state.query_cache.lock().unwrap_or_else(|p| p.into_inner());
+        cache.run(&db, &query.unwrap_or_default())
+    };
+    let start = (offset as usize).min(ids.len());
+    let end = start.saturating_add(limit).min(ids.len());
+    let games = ids[start..end].iter().filter_map(|&id| db.header(id as u64)).collect();
+    Ok(GamesPage { total: ids.len() as u64, offset, games })
 }
 
 /// Partie complète (en-tête, FEN de départ éventuelle, coups SAN).

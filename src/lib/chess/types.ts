@@ -32,3 +32,30 @@ export type Game = {
   startFen: string;
   moves: GameMove[];
 };
+
+export type DatabaseInfo = { path: string; games: number; players: number; events: number };
+
+export type SortKey =
+  | "id"
+  | "white"
+  | "black"
+  | "whiteElo"
+  | "blackElo"
+  | "result"
+  | "event"
+  | "date"
+  | "eco"
+  | "plycount";
+
+/** Filtres (sous-chaînes, sans casse ni accents) et tri de la liste de parties. */
+export type GameQuery = {
+  /** Joueur, avec les Blancs ou les Noirs. */
+  player?: string;
+  white?: string;
+  black?: string;
+  event?: string;
+  sort?: SortKey;
+  descending?: boolean;
+};
+
+export type GamesPage = { total: number; offset: number; games: GameHeader[] };

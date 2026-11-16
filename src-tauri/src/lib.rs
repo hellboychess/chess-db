@@ -26,7 +26,7 @@ pub fn run() {
         .setup(|app| {
             let dir = database_dir(app)?;
             let db = Database::open(&dir)?;
-            app.manage(AppState { db: Mutex::new(db), dir });
+            app.manage(AppState { db: Mutex::new(db), dir, query_cache: Mutex::default() });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -1,37 +1,72 @@
 <script lang="ts">
-  // Panneau Échiquier : l'échiquier, à la plus grande taille que permet le panneau,
-  // et les boutons de navigation dans la partie.
+  // Panneau Échiquier : l'échiquier jouable, à la plus grande taille que permet
+  // le panneau, et les boutons de navigation dans la partie.
   // Molette sur l'échiquier : vers le bas coup suivant, vers le haut coup précédent.
+  // Quand le coup suivant a des variantes, un menu les propose : la molette ou
+  // ↑ ↓ choisissent, un clic, Entrée ou → jouent, ← ou Échap referment.
   import Board from "$lib/components/board/Board.svelte";
   import { settings } from "$lib/settings.svelte";
+  import { legalMoves } from "$lib/api";
   import { commentShapes, figurine, givesCheck } from "$lib/chess/notation";
   import { STARTING_FEN } from "$lib/chess/board";
+  import type { PositionMoves } from "$lib/chess/types";
   import type { GameSession } from "$lib/game/session.svelte";
 
   let { session }: { session: GameSession } = $props();
 
   const node = $derived(session.node);
+  const fen = $derived(node?.fen ?? STARTING_FEN);
   const shapes = $derived(
     commentShapes(node ? [...(node.commentsBefore ?? []), ...(node.commentsAfter ?? [])] : []),
   );
-  const ply = $derived(
-    !node || session.current === 0 ? "Départ" : `${node.number}${node.white ? "." : "…"} ${figurine(node.san)}`,
-  );
+  const moveLabel = (n: number) => {
+    const m = session.nodes[n];
+    return `${m.number}${m.white ? "." : "…"} ${figurine(m.san)}`;
+  };
+  const ply = $derived(!node || session.current === 0 ? "Départ" : moveLabel(session.current));
 
-  // Les petits défilements (pavé tactile) s'accumulent jusqu'à un cran.
+  // --- Coups légaux de la position affichée (calculés côté Rust, gardés en cache) ---
+  let position = $state<PositionMoves | null>(null);
+  const cache = new Map<string, PositionMoves>();
+  let request = 0;
+  $effect(() => {
+    const f = fen;
+    const hit = cache.get(f);
+    if (hit) {
+      position = hit;
+      return;
+    }
+    position = null;
+    const n = ++request;
+    legalMoves(f)
+      .then((p) => {
+        if (cache.size > 200) cache.clear();
+        cache.set(f, p);
+        if (n === request) position = p;
+      })
+      .catch(() => n === request && (position = { fen: f, moves: [] }));
+  });
+
+  // --- Molette ---
   let boardWrap: HTMLDivElement;
   let wheelAcc = 0;
   $effect(() => {
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return; // zoom du navigateur
       e.preventDefault();
+      // Un cran de souris = un coup ; les petits deltas (pavé tactile) s'additionnent.
       const delta = e.deltaMode === 0 ? e.deltaY : e.deltaY * 50;
       wheelAcc = Math.abs(delta) >= 50 ? delta : wheelAcc + delta;
-      if (Math.abs(wheelAcc) >= 50) {
-        if (wheelAcc > 0) session.forward();
-        else session.back();
-        wheelAcc = 0;
-      }
+      if (Math.abs(wheelAcc) < 50) return;
+      const down = wheelAcc > 0;
+      wheelAcc = 0;
+      const c = session.choice;
+      if (c) {
+        // Menu ouvert : la molette parcourt les variantes ; vers le haut depuis la première, il se referme.
+        if (!down && c.index === 0) session.cancelChoice();
+        else session.moveChoice(down ? 1 : -1);
+      } else if (down) session.forward();
+      else session.back();
     };
     boardWrap.addEventListener("wheel", onWheel, { passive: false });
     return () => boardWrap.removeEventListener("wheel", onWheel);
@@ -42,7 +77,7 @@
   <div class="fit">
     <div class="board-wrap" bind:this={boardWrap}>
       <Board
-        fen={node?.fen ?? STARTING_FEN}
+        {fen}
         pieceSet={settings.pieceSet}
         coordinates={settings.coordinates}
         animate={settings.animate}
@@ -51,8 +86,34 @@
         check={!!node && givesCheck(node.san)}
         arrows={shapes.arrows}
         circles={shapes.circles}
+        moves={session.game && position?.fen === fen ? position.moves : null}
+        onmove={(m) => session.play(m)}
+        onundo={session.undo}
         label="Échiquier, {!node || session.current === 0 ? 'position de départ' : `après ${node.san}`}"
       />
+
+      {#if session.choice}
+        {@const c = session.choice}
+        <div class="choice" role="listbox" aria-label="Variantes">
+          {#each c.options as n, i (n)}
+            <!-- Clavier : ↑ ↓ Entrée gérés par la fenêtre (le focus reste où il est). -->
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <div
+              id="choice-{i}"
+              role="option"
+              tabindex="-1"
+              aria-selected={i === c.index}
+              class="option"
+              class:active={i === c.index}
+              onclick={() => session.confirm(i)}
+              onpointerenter={() => session.moveChoice(i - c.index)}
+            >
+              <span class="san">{moveLabel(n)}</span>
+              {#if i === 0}<span class="tag">suite</span>{/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
   </div>
 
@@ -63,7 +124,9 @@
     <button class="nav" onclick={session.back} disabled={session.atStart} aria-label="Coup précédent" title="Coup précédent (←)">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5 4.5 8l6 4.5z" /></svg>
     </button>
-    <span class="ply tabular" aria-live="polite">{ply}</span>
+    <span class="ply tabular" aria-live="polite">
+      {ply}{#if position?.end && position.fen === fen}<span class="end">{" · "}{position.end}</span>{/if}
+    </span>
     <button class="nav" onclick={session.forward} disabled={session.atEnd} aria-label="Coup suivant" title="Coup suivant (→)">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 11.5 8l-6 4.5z" /></svg>
     </button>
@@ -92,7 +155,48 @@
     align-items: flex-start;
   }
   .board-wrap {
+    position: relative;
     width: min(100cqw, 100cqh);
+  }
+
+  /* Menu des variantes, au centre de l'échiquier. */
+  .choice {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: var(--z-dropdown);
+    min-width: 9rem;
+    max-height: 70%;
+    overflow-y: auto;
+    padding: var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-lg);
+    transform: translate(-50%, -50%);
+  }
+  .option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    height: 28px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-sans), "Segoe UI Symbol";
+    font-size: var(--text-md);
+    cursor: pointer;
+  }
+  .option.active {
+    background: var(--accent-solid);
+    color: var(--text-on-accent);
+  }
+  .tag {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+  .option.active .tag {
+    color: inherit;
   }
 
   .controls {
@@ -139,5 +243,9 @@
     text-align: center;
     color: var(--text-secondary);
     font-size: var(--text-sm);
+  }
+  .end {
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
   }
 </style>

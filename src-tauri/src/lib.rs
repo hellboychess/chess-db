@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod parser;
+pub mod position;
 pub mod storage;
 
 use std::path::PathBuf;
@@ -60,6 +61,8 @@ pub fn run() {
             commands::import_pgn,
             commands::get_games,
             commands::get_game,
+            commands::legal_moves,
+            commands::check_position,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

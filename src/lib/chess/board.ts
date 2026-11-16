@@ -1,5 +1,5 @@
 // Utilitaires d'affichage : lecture de FEN, cases, suivi des pièces d'une position à l'autre.
-// Aucune règle du jeu ici : la légalité est vérifiée côté Rust (shakmaty).
+// Aucune règle du jeu ici : la légalité est calculée côté Rust (shakmaty).
 
 import type { PieceCode } from "./pieces";
 
@@ -51,6 +51,27 @@ export function parsePlacement(fen: string): Placement {
     if (file !== 8) throw new Error(`FEN invalide : ${fen}`);
   });
   return out;
+}
+
+/** Premier champ de la FEN pour un placement. */
+export function placementToFen(placement: Placement): string {
+  const rows: string[] = [];
+  for (let rank = 7; rank >= 0; rank--) {
+    let row = "";
+    let empty = 0;
+    for (let file = 0; file < 8; file++) {
+      const p = placement.get(rank * 8 + file);
+      if (!p) {
+        empty++;
+        continue;
+      }
+      if (empty) row += empty;
+      empty = 0;
+      row += p[0] === "w" ? p[1] : p[1].toLowerCase();
+    }
+    rows.push(row + (empty ? empty : ""));
+  }
+  return rows.join("/");
 }
 
 /** Camp au trait (deuxième champ de la FEN). */

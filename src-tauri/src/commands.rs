@@ -7,6 +7,8 @@
 //! await invoke('import_pgn', { path: 'C:\\chess\\twic.pgn' });
 //! await invoke('get_games', { query: { player: 'carlsen', sort: 'date', descending: true }, offset: 0, limit: 200 });
 //! await invoke('get_game', { id: 42 });
+//! await invoke('legal_moves', { fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' });
+//! await invoke('check_position', { fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1' });
 //! ```
 //! L'import émet l'évènement `import-progress` (voir [`ImportProgressEvent`]).
 //!
@@ -134,4 +136,16 @@ pub async fn get_games(
 #[tauri::command]
 pub async fn get_game(state: State<'_, AppState>, id: u64) -> CmdResult<Game> {
     lock_db(&state)?.game(id).map_err(|e| e.to_string())
+}
+
+/// Coups légaux d'une position, avec le SAN et la FEN atteinte (échiquier interactif).
+#[tauri::command]
+pub async fn legal_moves(fen: String) -> CmdResult<crate::position::PositionMoves> {
+    crate::position::legal_moves(&fen)
+}
+
+/// Vérifie une position saisie ; renvoie la FEN corrigée ou la raison du refus.
+#[tauri::command]
+pub async fn check_position(fen: String) -> CmdResult<crate::position::CheckedPosition> {
+    crate::position::check_position(&fen)
 }

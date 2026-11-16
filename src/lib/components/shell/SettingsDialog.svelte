@@ -55,6 +55,14 @@
       </fieldset>
 
       <fieldset>
+        <legend>Navigation</legend>
+        <label class="check">
+          <input type="checkbox" bind:checked={settings.variationMenu} />
+          Choisir la variante en avançant (molette, →)
+        </label>
+      </fieldset>
+
+      <fieldset>
         <legend>Liste des parties</legend>
         <div class="segmented">
           <label><input type="radio" bind:group={settings.listDensity} value="compact" /> Compacte</label>

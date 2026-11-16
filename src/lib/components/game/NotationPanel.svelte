@@ -47,7 +47,7 @@
 <!-- Un coup cliquable : figurines, appréciation en couleur, autres symboles. -->
 {#snippet move(n: number, prefix: string, cls: string)}
   {@const nags = splitNags(nodes[n].nags)}
-  <button class={cls} data-n={n} onclick={() => session.go(n)}>
+  <button class={cls} class:provisional={nodes[n].provisional} data-n={n} onclick={() => session.go(n)}>
     {#if prefix}<span class="mnum tabular">{prefix}</span>{/if}<span class="san">{label(n)}</span
     >{#if nags.move}<span class="nag nag-{nags.move.kind}">{nags.move.symbol}</span>{/if}{#each nags.others as o, i (i)}<span
         class="nag-other"
@@ -72,7 +72,10 @@
 <section class="notation" aria-label="Notation">
   {#if game}
     {@const h = game.header}
-    <header class="players">
+    <header class="players" class:blank={session.blank}>
+      {#if session.blank}
+        <p class="player"><span class="name">{h.white}</span></p>
+      {:else}
       <p class="player">
         <span class="swatch white" aria-hidden="true"></span>
         <span class="name">{name(h.white)}</span>
@@ -83,7 +86,11 @@
         <span class="name">{name(h.black)}</span>
         <span class="elo tabular">{elo(h.blackElo)}</span>
       </p>
+      {/if}
     </header>
+    {#if session.edited}
+      <p class="edited" role="status">Coups ajoutés en italique : non enregistrés, perdus en changeant de partie.</p>
+    {/if}
 
     <div class="moves" bind:this={moveList} role="region" aria-label="Coups de la partie">
       {#each intro as c, i (i)}
@@ -162,6 +169,21 @@
     color: var(--text-muted);
     font-size: var(--text-sm);
     font-weight: var(--weight-regular);
+  }
+  .players.blank {
+    grid-template-columns: 1fr;
+  }
+  .edited {
+    flex: none;
+    padding: var(--space-1) var(--space-3);
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--accent-subtle);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+  .provisional {
+    font-style: italic;
+    color: var(--accent) !important;
   }
   .swatch {
     width: 9px;

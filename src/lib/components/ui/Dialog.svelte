@@ -9,10 +9,20 @@
     open?: boolean;
     width?: string;
     children: Snippet;
-    /** Boutons supplémentaires, à gauche de « Fermer ». */
+    /** Boutons supplémentaires, avant « Fermer » (ordre Windows : OK puis Annuler). */
     actions?: Snippet;
+    closeLabel?: string;
+    closeVariant?: "primary" | "secondary";
   };
-  let { title, open = $bindable(false), width = "30rem", children, actions }: Props = $props();
+  let {
+    title,
+    open = $bindable(false),
+    width = "30rem",
+    children,
+    actions,
+    closeLabel = "Fermer",
+    closeVariant = "primary",
+  }: Props = $props();
 
   const uid = $props.id();
   let dialog: HTMLDialogElement;
@@ -36,7 +46,7 @@
     <div class="body">{@render children()}</div>
     <div class="actions">
       {@render actions?.()}
-      <Button variant="primary" onclick={() => dialog.close()}>Fermer</Button>
+      <Button variant={closeVariant} onclick={() => dialog.close()}>{closeLabel}</Button>
     </div>
   </div>
 </dialog>

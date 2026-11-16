@@ -4,12 +4,14 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  CheckedPosition,
   DatabaseInfo,
   Game,
   GameQuery,
   GamesPage,
   ImportProgress,
   ImportReport,
+  PositionMoves,
 } from "$lib/chess/types";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -29,6 +31,18 @@ export async function getGames(query: GameQuery, offset: number, limit: number):
 export async function getGame(id: number): Promise<Game> {
   if (inTauri) return invoke<Game>("get_game", { id });
   return (await mock()).getGame(id);
+}
+
+/** Coups légaux de la position `fen`. */
+export async function legalMoves(fen: string): Promise<PositionMoves> {
+  if (inTauri) return invoke<PositionMoves>("legal_moves", { fen });
+  return (await import("$lib/mock/movegen")).legalMoves(fen);
+}
+
+/** Vérifie une position saisie ; la promesse est rejetée avec la raison du refus. */
+export async function checkPosition(fen: string): Promise<CheckedPosition> {
+  if (inTauri) return invoke<CheckedPosition>("check_position", { fen });
+  return (await import("$lib/mock/movegen")).checkPosition(fen);
 }
 
 /** Choix d'un fichier PGN à importer ; `null` si l'utilisateur annule. */

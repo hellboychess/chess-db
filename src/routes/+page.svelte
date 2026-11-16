@@ -16,10 +16,11 @@
   import ImportDialog from "$lib/components/import/ImportDialog.svelte";
   import MenuBar, { type Menu } from "$lib/components/shell/MenuBar.svelte";
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
+  import SetupDialog from "$lib/components/shell/SetupDialog.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
   import { getDatabaseInfo, getGame, inTauri } from "$lib/api";
-  import { GameSession } from "$lib/game/session.svelte";
+  import { GameSession, blankGame } from "$lib/game/session.svelte";
   import { layout, layoutDefaults, resetLayout } from "$lib/layout.svelte";
   import { rowHeight, settings } from "$lib/settings.svelte";
   import type { DatabaseInfo, GameQuery } from "$lib/chess/types";
@@ -63,9 +64,9 @@
   let loadTimer: ReturnType<typeof setTimeout> | undefined;
 
   function onSelect(id: number, index: number) {
-    const same = selection?.id === id;
     selection = { id, index };
-    if (same && session.game) return;
+    // Déjà affichée (une nouvelle partie ou une position saisie, elles, sont remplacées).
+    if (session.game?.header.id === id) return;
     // Petite attente : en maintenant ↓ dans la liste, seule la dernière partie est chargée.
     clearTimeout(loadTimer);
     const n = ++request;
@@ -84,9 +85,23 @@
     }, 60);
   }
 
+  $effect(() => {
+    session.variationMenu = settings.variationMenu;
+  });
+
+  /** Partie hors base, à jouer à la souris : depuis le début ou une position saisie. */
+  function showBlank(fen?: string, title?: string) {
+    clearTimeout(loadTimer);
+    request++;
+    loadingGame = false;
+    gameError = "";
+    session.load(blankGame(fen, title));
+    focusGame();
+  }
+
   // Liste vide (base vide, filtres sans résultat) : plus de partie affichée.
   $effect(() => {
-    if (total === 0) {
+    if (total === 0 && !session.blank) {
       clearTimeout(loadTimer);
       request++;
       selection = null;
@@ -126,6 +141,7 @@
 
   // --- Dialogues ---
   let settingsOpen = $state(false);
+  let setupOpen = $state(false);
   let helpOpen = $state(false);
   let aboutOpen = $state(false);
 
@@ -153,6 +169,9 @@
     {
       label: "Partie",
       items: [
+        { label: "Nouvelle partie", shortcut: "Ctrl+N", run: () => showBlank() },
+        { label: "Saisir une position…", shortcut: "Ctrl+E", run: () => (setupOpen = true) },
+        "separator",
         { label: "Partie précédente", shortcut: "Page↑", run: () => stepGame(-1), disabled: !hasPrev },
         { label: "Partie suivante", shortcut: "Page↓", run: () => stepGame(1), disabled: !hasNext },
         "separator",
@@ -160,6 +179,7 @@
         { label: "Coup précédent", shortcut: "←", run: session.back, disabled: session.atStart },
         { label: "Coup suivant", shortcut: "→", run: session.forward, disabled: session.atEnd },
         { label: "Fin de la ligne", shortcut: "Fin", run: session.end, disabled: session.atEnd },
+        { label: "Reprendre le coup", shortcut: "Clic droit", run: session.undo, disabled: session.atStart },
         { label: "Variante précédente", shortcut: "Maj+↑", run: () => session.sibling(-1), disabled: !hasGame },
         { label: "Variante suivante", shortcut: "Maj+↓", run: () => session.sibling(1), disabled: !hasGame },
         "separator",
@@ -192,6 +212,26 @@
     },
   ]);
 
+  // --- Menu des variantes : ses touches passent avant la liste et les champs ---
+  function onKeydownCapture(e: KeyboardEvent) {
+    if (!session.choice || e.ctrlKey || e.altKey || e.metaKey) return;
+    if ((e.target as Element | null)?.closest?.("dialog, [role='menubar']")) return;
+    const actions: Record<string, () => void> = {
+      ArrowDown: () => session.moveChoice(1),
+      ArrowUp: () => session.moveChoice(-1),
+      Enter: () => session.confirm(),
+      ArrowRight: () => session.confirm(),
+      ArrowLeft: session.cancelChoice,
+      Escape: session.cancelChoice,
+    };
+    const action = actions[e.key];
+    if (action) {
+      e.preventDefault();
+      e.stopPropagation();
+      action();
+    }
+  }
+
   // --- Raccourcis de la fenêtre ---
   function onKeydown(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
@@ -206,6 +246,8 @@
       "Ctrl+,": () => (settingsOpen = true),
       "Ctrl+f": () => (search.focus(), search.select()),
       "Ctrl+Shift+C": copyFen,
+      "Ctrl+n": () => showBlank(),
+      "Ctrl+e": () => (setupOpen = true),
       F1: () => (helpOpen = true),
       F10: () => menubar.focusMenu(),
     };
@@ -274,7 +316,7 @@
   );
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} onkeydowncapture={onKeydownCapture} />
 
 <div class="app">
   <header class="top">
@@ -295,6 +337,9 @@
       <span class="sep" aria-hidden="true"></span>
       <button class="tool" onclick={session.flip} aria-label="Retourner l'échiquier" title="Retourner l'échiquier (F)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.5v10.5M2.5 10.5 5 13l2.5-2.5M11 13.5V3M8.5 5.5 11 3l2.5 2.5" /></svg>
+      </button>
+      <button class="tool" onclick={() => (setupOpen = true)} aria-label="Saisir une position" title="Saisir une position (Ctrl+E)">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11" /></svg>
       </button>
       <button class="tool" onclick={copyFen} disabled={!hasGame} aria-label="Copier la position (FEN)" title="Copier la position, en FEN (Ctrl+Maj+C)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5" /></svg>
@@ -419,6 +464,11 @@
 
 <ImportDialog bind:this={importer} bind:status={task} onimported={onImported} />
 <SettingsDialog bind:open={settingsOpen} />
+<SetupDialog
+  bind:open={setupOpen}
+  initial={session.node?.fen}
+  onapply={(fen) => showBlank(fen, "Position saisie")}
+/>
 
 <Dialog title="Raccourcis clavier" bind:open={helpOpen} width="34rem">
   <dl class="keys">
@@ -427,12 +477,16 @@
     <dt><kbd>Maj</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Variante précédente, suivante au même coup</dd>
     <dt>Molette</dt><dd>Sur l'échiquier : avancer ou reculer d'un coup</dd>
     <dt><kbd>F</kbd></dt><dd>Retourner l'échiquier</dd>
-    <dt>Clic droit</dt><dd>Sur l'échiquier : cercle, ou flèche en glissant (<kbd>Maj</kbd> rouge, <kbd>Alt</kbd> bleu)</dd>
+    <dt>Clic, glisser</dt><dd>Sur l'échiquier : jouer un coup (un coup absent de la partie devient une variante provisoire)</dd>
+    <dt>Clic droit</dt><dd>Sur l'échiquier : reprendre le coup ; glisser : flèche, <kbd>Ctrl</kbd>+clic droit : cercle (<kbd>Maj</kbd> rouge, <kbd>Alt</kbd> bleu)</dd>
+    <dt>Menu des variantes</dt><dd>Molette ou <kbd>↑</kbd> <kbd>↓</kbd> pour choisir, <kbd>Entrée</kbd> ou <kbd>→</kbd> pour jouer, <kbd>Échap</kbd> ou <kbd>←</kbd> pour fermer</dd>
     <dt><kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Partie précédente, suivante (dans la liste : page par page)</dd>
     <dt><kbd>Entrée</kbd></dt><dd>Dans la liste : passer à la partie (↑ ↓ y vont au début et à la fin)</dd>
     <dt><kbd>Échap</kbd></dt><dd>Revenir à la liste</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>F</kbd></dt><dd>Rechercher un joueur</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>I</kbd></dt><dd>Importer un PGN</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>Nouvelle partie (jouer depuis la position initiale)</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>Saisir une position</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>C</kbd></dt><dd>Copier la position (FEN)</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>,</kbd></dt><dd>Paramètres</dd>
     <dt><kbd>F10</kbd> · <kbd>Alt</kbd>+lettre</dt><dd>Menus (<kbd>Alt</kbd>+<kbd>F</kbd> Fichier, <kbd>Alt</kbd>+<kbd>P</kbd> Partie…)</dd>

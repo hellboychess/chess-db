@@ -20,6 +20,8 @@ export type Settings = {
   /** Glissement des pièces d'une case à l'autre. */
   animate: boolean;
   listDensity: ListDensity;
+  /** En avançant sur un coup qui a des variantes, proposer de choisir la suite. */
+  variationMenu: boolean;
 };
 
 export const boardColorNames: Record<BoardColors, string> = {
@@ -36,6 +38,7 @@ export const defaults: Settings = {
   coordinates: true,
   animate: true,
   listDensity: "compact",
+  variationMenu: true,
 };
 
 /** Hauteur d'une ligne de la liste de parties, en px. */
@@ -60,6 +63,7 @@ function load(): Settings {
     coordinates: typeof raw.coordinates === "boolean" ? raw.coordinates : defaults.coordinates,
     animate: typeof raw.animate === "boolean" ? raw.animate : defaults.animate,
     listDensity: oneOf(raw.listDensity, ["compact", "comfortable"], defaults.listDensity),
+    variationMenu: typeof raw.variationMenu === "boolean" ? raw.variationMenu : defaults.variationMenu,
   };
 }
 

@@ -36,6 +36,8 @@ export type MoveNode = {
   commentsBefore?: string[];
   /** Commentaires après le coup ; sur le nœud 0, commentaire d'introduction. */
   commentsAfter?: string[];
+  /** Coup joué sur l'échiquier, absent de la base (variante provisoire, non enregistrée). */
+  provisional?: boolean;
 };
 
 export type Game = {
@@ -107,3 +109,24 @@ export type ImportReport = {
   /** Erreur de lecture qui a arrêté l'import ; les parties précédentes sont conservées. */
   fatal: string | null;
 };
+
+/** Un coup légal et la position qu'il donne (commande `legal_moves`). */
+export type LegalMove = {
+  uci: string;
+  san: string;
+  from: string;
+  to: string;
+  /** Pièce de promotion (`q`, `r`, `b`, `n`). */
+  promotion?: "q" | "r" | "b" | "n";
+  fen: string;
+};
+
+export type PositionMoves = {
+  fen: string;
+  moves: LegalMove[];
+  /** Fin de partie atteinte : `mat`, `pat`, `matériel insuffisant`. */
+  end?: string;
+};
+
+/** Position saisie, vérifiée et corrigée (commande `check_position`). */
+export type CheckedPosition = { fen: string; warnings: string[] };

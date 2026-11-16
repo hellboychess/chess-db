@@ -10,8 +10,10 @@
   type Props = {
     /** Appelé dès que l'import est terminé (même partiellement) : la base a changé. */
     onimported?: (report: ImportReport) => void;
+    /** Tâche en cours, pour la barre d'état (« Import de x.pgn : 42 % »), vide sinon. */
+    status?: string;
   };
-  let { onimported }: Props = $props();
+  let { onimported, status = $bindable("") }: Props = $props();
 
   type Phase =
     | { kind: "idle" }
@@ -74,6 +76,12 @@
     const rate = p.elapsedMs > 0 ? (p.games / p.elapsedMs) * 1000 : 0;
     const remaining = share && share > 0.02 ? (p.elapsedMs * (1 - share)) / share : null;
     return { share, rate, remaining };
+  });
+
+  $effect(() => {
+    status = running
+      ? `Import de ${running.file}${stats?.share != null ? ` : ${Math.floor(stats.share * 100)} %` : "…"}`
+      : "";
   });
 </script>
 

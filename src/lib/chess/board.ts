@@ -9,6 +9,8 @@ export type Square = number;
 
 export const FILES = "abcdefgh";
 
+export const STARTING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
 export const squareName = (sq: Square) => `${FILES[sq % 8]}${Math.floor(sq / 8) + 1}`;
 
 export function parseSquare(name: string): Square | null {

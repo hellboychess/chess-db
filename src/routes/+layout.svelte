@@ -1,12 +1,26 @@
 <script lang="ts">
   import "@fontsource-variable/inter";
   import "../app.css";
-  import { onMount } from "svelte";
-  import { applyTheme, storedTheme } from "$lib/theme";
+  import { saveSettings, settings } from "$lib/settings.svelte";
+  import { layout, saveLayout } from "$lib/layout.svelte";
 
   let { children } = $props();
 
-  onMount(() => applyTheme(storedTheme()));
+  // Thème et couleurs de l'échiquier : attributs de <html>, lus par app.css.
+  $effect(() => {
+    document.documentElement.dataset.theme = settings.theme;
+    document.documentElement.dataset.board = settings.boardColors;
+  });
+
+  // Préférences et disposition enregistrées à chaque modification.
+  $effect(() => {
+    JSON.stringify(settings);
+    saveSettings();
+  });
+  $effect(() => {
+    JSON.stringify(layout);
+    saveLayout();
+  });
 </script>
 
 {@render children()}

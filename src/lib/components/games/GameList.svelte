@@ -1,8 +1,3 @@
-<script lang="ts" module>
-  /** Hauteur d'une ligne, en px : doit rester égale à --row-h. */
-  export const ROW_H = 28;
-</script>
-
 <script lang="ts">
   // Liste de parties virtualisée : seules les lignes visibles existent dans le DOM,
   // et les en-têtes sont chargés par blocs de 200 au fil du défilement.
@@ -18,11 +13,16 @@
     query: GameQuery;
     /** Nombre de parties correspondant à la requête (null pendant le premier chargement). */
     total?: number | null;
-    /** Ouverture d'une partie (Entrée, double-clic) : son numéro et sa place dans la liste. */
+    /** Hauteur d'une ligne, en px (densité choisie dans les Paramètres). */
+    rowHeight?: number;
+    /** Partie sélectionnée (clic, flèches) : son numéro et sa place dans la liste. */
+    onselect?: (id: number, index: number) => void;
+    /** Entrée ou double-clic sur une partie. */
     onopen?: (id: number, index: number) => void;
   };
 
-  let { query = $bindable(), total = $bindable(null), onopen }: Props = $props();
+  let { query = $bindable(), total = $bindable(null), rowHeight = 22, onselect, onopen }: Props = $props();
+  const ROW_H = $derived(rowHeight);
 
   const uid = $props.id();
   const BLOCK = 200;
@@ -182,6 +182,18 @@
   let selected = $state(0);
   const selectedRow = $derived(row(selected));
 
+  // Signale la partie sélectionnée dès que sa ligne est chargée.
+  $effect(() => {
+    const g = selectedRow;
+    if (g) untrack(() => onselect?.(g.id, selected));
+  });
+
+  // Changement de densité : la ligne sélectionnée reste en vue.
+  $effect(() => {
+    void ROW_H;
+    untrack(() => select(selected));
+  });
+
   function select(i: number) {
     if (count === 0) return;
     selected = Math.max(0, Math.min(count - 1, i));
@@ -264,6 +276,7 @@
 <div
   bind:this={grid}
   class="list"
+  style:--row-h="{ROW_H}px"
   role="grid"
   aria-label="Parties"
   aria-rowcount={count + 2}
@@ -361,7 +374,7 @@
           <button class="link" onclick={clearFilters}>Effacer les filtres</button>
         {:else}
           <p>La base est vide.</p>
-          <p class="muted">Ajoutez des parties avec « Importer un PGN ».</p>
+          <p class="muted">Ajoutez des parties avec Fichier › Importer un PGN (<kbd>Ctrl</kbd>+<kbd>I</kbd>).</p>
         {/if}
       </div>
     {/if}
@@ -404,7 +417,7 @@
     background: var(--bg-surface);
   }
   .head .cols {
-    height: var(--header-h);
+    height: 26px;
   }
   .head .cell {
     padding: 0 var(--space-1);
@@ -414,7 +427,7 @@
     align-items: center;
     gap: var(--space-1);
     max-width: 100%;
-    height: var(--control-h-sm);
+    height: 22px;
     padding: 0 var(--space-1);
     border: 0;
     border-radius: var(--radius-sm);
@@ -460,14 +473,14 @@
   }
 
   .filters {
-    padding-bottom: var(--space-2);
+    padding-bottom: var(--space-1);
   }
   .filters .cell {
     padding: 0 var(--space-1);
   }
   .filter {
     width: 100%;
-    height: var(--control-h-sm);
+    height: 22px;
     padding: 0 var(--space-1-5);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);

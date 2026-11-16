@@ -2,7 +2,7 @@
   // Référence visuelle du design system (route de développement : /design).
   // Toutes les couleurs affichées sont lues depuis les variables CSS du thème actif.
   import { onMount, tick } from "svelte";
-  import { applyTheme, storedTheme, type Theme } from "$lib/theme";
+  import { settings, type Theme } from "$lib/settings.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Input from "$lib/components/ui/Input.svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
@@ -18,7 +18,7 @@
     { title: "Échiquier", tokens: ["square-light", "square-dark", "coord-on-light", "coord-on-dark", "square-check"] },
   ];
 
-  let theme = $state<Theme>("dark");
+  const theme = $derived(settings.theme);
   let values = $state<Record<string, string>>({});
   let search = $state("");
 
@@ -31,12 +31,11 @@
   }
 
   function setTheme(t: Theme) {
-    theme = t;
-    applyTheme(t);
+    settings.theme = t;
     readTokens();
   }
 
-  onMount(() => setTheme(storedTheme()));
+  onMount(readTokens);
 
   // Mini-échiquier : dernier coup e2-e4, roi blanc en échec en e1, destinations depuis g1.
   const files = ["a", "b", "c", "d", "e", "f", "g", "h"];

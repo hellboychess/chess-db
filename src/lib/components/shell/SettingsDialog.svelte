@@ -1,0 +1,185 @@
+<script lang="ts">
+  // Fenêtre Paramètres : chaque changement s'applique et s'enregistre aussitôt.
+  import Dialog from "$lib/components/ui/Dialog.svelte";
+  import Button from "$lib/components/ui/Button.svelte";
+  import Board from "$lib/components/board/Board.svelte";
+  import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
+  import { boardColorNames, defaults, settings, type BoardColors } from "$lib/settings.svelte";
+
+  let { open = $bindable(false) }: { open?: boolean } = $props();
+
+  const preview = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
+  const swatches: Record<BoardColors, [string, string]> = {
+    brown: ["#ecdab9", "#ae8a68"],
+    blue: ["#dee3e6", "#8ca2ad"],
+    green: ["#ebecd0", "#779556"],
+    grey: ["#d9d9d9", "#9a9a9a"],
+  };
+</script>
+
+<Dialog title="Paramètres" bind:open width="40rem">
+  <div class="layout">
+    <div class="fields">
+      <fieldset>
+        <legend>Thème de l'interface</legend>
+        <div class="segmented">
+          <label><input type="radio" bind:group={settings.theme} value="dark" /> Sombre</label>
+          <label><input type="radio" bind:group={settings.theme} value="light" /> Clair</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Échiquier</legend>
+        <label class="row">
+          <span>Figurines</span>
+          <select bind:value={settings.pieceSet}>
+            {#each Object.entries(pieceSets) as [id, set] (id)}
+              <option value={id as PieceSetId}>{set.name}</option>
+            {/each}
+          </select>
+        </label>
+        <div class="row" role="radiogroup" aria-label="Couleurs des cases">
+          <span>Cases</span>
+          <div class="swatches">
+            {#each Object.entries(boardColorNames) as [id, name] (id)}
+              {@const [light, dark] = swatches[id as BoardColors]}
+              <label class="swatch" title={name}>
+                <input type="radio" bind:group={settings.boardColors} value={id} aria-label={name} />
+                <span class="chip" style:--l={light} style:--d={dark}></span>
+              </label>
+            {/each}
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" bind:checked={settings.coordinates} /> Coordonnées sur les bords</label>
+        <label class="check"><input type="checkbox" bind:checked={settings.animate} /> Glissement des pièces</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Liste des parties</legend>
+        <div class="segmented">
+          <label><input type="radio" bind:group={settings.listDensity} value="compact" /> Compacte</label>
+          <label><input type="radio" bind:group={settings.listDensity} value="comfortable" /> Aérée</label>
+        </div>
+      </fieldset>
+
+      <p class="muted hint">La taille de l'échiquier se règle en déplaçant les séparateurs entre les panneaux.</p>
+    </div>
+
+    <div class="preview" aria-hidden="true">
+      <Board
+        fen={preview}
+        pieceSet={settings.pieceSet}
+        coordinates={settings.coordinates}
+        lastMove="d1h5"
+        drawable={false}
+        animate={false}
+        label="Aperçu"
+      />
+    </div>
+  </div>
+
+  {#snippet actions()}
+    <Button variant="ghost" onclick={() => Object.assign(settings, defaults)}>Valeurs par défaut</Button>
+  {/snippet}
+</Dialog>
+
+<style>
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 13rem;
+    gap: var(--space-6);
+    align-items: start;
+  }
+  .fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  legend {
+    margin-bottom: var(--space-2);
+    padding: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 6rem 1fr;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  select {
+    justify-self: start;
+    min-width: 10rem;
+    height: var(--control-h);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-input);
+  }
+  .check,
+  .segmented label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+  }
+  .segmented {
+    display: flex;
+    gap: var(--space-5);
+  }
+  input[type="radio"],
+  input[type="checkbox"] {
+    margin: 0;
+    accent-color: var(--accent-solid);
+  }
+
+  .swatches {
+    display: flex;
+    gap: var(--space-2);
+  }
+  .swatch {
+    position: relative;
+    cursor: pointer;
+  }
+  .swatch input {
+    position: absolute;
+    opacity: 0;
+  }
+  .chip {
+    display: block;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    background: conic-gradient(var(--d) 0 25%, var(--l) 0 50%, var(--d) 0 75%, var(--l) 0);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .swatch input:checked + .chip {
+    box-shadow:
+      0 0 0 2px var(--bg-elevated),
+      0 0 0 4px var(--accent);
+  }
+  .swatch input:focus-visible + .chip {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 4px;
+  }
+  .hint {
+    font-size: var(--text-xs);
+  }
+
+  @media (max-width: 640px) {
+    .layout {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

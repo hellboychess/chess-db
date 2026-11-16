@@ -142,6 +142,26 @@
   --stat-text-on-dark: #ebe9e4;
 }
 
+/* Couleurs de l'échiquier au choix (Paramètres) ; « Bois » est la valeur ci-dessus. */
+[data-board="blue"] {
+  --square-light: #dee3e6;
+  --square-dark: #8ca2ad;
+  --coord-on-light: #6b818c;
+  --coord-on-dark: #eef1f3;
+}
+[data-board="green"] {
+  --square-light: #ebecd0;
+  --square-dark: #779556;
+  --coord-on-light: #5f7a42;
+  --coord-on-dark: #f0f1dc;
+}
+[data-board="grey"] {
+  --square-light: #d9d9d9;
+  --square-dark: #9a9a9a;
+  --coord-on-light: #777777;
+  --coord-on-dark: #f0f0f0;
+}
+
 /* --- Typographie, espacement, formes, mouvement (communs aux deux thèmes) --- */
 :root {
   --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;

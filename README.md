@@ -65,8 +65,10 @@ await invoke('get_games', {
 // que la lecture des en-têtes.
 
 await invoke('get_game', { id: 42 });
-// → { header, fen, startFen,
-//     moves: [{ san: 'e4', uci: 'e2e4', fen: '<position après le coup>' }, …] }
+// → { header, fen, startFen, tags: [['Annotator', '…'], …],
+//     nodes: [{ parent, children, san, uci, fen, number, white,
+//               nags?, commentsBefore?, commentsAfter? }, …] }
+// nodes[0] = position de départ ; children[0] = suite de la ligne, les autres = variantes.
 ```
 
 ## Interface
@@ -80,10 +82,13 @@ await invoke('get_game', { id: 42 });
   Entrée ou double-clic ouvre la partie par-dessus la liste (échiquier + notation),
   qui garde ses filtres, son tri et sa position. Dans la partie : Page↑ Page↓ pour
   la partie précédente / suivante de la liste, Échap ou retour arrière pour revenir.
-- `/viewer?id=N` — la même vue, seule : échiquier SVG (figurines Alpha), navigation
-  ← → (coup par coup), ↑ ↓ ou Origine/Fin (début, fin), F (retourner),
-  clic droit pour dessiner cercles et flèches (Maj = rouge, Alt = bleu,
-  Maj+Alt = jaune). Figurines Alpha ou Merida (choix mémorisé).
+- `/viewer?id=N` — la même vue, seule : échiquier SVG, notation complète
+  (variantes en retrait, commentaires, NAG en symboles, flèches et cercles `[%cal]`
+  `[%csl]` des commentaires sur l'échiquier). Navigation : ← → coup par coup,
+  ↑ / Origine début, ↓ / Fin fin de la ligne, Maj+↑ / Maj+↓ variante précédente ou
+  suivante au même coup, clic sur un coup, molette sur l'échiquier, F retourner ;
+  clic droit pour dessiner
+  (Maj = rouge, Alt = bleu, Maj+Alt = jaune). Figurines Alpha ou Merida.
 - `/design` — référence du design system.
 
 Hors de Tauri (aperçu Vite), `src/lib/api.ts` répond avec une base fictive de
@@ -100,7 +105,7 @@ Licence des figurines : voir `src/lib/chess/pieces/LICENSES.md`
 | Import | 13,0 s (2,3 M parties/min) | 8,3 s (0,95 M parties/min) |
 | Taille de la base / taille du PGN | 18,2 % | 55,0 % (commentaires : 142 Mo) |
 | Réouverture de la base | 17 ms | 44 ms |
-| Ouverture d'une partie (`get_game`) | 0,13 ms | 0,19 ms |
+| Ouverture d'une partie (`get_game`, arbre des coups) | 0,13 ms | 0,26 ms en moyenne |
 | Liste triée par date / par Blancs | 14 ms / 79 ms | 4 ms / 63 ms |
 | Filtre joueur, avec tri Elo | 2,1 ms / 3,7 ms | 1,3 ms / 1,9 ms |
 | Aller-retour PGN → base → PGN | aucun écart | aucun écart |

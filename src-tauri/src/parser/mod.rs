@@ -12,6 +12,7 @@
 pub mod annot;
 pub mod fields;
 pub mod movecode;
+pub mod tree;
 pub mod write;
 
 use std::io::{self, Read};

@@ -266,7 +266,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let h = &sample.header;
-    let preview: Vec<&str> = sample.moves.iter().take(12).map(|m| m.san.as_str()).collect();
+    let preview: Vec<&str> = sample.sans().into_iter().take(12).collect();
     println!(
         "\nExemple (partie n° {}) : {} ({}) – {} ({}), {} {} ronde {}, {} [{}] {} demi-coups\n    {} …",
         h.id, h.white, h.white_elo, h.black, h.black_elo, h.event, h.date, h.round, h.result, h.eco, h.plycount,

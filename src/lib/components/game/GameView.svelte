@@ -1,14 +1,17 @@
 <script lang="ts">
-  // Vue d'une partie : échiquier, navigation dans les coups, notation et en-tête.
-  // Raccourcis (hors champs de saisie) : ← → coup par coup, ↑ ↓ / Origine Fin
-  // début et fin, F retourner l'échiquier ; avec une liste de parties :
+  // Vue d'une partie : échiquier, navigation dans l'arbre des coups, notation
+  // (variantes, commentaires, NAG) et en-tête.
+  // Raccourcis (hors champs de saisie) : ← → coup par coup dans la ligne suivie,
+  // ↑ / Origine début de partie, ↓ / Fin fin de la ligne, Maj+↑ / Maj+↓ variante
+  // précédente / suivante au même coup, F retourner l'échiquier ; avec une liste :
   // Page↑ Page↓ partie précédente / suivante, Échap retour à la liste.
   import { tick, type Snippet } from "svelte";
   import Board from "$lib/components/board/Board.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
   import { saveSettings, settings } from "$lib/settings.svelte";
-  import { figurine, givesCheck } from "$lib/chess/notation";
+  import { commentShapes, figurine, givesCheck, splitNags } from "$lib/chess/notation";
+  import { endOfLine, lineItems, mainBlocks, visibleComments, type LineItem } from "$lib/chess/tree";
   import type { Color } from "$lib/chess/board";
   import type { Game } from "$lib/chess/types";
 
@@ -27,42 +30,61 @@
 
   let { game, onback, position = null, onprevgame, onnextgame, loading = false, footer }: Props = $props();
 
-  let ply = $state(0);
+  /** Nœud affiché (0 = position de départ). */
+  let current = $state(0);
   let orientation = $state<Color>("white");
 
   // Nouvelle partie : retour à la position de départ (l'orientation est conservée).
   $effect.pre(() => {
     void game;
-    ply = 0;
+    current = 0;
   });
 
-  const last = $derived(game.moves.length);
-  const current = $derived(ply > 0 ? game.moves[ply - 1] : null);
-  const fen = $derived(current ? current.fen : game.startFen);
+  const nodes = $derived(game.nodes);
+  const node = $derived(nodes[current] ?? nodes[0]);
+  const shapes = $derived(commentShapes([...(node.commentsBefore ?? []), ...(node.commentsAfter ?? [])]));
+  const blocks = $derived(mainBlocks(nodes));
+  const intro = $derived(visibleComments(nodes[0].commentsAfter));
+  const empty = $derived(nodes[0].children.length === 0);
+  const atEnd = $derived(node.children.length === 0);
 
-  // Numéro du premier coup et camp qui le joue (une partie peut partir d'une FEN).
-  const startFields = $derived(game.startFen.split(" "));
-  const blackStarts = $derived(startFields[1] === "b");
-  const firstMoveNumber = $derived(Number(startFields[5]) || 1);
+  const go = (n: number | null | undefined) => {
+    if (n !== null && n !== undefined && nodes[n]) current = n;
+  };
+  const back = () => go(node.parent);
+  const forward = () => go(node.children[0]);
+  const toEnd = () => go(endOfLine(nodes, current));
 
-  type Row = { number: number; white: number | null; black: number | null };
-  const rows = $derived.by(() => {
-    const out: Row[] = [];
-    let i = 0;
-    let number = firstMoveNumber;
-    if (blackStarts && last > 0) {
-      out.push({ number, white: null, black: 1 });
-      i = 1;
-      number++;
-    }
-    for (; i < last; i += 2, number++) {
-      out.push({ number, white: i + 1, black: i + 1 < last ? i + 2 : null });
-    }
-    return out;
-  });
+  /** Variante voisine au même coup (frère précédent ou suivant). */
+  function sibling(delta: number) {
+    if (node.parent === null) return;
+    const siblings = nodes[node.parent].children;
+    const i = siblings.indexOf(current) + delta;
+    if (i >= 0 && i < siblings.length) current = siblings[i];
+  }
 
-  const go = (p: number) => (ply = Math.max(0, Math.min(last, p)));
   const flip = () => (orientation = orientation === "white" ? "black" : "white");
+
+  // Molette sur l'échiquier : vers le bas coup suivant, vers le haut coup précédent.
+  // Les petits défilements (pavé tactile) s'accumulent jusqu'à un cran.
+  let boardWrap: HTMLDivElement;
+  let wheelAcc = 0;
+  $effect(() => {
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return; // zoom du navigateur
+      e.preventDefault();
+      // Un cran de souris = un coup ; les petits deltas s'additionnent jusqu'à un cran.
+      const delta = e.deltaMode === 0 ? e.deltaY : e.deltaY * 50;
+      wheelAcc = Math.abs(delta) >= 50 ? delta : wheelAcc + delta;
+      if (Math.abs(wheelAcc) >= 50) {
+        if (wheelAcc > 0) forward();
+        else back();
+        wheelAcc = 0;
+      }
+    };
+    boardWrap.addEventListener("wheel", onWheel, { passive: false });
+    return () => boardWrap.removeEventListener("wheel", onWheel);
+  });
 
   const hasPrev = $derived(!!onprevgame && !!position && position.index > 0);
   const hasNext = $derived(!!onnextgame && !!position && position.index < position.total - 1);
@@ -71,35 +93,50 @@
     const t = e.target;
     if (t instanceof Element && t.closest("input, textarea, select, [contenteditable]")) return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    const key = (e.shiftKey && e.key.startsWith("Arrow") ? "Shift+" : "") + e.key;
     const actions: Record<string, (() => void) | undefined> = {
-      ArrowLeft: () => go(ply - 1),
-      ArrowRight: () => go(ply + 1),
+      ArrowLeft: back,
+      ArrowRight: forward,
       ArrowUp: () => go(0),
-      ArrowDown: () => go(last),
+      ArrowDown: toEnd,
       Home: () => go(0),
-      End: () => go(last),
+      End: toEnd,
+      "Shift+ArrowUp": () => sibling(-1),
+      "Shift+ArrowDown": () => sibling(1),
       f: flip,
       F: flip,
       PageUp: hasPrev ? onprevgame : undefined,
       PageDown: hasNext ? onnextgame : undefined,
       Escape: onback,
     };
-    const action = actions[e.key];
+    const action = actions[key];
     if (action) {
       e.preventDefault();
       action();
     }
   }
 
-  // Le coup courant reste visible dans la liste.
+  // Coup courant surligné et visible dans la notation. Le surlignage est déplacé
+  // directement dans le DOM : une partie très commentée peut afficher des dizaines
+  // de milliers de coups, que l'on ne veut pas tous réévaluer à chaque déplacement.
   let moveList: HTMLElement;
   $effect(() => {
-    void ply;
-    tick().then(() => moveList?.querySelector(".current")?.scrollIntoView({ block: "nearest" }));
+    const n = current;
+    void blocks;
+    tick().then(() => {
+      moveList?.querySelector(".current")?.classList.remove("current");
+      const el = moveList?.querySelector(`[data-n="${n}"]`);
+      el?.classList.add("current");
+      el?.scrollIntoView({ block: "nearest" });
+    });
   });
 
+  const label = (n: number) => figurine(nodes[n].san);
+  const items = (start: number): LineItem[] => lineItems(nodes, start);
+  const plyLabel = $derived(current === 0 ? "Départ" : `${node.number}${node.white ? "." : "…"} ${label(current)}`);
 
   const h = $derived(game.header);
+  const annotator = $derived(game.tags.find(([k]) => k === "Annotator")?.[1] ?? "");
   const elo = (n: number) => (n > 0 ? String(n) : "");
   const resultText = (r: string) => r.replace("1/2", "½").replace("1/2", "½");
   const fmt = (n: number) => n.toLocaleString("fr-FR");
@@ -107,40 +144,60 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+<!-- Un coup cliquable : figurines, appréciation en couleur, autres symboles. -->
+{#snippet move(n: number, prefix: string, cls: string)}
+  {@const nags = splitNags(nodes[n].nags)}
+  <button class={cls} data-n={n} onclick={() => go(n)}>
+    {#if prefix}<span class="mnum tabular">{prefix}</span>{/if}<span class="san">{label(n)}</span
+    >{#if nags.move}<span class="nag nag-{nags.move.kind}">{nags.move.symbol}</span>{/if}{#each nags.others as o, i (i)}<span
+        class="nag-other"
+        title={o.title}>{o.symbol}</span
+      >{/each}
+  </button>
+{/snippet}
+
+<!-- Une variante en texte continu ; les sous-variantes s'imbriquent entre parenthèses. -->
+{#snippet line(start: number)}
+  {#each items(start) as it, i (i)}
+    {#if it.kind === "move"}
+      {@render move(it.node, it.prefix, "vmove")}
+    {:else if it.kind === "comment"}
+      <span class="comment">{it.text}</span>
+    {:else}
+      <span class="sub">({@render line(it.start)})</span>
+    {/if}
+  {/each}
+{/snippet}
+
 <div class="viewer">
   <div class="board-col">
-    <div class="board-wrap">
+    <div class="board-wrap" bind:this={boardWrap}>
       <Board
-        {fen}
+        fen={node.fen}
         pieceSet={settings.pieceSet}
         {orientation}
-        lastMove={current?.uci ?? null}
-        check={current ? givesCheck(current.san) : false}
-        label="Échiquier, {ply === 0 ? 'position de départ' : `après ${current?.san}`}"
+        lastMove={current === 0 ? null : node.uci}
+        check={givesCheck(node.san)}
+        arrows={shapes.arrows}
+        circles={shapes.circles}
+        label="Échiquier, {current === 0 ? 'position de départ' : `après ${node.san}`}"
       />
     </div>
 
     <div class="controls" role="toolbar" aria-label="Navigation dans la partie">
-      <Button variant="ghost" onclick={() => go(0)} disabled={ply === 0} aria-label="Début" title="Début (Origine)">
+      <Button variant="ghost" onclick={() => go(0)} disabled={current === 0} aria-label="Début" title="Début (Origine)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3v10M12.5 3.5 6.5 8l6 4.5z" /></svg>
       </Button>
-      <Button variant="ghost" onclick={() => go(ply - 1)} disabled={ply === 0} aria-label="Coup précédent" title="Coup précédent (←)">
+      <Button variant="ghost" onclick={back} disabled={current === 0} aria-label="Coup précédent" title="Coup précédent (←)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5 4.5 8l6 4.5z" /></svg>
       </Button>
-      <Button variant="ghost" onclick={() => go(ply + 1)} disabled={ply === last} aria-label="Coup suivant" title="Coup suivant (→)">
+      <Button variant="ghost" onclick={forward} disabled={atEnd} aria-label="Coup suivant" title="Coup suivant (→)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 11.5 8l-6 4.5z" /></svg>
       </Button>
-      <Button variant="ghost" onclick={() => go(last)} disabled={ply === last} aria-label="Fin" title="Fin (Fin)">
+      <Button variant="ghost" onclick={toEnd} disabled={atEnd} aria-label="Fin de la ligne" title="Fin de la ligne (Fin)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 3v10M3.5 3.5 9.5 8l-6 4.5z" /></svg>
       </Button>
-      <span class="ply tabular" aria-live="polite">
-        {#if ply === 0}
-          Départ
-        {:else}
-          {Math.floor((ply - 1 + (blackStarts ? 1 : 0)) / 2) + firstMoveNumber}{(ply + (blackStarts ? 1 : 0)) % 2 === 1 ? "." : "…"}
-          {figurine(current?.san ?? "")}
-        {/if}
-      </span>
+      <span class="ply tabular" aria-live="polite">{plyLabel}</span>
       <Button variant="ghost" onclick={flip} aria-label="Retourner l'échiquier" title="Retourner l'échiquier (F)">
         <svg viewBox="0 0 16 16" aria-hidden="true" class="stroke"><path d="M5 2.5v10.5M2.5 10.5 5 13l2.5-2.5M11 13.5V3M8.5 5.5 11 3l2.5 2.5" /></svg>
       </Button>
@@ -183,30 +240,43 @@
           .filter((s) => s && s !== "?")
           .join(", ")}
       </p>
+      {#if annotator}<p class="event muted">Commentaires : {annotator}</p>{/if}
     </header>
 
-    <ol class="moves" bind:this={moveList} aria-label="Coups de la partie">
-      {#each rows as r (r.number)}
-        <li class="row">
-          <span class="num tabular">{r.number}.</span>
-          {#each [r.white, r.black] as p, side (side)}
-            {#if p === null}
-              <span class="move empty">{side === 0 ? "…" : ""}</span>
-            {:else}
-              <button class="move" class:current={p === ply} onclick={() => go(p)}>
-                {figurine(game.moves[p - 1].san)}
-              </button>
-            {/if}
-          {/each}
-        </li>
+    <div class="moves" bind:this={moveList} role="region" aria-label="Coups de la partie">
+      {#each intro as c, i (i)}
+        <p class="intro comment">{c}</p>
+      {/each}
+      {#each blocks as b, i (i)}
+        {#if b.kind === "row"}
+          <div class="row">
+            <span class="num tabular">{b.number}.</span>
+            {#each [b.white, b.black] as n, side (side)}
+              {#if n === null}
+                <span class="move empty">{side === 0 ? "…" : ""}</span>
+              {:else}
+                {@render move(n, "", "move")}
+              {/if}
+            {/each}
+          </div>
+        {:else}
+          <div class="break">
+            {#each b.comments as c, j (j)}
+              <p class="comment">{c}</p>
+            {/each}
+            {#each b.variations as v (v)}
+              <p class="variation">{@render line(v)}</p>
+            {/each}
+          </div>
+        {/if}
       {/each}
       {#if h.result && h.result !== "*"}
-        <li class="result tabular">{resultText(h.result)}</li>
+        <p class="result tabular">{resultText(h.result)}</p>
       {/if}
-      {#if last === 0}
-        <li class="muted empty-game">Aucun coup enregistré pour cette partie.</li>
+      {#if empty}
+        <p class="muted empty-game">Aucun coup enregistré pour cette partie.</p>
       {/if}
-    </ol>
+    </div>
 
     <footer class="source">
       {@render footer?.()}
@@ -222,9 +292,10 @@
         </select>
       </label>
       <p class="muted keys">
-        <kbd>←</kbd> <kbd>→</kbd> coup par coup, <kbd>↑</kbd> <kbd>↓</kbd> début et fin, <kbd>F</kbd> retourner{#if position},
+        <kbd>←</kbd> <kbd>→</kbd> coup par coup, <kbd>↑</kbd> <kbd>↓</kbd> début et fin, <kbd>Maj</kbd>+<kbd>↑</kbd>
+        <kbd>↓</kbd> autre variante, <kbd>F</kbd> retourner{#if position},
           <kbd>Page↑</kbd> <kbd>Page↓</kbd> partie précédente ou suivante{/if}{#if onback}, <kbd>Échap</kbd> liste{/if}.
-        Clic droit pour annoter.
+        Molette sur l'échiquier pour avancer ou reculer, clic droit pour annoter.
       </p>
     </footer>
   </aside>
@@ -233,7 +304,7 @@
 <style>
   /* La vue remplit son conteneur ; l'échiquier se dimensionne sur elle (unités cq*). */
   .viewer {
-    --panel-w: 340px;
+    --panel-w: 400px;
     container-type: size;
     display: grid;
     grid-template-columns: minmax(0, auto) var(--panel-w);
@@ -370,12 +441,11 @@
     font-size: var(--text-md);
   }
   .row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto var(--row-h);
     display: grid;
     grid-template-columns: 3.25rem 1fr 1fr;
     align-items: center;
-  }
-  .row:nth-child(even) {
-    background: var(--bg-app);
   }
   .num {
     padding-right: var(--space-2);
@@ -383,23 +453,31 @@
     color: var(--text-muted);
     font-size: var(--text-sm);
   }
-  .move {
-    height: var(--row-h);
-    padding: 0 var(--space-2);
+  .move,
+  .vmove {
     border: 0;
     border-radius: var(--radius-sm);
     background: none;
-    text-align: left;
     color: var(--text-primary);
     cursor: pointer;
     font-family: var(--font-sans), "Segoe UI Symbol";
+    white-space: nowrap;
   }
-  .move:hover {
+  .move {
+    height: var(--row-h);
+    padding: 0 var(--space-2);
+    text-align: left;
+  }
+  .move:hover,
+  .vmove:hover {
     background: var(--bg-hover);
   }
-  .move.current {
+  /* Seul le fond change : une graisse différente élargirait le texte et forcerait
+     la remise en page de toute la notation. */
+  .move:global(.current),
+  .vmove:global(.current) {
     background: var(--bg-selected);
-    font-weight: var(--weight-semibold);
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
   .move.empty {
     display: flex;
@@ -407,7 +485,73 @@
     color: var(--text-muted);
     cursor: default;
   }
+
+  /* Coupure de la grille : commentaires et variantes en pleine largeur. */
+  .break {
+    /* Blocs hors de la vue ignorés par la mise en page (parties très commentées). */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 120px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1-5);
+    padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+    border-left: 2px solid var(--border);
+    margin: var(--space-1) 0 var(--space-1) var(--space-4);
+    font-size: var(--text-sm);
+    line-height: 1.6;
+  }
+  /* Dans une variante : coups en couleur de texte, commentaires en retrait visuel. */
+  .variation {
+    color: var(--text-primary);
+  }
+  .vmove {
+    padding: 0 var(--space-0-5);
+    color: inherit;
+    font-size: inherit;
+    font-weight: var(--weight-medium);
+    line-height: inherit;
+  }
+  .variation .comment {
+    color: var(--text-secondary);
+  }
+  .mnum {
+    margin-right: var(--space-0-5);
+    color: var(--text-muted);
+  }
+  .sub {
+    color: var(--text-muted);
+  }
+  .comment {
+    color: var(--text-primary);
+    margin: 0 var(--space-0-5);
+  }
+  p.comment {
+    margin: 0;
+  }
+  .intro {
+    padding: var(--space-2) var(--space-4);
+    font-size: var(--text-sm);
+    line-height: 1.6;
+  }
+
+  /* Appréciations : couleurs du design system. */
+  .nag {
+    margin-left: 1px;
+    font-weight: var(--weight-bold);
+  }
+  .nag-good { color: var(--nag-good); }
+  .nag-mistake { color: var(--nag-mistake); }
+  .nag-brilliant { color: var(--nag-brilliant); }
+  .nag-blunder { color: var(--nag-blunder); }
+  .nag-interesting { color: var(--nag-interesting); }
+  .nag-dubious { color: var(--nag-dubious); }
+  .nag-other {
+    margin-left: 3px;
+    color: var(--text-secondary);
+    font-family: "Segoe UI Symbol", var(--font-sans);
+  }
   .result {
+    margin: 0;
     padding: var(--space-2) var(--space-4);
     text-align: center;
     font-weight: var(--weight-semibold);

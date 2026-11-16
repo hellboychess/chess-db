@@ -30,7 +30,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use crate::parser::annot::{read_varint, write_varint};
-use crate::parser::{self, DecodedMove, GameVisitor, fields};
+use crate::parser::tree::{self, MoveNode};
+use crate::parser::{self, GameVisitor, fields};
 use interner::Interner;
 pub use record::{FLAG_HAS_FEN, FLAG_PARSE_ERROR, IndexRecord, RECORD_SIZE};
 
@@ -96,16 +97,23 @@ pub struct Game {
     pub fen: Option<String>,
     /// Position de départ, toujours renseignée (initiale ou tag `FEN`).
     pub start_fen: String,
-    /// Ligne principale : SAN, UCI et FEN après chaque demi-coup.
-    pub moves: Vec<DecodedMove>,
+    /// Arbre des coups : nœud 0 = position de départ, premier enfant = suite de
+    /// la ligne, enfants suivants = variantes (voir [`parser::tree`]).
+    pub nodes: Vec<MoveNode>,
     /// Tags supplémentaires du PGN (Annotator, TimeControl…), dans leur ordre.
     pub tags: Vec<(String, String)>,
 }
 
 impl Game {
-    /// Coups en notation SAN seule.
+    /// Ligne principale en notation SAN.
     pub fn sans(&self) -> Vec<&str> {
-        self.moves.iter().map(|m| m.san.as_str()).collect()
+        let mut out = Vec::new();
+        let mut n = 0usize;
+        while let Some(&c) = self.nodes[n].children.first() {
+            n = c as usize;
+            out.push(self.nodes[n].san.as_str());
+        }
+        out
     }
 }
 
@@ -543,11 +551,16 @@ impl Database {
     pub fn game(&self, id: u64) -> Result<Game> {
         let rec = self.record(id).ok_or(DbError::NotFound(id))?;
         let fen = if rec.flags & FLAG_HAS_FEN != 0 { self.fen(id)? } else { None };
-        let (start_fen, moves) = parser::decode_line(fen.as_deref(), self.raw_moves(&rec)?)
-            .map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?;
-        let (tags, _) = self.extras(&rec)?;
+        let corrupt = |e: String| DbError::Corrupt(format!("partie {id} : {e}"));
+        let start = match &fen {
+            Some(f) => parser::position_from_fen(f).map_err(corrupt)?,
+            None => Default::default(),
+        };
+        let (tags, annotations) = self.extras(&rec)?;
+        let nodes = tree::build(start, self.raw_moves(&rec)?, annotations).map_err(corrupt)?;
+        let start_fen = nodes[0].fen.clone();
         let tags = self.tag_strings(&tags);
-        Ok(Game { header: self.header_from(id, &rec), fen, start_fen, moves, tags })
+        Ok(Game { header: self.header_from(id, &rec), fen, start_fen, nodes, tags })
     }
 
     /// Partie au format PGN : tags, ligne principale, variantes, commentaires et NAG.

@@ -16,13 +16,26 @@ export type GameHeader = {
   hasError: boolean;
 };
 
-export type GameMove = {
-  /** Notation algébrique anglaise : `Nf3`, `O-O+`, `e8=Q#`. */
+/** Nœud de l'arbre des coups. Le nœud 0 est la position de départ (sans coup). */
+export type MoveNode = {
+  parent: number | null;
+  /** Suites : la première continue la ligne, les suivantes sont des variantes. */
+  children: number[];
+  /** Notation algébrique anglaise : `Nf3`, `O-O+`, `e8=Q#`, `--` (coup nul). */
   san: string;
   /** Départ + arrivée (`e2e4`, `e7e8q`) ; roque noté roi → case finale (`e1g1`). */
   uci: string;
   /** Position après le coup. */
   fen: string;
+  /** Numéro du coup (`12` pour `12. Nf3` comme pour `12... Nf6`). */
+  number: number;
+  /** Coup joué par les Blancs. */
+  white: boolean;
+  nags?: number[];
+  /** Commentaires avant le coup (début de variante). */
+  commentsBefore?: string[];
+  /** Commentaires après le coup ; sur le nœud 0, commentaire d'introduction. */
+  commentsAfter?: string[];
 };
 
 export type Game = {
@@ -30,7 +43,7 @@ export type Game = {
   /** Tag FEN du PGN, absent pour une partie depuis la position initiale. */
   fen: string | null;
   startFen: string;
-  moves: GameMove[];
+  nodes: MoveNode[];
   /** Tags supplémentaires du PGN (Annotator, TimeControl…), dans leur ordre. */
   tags: [string, string][];
 };

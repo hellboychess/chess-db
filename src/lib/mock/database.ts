@@ -130,7 +130,7 @@ export async function getGame(id: number): Promise<Game> {
   const header = all()[id];
   if (!header) throw new Error(`Partie ${id} introuvable`);
   // Les coups sont toujours ceux de la partie de démonstration.
-  return { ...(demoGame as Game), tags: [], header: { ...header, plycount: demoGame.moves.length } };
+  return { ...(demoGame as Game), header: { ...header, plycount: demoGame.header.plycount } };
 }
 
 export async function pickPgnFile(): Promise<string | null> {

@@ -76,7 +76,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let t = Instant::now();
     let (mut id, mut compared, mut mismatches, mut annotated, mut export_bytes) = (0u64, 0u64, 0u64, 0u64, 0usize);
+    let (mut nodes, mut max_nodes, mut tree_s) = (0usize, (0usize, 0u64), 0f64);
     parser::for_each_game(BufReader::with_capacity(1 << 20, File::open(pgn_path)?), |original| {
+        // Arbre des coups (get_game) : doit se construire pour chaque partie.
+        let t_tree = Instant::now();
+        let game = db.game(id).expect("arbre des coups");
+        tree_s += t_tree.elapsed().as_secs_f64();
+        nodes += game.nodes.len();
+        if game.nodes.len() > max_nodes.0 {
+            max_nodes = (game.nodes.len(), id);
+        }
         let exported = db.export_pgn(id).expect("export");
         export_bytes += exported.len();
         let reread = parser::parse_all(exported.as_bytes()).expect("relecture");
@@ -98,6 +107,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         t.elapsed().as_secs_f64(),
         export_bytes as f64 / 1e6,
         if mismatches == 0 { "aucun écart".to_owned() } else { format!("{mismatches} ÉCART(S)") }
+    );
+    println!(
+        "get_game (arbre) : {} nœuds au total, {:.3} ms en moyenne ; la plus grande partie (n° {}) a {} nœuds",
+        nodes,
+        tree_s * 1000.0 / compared.max(1) as f64,
+        max_nodes.1 + 1,
+        max_nodes.0
     );
     if mismatches > 0 {
         std::process::exit(1);

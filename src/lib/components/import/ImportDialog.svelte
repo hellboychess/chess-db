@@ -31,8 +31,13 @@
     return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
   }
 
-  /** Demande un fichier puis l'importe. Sans effet si un import est déjà en cours. */
-  export async function start() {
+  let target = $state({ base: "", name: "" });
+
+  /**
+   * Demande un fichier puis l'importe dans la base `base` (nommée `name` dans
+   * les messages). Sans effet si un import est déjà en cours.
+   */
+  export async function start(base: string, name = "") {
     if (phase.kind === "running") return;
     let path: string | null;
     try {
@@ -44,10 +49,11 @@
     }
     if (!path) return;
     const file = fileName(path);
+    target = { base, name };
     phase = { kind: "running", file, progress: null };
     dialog.showModal();
     try {
-      const report = await importPgn(path, (progress) => {
+      const report = await importPgn(base, path, (progress) => {
         if (phase.kind === "running") phase = { ...phase, progress };
       });
       phase = { kind: "done", file, report };
@@ -87,7 +93,7 @@
 
 <dialog bind:this={dialog} class="import" aria-labelledby="import-title" oncancel={onCancel}>
   {#if phase.kind === "running"}
-    <h2 id="import-title">Import de {phase.file}</h2>
+    <h2 id="import-title">Import de {phase.file}{#if target.name} dans {target.name}{/if}</h2>
     <ProgressBar value={stats?.share ?? null} label="Avancement de l'import" />
     <dl class="figures tabular">
       <dt>Parties lues</dt>
@@ -104,8 +110,8 @@
     {@const r = phase.report}
     <h2 id="import-title">{r.fatal ? "Import interrompu" : "Import terminé"}</h2>
     <p>
-      {fmt(r.games)} partie{r.games > 1 ? "s" : ""} importée{r.games > 1 ? "s" : ""} depuis {phase.file}
-      en {duration(r.elapsedMs)}.
+      {fmt(r.games)} partie{r.games > 1 ? "s" : ""} importée{r.games > 1 ? "s" : ""} depuis {phase.file}{#if target.name}
+        dans {target.name}{/if} en {duration(r.elapsedMs)}.
     </p>
     <dl class="figures tabular">
       <dt>Nouveaux joueurs</dt>

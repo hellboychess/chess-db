@@ -9,6 +9,8 @@
   import type { GameHeader, GameQuery, SortKey } from "$lib/chess/types";
 
   type Props = {
+    /** Dossier de la base dont la liste montre les parties. */
+    base: string;
     /** Filtres et tri ; les champs texte sont appliqués après une courte pause de frappe. */
     query: GameQuery;
     /** Nombre de parties correspondant à la requête (null pendant le premier chargement). */
@@ -21,7 +23,7 @@
     onopen?: (id: number, index: number) => void;
   };
 
-  let { query = $bindable(), total = $bindable(null), rowHeight = 22, onselect, onopen }: Props = $props();
+  let { base, query = $bindable(), total = $bindable(null), rowHeight = 22, onselect, onopen }: Props = $props();
   const ROW_H = $derived(rowHeight);
 
   const uid = $props.id();
@@ -93,7 +95,7 @@
   async function fetchBlock(b: number) {
     const gen = generation;
     try {
-      const page = await getGames(applied, b * BLOCK, BLOCK);
+      const page = await getGames(base, applied, b * BLOCK, BLOCK);
       if (gen !== generation) return;
       total = page.total;
       const next = new Map(blocks).set(b, page.games);
@@ -374,7 +376,7 @@
           <button class="link" onclick={clearFilters}>Effacer les filtres</button>
         {:else}
           <p>La base est vide.</p>
-          <p class="muted">Ajoutez des parties avec Fichier › Importer un PGN (<kbd>Ctrl</kbd>+<kbd>I</kbd>).</p>
+          <p class="muted">Ajoutez des parties avec Fichier › Importer un PGN dans cette base (<kbd>Ctrl</kbd>+<kbd>I</kbd>).</p>
         {/if}
       </div>
     {/if}

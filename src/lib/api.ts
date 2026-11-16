@@ -1,16 +1,21 @@
 // Accès au backend. Dans l'app, appelle les commandes Tauri ; dans un simple
-// navigateur (aperçu Vite), répond avec une base fictive générée en mémoire
-// pour pouvoir développer et vérifier l'interface sans le backend.
+// navigateur (aperçu Vite), répond avec des bases fictives générées en mémoire
+// pour pouvoir développer et vérifier l'interface sans le backend. Dans
+// l'aperçu, les « fenêtres » sont des pages du même onglet (/, /base, /game).
 
 import { invoke } from "@tauri-apps/api/core";
+import { goto } from "$app/navigation";
 import type {
+  BaseSummary,
   CheckedPosition,
   DatabaseInfo,
   Game,
   GameQuery,
   GamesPage,
+  GameWindowParams,
   ImportProgress,
   ImportReport,
+  LibraryView,
   PositionMoves,
 } from "$lib/chess/types";
 
@@ -18,20 +23,105 @@ export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in
 
 const mock = () => import("$lib/mock/database");
 
-export async function getDatabaseInfo(): Promise<DatabaseInfo> {
-  if (inTauri) return invoke<DatabaseInfo>("get_database_info");
-  return (await mock()).getDatabaseInfo();
+// --- Bibliothèque ---
+
+export async function getLibrary(): Promise<LibraryView> {
+  if (inTauri) return invoke<LibraryView>("get_library");
+  return (await mock()).getLibrary();
 }
 
-export async function getGames(query: GameQuery, offset: number, limit: number): Promise<GamesPage> {
-  if (inTauri) return invoke<GamesPage>("get_games", { query, offset, limit });
-  return (await mock()).getGames(query, offset, limit);
+export async function createBase(name: string): Promise<BaseSummary> {
+  if (inTauri) return invoke<BaseSummary>("create_base", { name });
+  return (await mock()).createBase(name);
 }
 
-export async function getGame(id: number): Promise<Game> {
-  if (inTauri) return invoke<Game>("get_game", { id });
-  return (await mock()).getGame(id);
+export async function addBase(path: string): Promise<BaseSummary> {
+  if (inTauri) return invoke<BaseSummary>("add_base", { path });
+  return (await mock()).addBase(path);
 }
+
+/** Retire une base de la liste ; ses fichiers restent sur le disque. */
+export async function removeBase(path: string): Promise<void> {
+  if (inTauri) return invoke("remove_base", { path });
+  return (await mock()).removeBase(path);
+}
+
+export async function setMyBasesDir(path: string): Promise<LibraryView> {
+  if (inTauri) return invoke<LibraryView>("set_my_bases_dir", { path });
+  return (await mock()).getLibrary();
+}
+
+// --- Fenêtres ---
+
+/** Paramètres de la fenêtre courante (base, partie) ; dans l'aperçu, ceux de l'adresse. */
+export async function windowParams<T>(): Promise<T | null> {
+  if (inTauri) return invoke<T | null>("window_params");
+  const q = new URLSearchParams(location.search);
+  const id = q.get("id");
+  return {
+    base: q.get("base"),
+    id: id === null ? null : Number(id),
+    fen: q.get("fen"),
+  } as T;
+}
+
+export async function openBaseWindow(path: string): Promise<void> {
+  if (inTauri) return invoke("open_base_window", { path });
+  (await mock()).touchRecent(path);
+  await goto(`/base?base=${encodeURIComponent(path)}`);
+}
+
+/** Nouvelle fenêtre de partie : une partie d'une base, ou une position à jouer. */
+export async function openGameWindow(p: Partial<GameWindowParams>): Promise<void> {
+  const params = { base: p.base ?? null, id: p.id ?? null, fen: p.fen ?? null };
+  if (inTauri) return invoke("open_game_window", params);
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== null) q.set(k, String(v));
+  await goto(`/game?${q}`);
+}
+
+export async function showHome(): Promise<void> {
+  if (inTauri) return invoke("show_home");
+  await goto("/");
+}
+
+export async function setWindowTitle(title: string): Promise<void> {
+  document.title = title;
+  if (!inTauri) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  await getCurrentWindow().setTitle(title);
+}
+
+/** Écoute un évènement du backend ; renvoie la fonction qui arrête l'écoute. */
+async function on<T>(event: string, handler: (payload: T) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<T>(event, (e) => handler(e.payload));
+}
+
+/** La liste des bases a changé (création, ajout, retrait, import, ouverture). */
+export const onLibraryChanged = (handler: () => void) => on("library-changed", handler);
+/** Des parties ont été ajoutées à une base (son chemin). */
+export const onBaseChanged = (handler: (base: string) => void) => on<string>("base-changed", handler);
+
+// --- Contenu d'une base ---
+
+export async function getDatabaseInfo(base: string): Promise<DatabaseInfo> {
+  if (inTauri) return invoke<DatabaseInfo>("get_database_info", { base });
+  return (await mock()).getDatabaseInfo(base);
+}
+
+export async function getGames(base: string, query: GameQuery, offset: number, limit: number): Promise<GamesPage> {
+  if (inTauri) return invoke<GamesPage>("get_games", { base, query, offset, limit });
+  return (await mock()).getGames(base, query, offset, limit);
+}
+
+export async function getGame(base: string, id: number): Promise<Game> {
+  if (inTauri) return invoke<Game>("get_game", { base, id });
+  return (await mock()).getGame(base, id);
+}
+
+// --- Échiquier ---
 
 /** Coups légaux de la position `fen`. */
 export async function legalMoves(fen: string): Promise<PositionMoves> {
@@ -44,6 +134,8 @@ export async function checkPosition(fen: string): Promise<CheckedPosition> {
   if (inTauri) return invoke<CheckedPosition>("check_position", { fen });
   return (await import("$lib/mock/movegen")).checkPosition(fen);
 }
+
+// --- Fichiers ---
 
 /** Choix d'un fichier PGN à importer ; `null` si l'utilisateur annule. */
 export async function pickPgnFile(): Promise<string | null> {
@@ -61,13 +153,34 @@ export async function pickPgnFile(): Promise<string | null> {
   return typeof path === "string" ? path : null;
 }
 
-/** Importe un fichier PGN à la suite de la base ; `onProgress` suit l'avancement. */
-export async function importPgn(path: string, onProgress: (p: ImportProgress) => void): Promise<ImportReport> {
-  if (!inTauri) return (await mock()).importPgn(path, onProgress);
+/** Choix d'un dossier ; `null` si l'utilisateur annule. */
+export async function pickFolder(title: string): Promise<string | null> {
+  if (!inTauri) return (await mock()).pickFolder();
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const path = await open({ title, directory: true, multiple: false });
+  return typeof path === "string" ? path : null;
+}
+
+/** Montre un dossier dans l'Explorateur. */
+export async function revealFolder(path: string): Promise<void> {
+  if (!inTauri) return;
+  const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+  await revealItemInDir(path);
+}
+
+/** Importe un fichier PGN à la suite de la base `base` ; `onProgress` suit l'avancement. */
+export async function importPgn(
+  base: string,
+  path: string,
+  onProgress: (p: ImportProgress) => void,
+): Promise<ImportReport> {
+  if (!inTauri) return (await mock()).importPgn(base, path, onProgress);
   const { listen } = await import("@tauri-apps/api/event");
-  const stop = await listen<ImportProgress>("import-progress", (e) => onProgress(e.payload));
+  const stop = await listen<ImportProgress & { base: string }>("import-progress", (e) => {
+    if (e.payload.base === base) onProgress(e.payload);
+  });
   try {
-    return await invoke<ImportReport>("import_pgn", { path });
+    return await invoke<ImportReport>("import_pgn", { base, path });
   } finally {
     stop();
   }

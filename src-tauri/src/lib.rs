@@ -1,48 +1,40 @@
 pub mod commands;
+pub mod library;
 pub mod parser;
 pub mod position;
 pub mod storage;
+pub mod windows;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use tauri::Manager;
+use tauri::{Manager, WindowEvent};
 
 use commands::AppState;
-use storage::{Database, DbError};
+use library::Library;
+use storage::Database;
 
-/// Dossier de la base : `CHESS_DB_DIR` s'il est défini, sinon
-/// `<données de l'app>/databases/default` (sous Windows : %APPDATA%\com.chessdb.app\…).
-fn database_dir(app: &tauri::App) -> Result<PathBuf, Box<dyn std::error::Error>> {
+/// Première ouverture de la bibliothèque : la base utilisée jusqu'ici
+/// (`<données de l'app>/databases/default`, ou `CHESS_DB_DIR`) y est ajoutée
+/// sous le nom « Base principale ».
+fn first_library(data_dir: &std::path::Path, my_bases: PathBuf) -> Library {
+    let mut lib = Library::new(my_bases);
+    let mut previous = vec![data_dir.join("databases").join("default")];
     if let Some(dir) = std::env::var_os("CHESS_DB_DIR") {
-        return Ok(PathBuf::from(dir));
+        previous.push(PathBuf::from(dir));
     }
-    Ok(app.path().app_data_dir()?.join("databases").join("default"))
-}
-
-/// Ouvre la base ; une base d'un ancien format est renommée (jamais supprimée)
-/// et remplacée par une base vide, avec un message pour l'utilisateur.
-fn open_database(dir: &std::path::Path) -> Result<(Database, Option<String>), Box<dyn std::error::Error>> {
-    match Database::open(dir) {
-        Ok(db) => Ok((db, None)),
-        Err(DbError::OldFormat(version)) => {
-            let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let mut backup = dir.with_file_name(format!("{name}-format-{version}"));
-            let mut n = 2;
-            while backup.exists() {
-                backup = dir.with_file_name(format!("{name}-format-{version}-{n}"));
-                n += 1;
+    for (i, dir) in previous.iter().enumerate().filter(|(_, d)| library::is_base(d)) {
+        // Le dossier « default » de l'app n'a pas de nom parlant.
+        if i == 0 {
+            if let Ok(db) = Database::open(dir) {
+                let _ = db.set_name("Base principale");
             }
-            std::fs::rename(dir, &backup)?;
-            let notice = format!(
-                "Votre base était dans un ancien format (version {version}). Elle a été mise de côté dans « {} » ; \
-                 réimportez vos fichiers PGN pour retrouver vos parties avec leurs commentaires et variantes.",
-                backup.display()
-            );
-            Ok((Database::open(dir)?, Some(notice)))
         }
-        Err(e) => Err(e.into()),
+        let _ = lib.add(dir);
+        lib.touch(dir);
     }
+    lib
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -51,12 +43,59 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let dir = database_dir(app)?;
-            let (db, notice) = open_database(&dir)?;
-            app.manage(AppState { db: Mutex::new(db), dir, query_cache: Mutex::default(), notice });
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let my_bases = app.path().document_dir().unwrap_or_else(|_| data_dir.clone()).join("Chess DB").join("Mes bases");
+            let library_file = data_dir.join("library.json");
+            let library = if library_file.exists() {
+                Library::load(&library_file, my_bases)
+            } else {
+                let lib = first_library(&data_dir, my_bases);
+                let _ = lib.save(&library_file);
+                lib
+            };
+            let windows = windows::Windows::load(data_dir.join("windows.json"));
+            windows::restore_main(app.handle(), &windows);
+            app.manage(AppState {
+                library_file,
+                library: Mutex::new(library),
+                bases: Mutex::new(HashMap::new()),
+                windows: Mutex::new(windows),
+            });
             Ok(())
         })
+        .on_window_event(|window, event| {
+            let state = window.state::<AppState>();
+            match event {
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                    state.windows.lock().unwrap_or_else(|p| p.into_inner()).remember(window);
+                }
+                WindowEvent::CloseRequested { .. } => {
+                    let mut w = state.windows.lock().unwrap_or_else(|p| p.into_inner());
+                    w.remember(window);
+                    w.save();
+                    // Fermer l'accueil ferme le programme, comme dans les logiciels de bases de parties.
+                    if window.label() == "main" {
+                        drop(w);
+                        window.app_handle().exit(0);
+                    }
+                }
+                WindowEvent::Destroyed => {
+                    state.windows.lock().unwrap_or_else(|p| p.into_inner()).forget(window.label());
+                }
+                _ => {}
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            commands::get_library,
+            commands::set_my_bases_dir,
+            commands::create_base,
+            commands::add_base,
+            commands::remove_base,
+            commands::window_params,
+            commands::open_base_window,
+            commands::open_game_window,
+            commands::show_home,
             commands::get_database_info,
             commands::import_pgn,
             commands::get_games,
@@ -71,6 +110,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use commands::open_database;
 
     #[test]
     fn base_ancien_format_mise_de_cote() {
@@ -87,5 +127,17 @@ mod tests {
         // Deuxième ouverture : la nouvelle base est au bon format, pas de message.
         drop(db);
         assert!(open_database(&dir).unwrap().1.is_none());
+    }
+
+    #[test]
+    fn premiere_bibliotheque_reprend_la_base_existante() {
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join("databases").join("default");
+        Database::open(&old).unwrap();
+        let lib = first_library(root.path(), root.path().join("Mes bases"));
+        let v = lib.view();
+        assert_eq!(v.bases.len(), 1);
+        assert_eq!(v.bases[0].name, "Base principale");
+        assert_eq!(v.recent.len(), 1);
     }
 }

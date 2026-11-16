@@ -452,6 +452,33 @@ impl Database {
         self.conn.execute("UPDATE meta SET value = ?1 WHERE key = 'format_version'", [version]).unwrap();
     }
 
+    /// Dossier de la base.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Nom affiché de la base (à défaut, celui de son dossier).
+    pub fn name(&self) -> String {
+        let stored: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'name'", [], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten();
+        stored
+            .filter(|n| !n.trim().is_empty())
+            .or_else(|| self.dir.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_default()
+    }
+
+    pub fn set_name(&self, name: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO meta(key, value) VALUES('name', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [name],
+        )?;
+        Ok(())
+    }
+
     /// Nombre de parties dans la base.
     pub fn len(&self) -> u64 {
         self.count

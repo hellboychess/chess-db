@@ -217,7 +217,10 @@
     top: calc(100% + 2px);
     left: 0;
     z-index: var(--z-dropdown);
+    /* Le menu s'élargit pour que chaque libellé tienne sur une ligne. */
+    width: max-content;
     min-width: 16rem;
+    max-width: calc(100vw - 16px);
     margin: 0;
     padding: var(--space-1);
     list-style: none;
@@ -229,6 +232,7 @@
   .item {
     display: grid;
     grid-template-columns: 16px 1fr auto;
+    white-space: nowrap;
     align-items: center;
     gap: var(--space-2);
     width: 100%;

@@ -1,63 +1,45 @@
-// Disposition de la fenêtre principale : taille des panneaux et panneaux affichés.
-// Mémorisée localement, comme les préférences ; « Réinitialiser la disposition »
-// (menu Affichage) revient aux valeurs par défaut.
-//
-//   ┌──────────────┬────────────────────┬────────────┐
-//   │  Échiquier   │  Notation          │  Infos     │  ← hauteur : topHeight
-//   ├──────────────┴────────────────────┴────────────┤
-//   │  Liste des parties                             │
-//   └────────────────────────────────────────────────┘
-//      boardWidth                          infoWidth
+// Disposition d'une fenêtre (taille des zones, zones affichées), mémorisée
+// localement par sorte de fenêtre et enregistrée à chaque modification.
+// Un stockage indisponible n'empêche rien : la disposition vaut pour la session.
 
-const KEY = "chess-db.layout";
+type Layout = Record<string, number | boolean>;
 
-export type Layout = {
-  /** Hauteur de la zone partie (échiquier, notation, infos), en px. */
-  topHeight: number;
-  /** Largeur de la colonne de l'échiquier, en px. */
-  boardWidth: number;
-  /** Largeur du panneau Informations, en px. */
-  infoWidth: number;
-  showInfo: boolean;
-  showList: boolean;
-};
+const layouts = new Map<string, { value: Layout; reset: () => void }>();
 
-export const layoutDefaults: Layout = {
-  topHeight: 470,
-  boardWidth: 430,
-  infoWidth: 260,
-  showInfo: true,
-  showList: true,
-};
-
-const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : fallback);
-const bool = (v: unknown, fallback: boolean) => (typeof v === "boolean" ? v : fallback);
-
-function load(): Layout {
+/**
+ * Disposition réactive enregistrée sous `chess-db.layout.<name>`. Les valeurs
+ * lues sont contrôlées : une clé absente ou d'un autre type reprend sa valeur
+ * par défaut.
+ */
+export function persistedLayout<T extends Layout>(name: string, defaults: T): { value: T; reset: () => void } {
+  const existing = layouts.get(name);
+  if (existing) return existing as { value: T; reset: () => void };
+  const key = `chess-db.layout.${name}`;
+  let raw: Record<string, unknown> = {};
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") ?? {};
-    return {
-      topHeight: num(raw.topHeight, layoutDefaults.topHeight),
-      boardWidth: num(raw.boardWidth, layoutDefaults.boardWidth),
-      infoWidth: num(raw.infoWidth, layoutDefaults.infoWidth),
-      showInfo: bool(raw.showInfo, layoutDefaults.showInfo),
-      showList: bool(raw.showList, layoutDefaults.showList),
-    };
+    raw = JSON.parse(localStorage.getItem(key) ?? "{}") ?? {};
   } catch {
-    return { ...layoutDefaults };
+    /* stockage indisponible ou illisible */
   }
-}
-
-export const layout = $state<Layout>(typeof window === "undefined" ? { ...layoutDefaults } : load());
-
-export function saveLayout() {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(layout));
-  } catch {
-    /* stockage indisponible */
+  const initial = { ...defaults };
+  for (const k of Object.keys(defaults) as (keyof T)[]) {
+    const v = raw[k as string];
+    if (typeof v === typeof defaults[k] && (typeof v !== "number" || (Number.isFinite(v) && v > 0))) {
+      initial[k] = v as T[keyof T];
+    }
   }
-}
-
-export function resetLayout() {
-  Object.assign(layout, layoutDefaults);
+  const value = $state(initial);
+  $effect.root(() => {
+    $effect(() => {
+      const json = JSON.stringify(value);
+      try {
+        localStorage.setItem(key, json);
+      } catch {
+        /* stockage indisponible */
+      }
+    });
+  });
+  const layout = { value, reset: () => void Object.assign(value, defaults) };
+  layouts.set(name, layout);
+  return layout;
 }

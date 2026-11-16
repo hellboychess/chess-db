@@ -52,6 +52,8 @@ export type Game = {
 
 export type DatabaseInfo = {
   path: string;
+  /** Nom affiché de la base. */
+  name: string;
   games: number;
   players: number;
   events: number;
@@ -130,3 +132,26 @@ export type PositionMoves = {
 
 /** Position saisie, vérifiée et corrigée (commande `check_position`). */
 export type CheckedPosition = { fen: string; warnings: string[] };
+
+/** Une base de la bibliothèque (accueil). */
+export type BaseSummary = {
+  /** Dossier de la base : c'est aussi son identifiant. */
+  path: string;
+  name: string;
+  games: number;
+  /** Dans « Mes bases » ou ajoutée depuis un autre dossier. */
+  location: "mine" | "added";
+  /** Le dossier n'existe plus ou n'est plus une base. */
+  missing: boolean;
+};
+
+export type LibraryView = {
+  myBasesDir: string;
+  /** « Mes bases » puis les bases ajoutées, par nom. */
+  bases: BaseSummary[];
+  /** Bases ouvertes récemment, la plus récente d'abord. */
+  recent: BaseSummary[];
+};
+
+/** Paramètres d'une fenêtre de partie. */
+export type GameWindowParams = { base: string | null; id: number | null; fen: string | null };

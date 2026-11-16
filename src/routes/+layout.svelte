@@ -2,7 +2,6 @@
   import "@fontsource-variable/inter";
   import "../app.css";
   import { saveSettings, settings } from "$lib/settings.svelte";
-  import { layout, saveLayout } from "$lib/layout.svelte";
 
   let { children } = $props();
 
@@ -12,14 +11,11 @@
     document.documentElement.dataset.board = settings.boardColors;
   });
 
-  // Préférences et disposition enregistrées à chaque modification.
+  // Préférences enregistrées à chaque modification (les autres fenêtres suivent,
+  // voir settings.svelte.ts).
   $effect(() => {
     JSON.stringify(settings);
     saveSettings();
-  });
-  $effect(() => {
-    JSON.stringify(layout);
-    saveLayout();
   });
 </script>
 

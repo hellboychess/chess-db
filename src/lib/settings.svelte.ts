@@ -69,6 +69,13 @@ function load(): Settings {
 
 export const settings = $state<Settings>(typeof window === "undefined" ? { ...defaults } : load());
 
+// Une autre fenêtre a changé les préférences : celle-ci les reprend aussitôt.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === KEY) Object.assign(settings, load());
+  });
+}
+
 /** Enregistre les préférences (appelé à chaque modification). */
 export function saveSettings() {
   try {

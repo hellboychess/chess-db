@@ -64,9 +64,11 @@ await invoke('get_game', { id: 42 });
 
 - `/` — liste des parties : défilement virtualisé (seules les lignes visibles sont
   dans le DOM, chargement par blocs de 200), tri au clic sur les en-têtes, filtres
-  Blancs / Noirs / Tournoi et recherche de joueur, ↑ ↓ Page↑ Page↓ Origine Fin,
-  Entrée ou double-clic pour ouvrir la partie.
-- `/viewer?id=N` — visionneuse : échiquier SVG (figurines Alpha), navigation
+  Blancs / Noirs / Tournoi et recherche de joueur, ↑ ↓ Page↑ Page↓ Origine Fin.
+  Entrée ou double-clic ouvre la partie par-dessus la liste (échiquier + notation),
+  qui garde ses filtres, son tri et sa position. Dans la partie : Page↑ Page↓ pour
+  la partie précédente / suivante de la liste, Échap ou retour arrière pour revenir.
+- `/viewer?id=N` — la même vue, seule : échiquier SVG (figurines Alpha), navigation
   ← → (coup par coup), ↑ ↓ ou Origine/Fin (début, fin), F (retourner),
   clic droit pour dessiner cercles et flèches (Maj = rouge, Alt = bleu,
   Maj+Alt = jaune).

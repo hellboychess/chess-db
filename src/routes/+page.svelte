@@ -1,11 +1,17 @@
 <script lang="ts">
   // Écran principal : la liste des parties de la base.
-  // Double-clic ou Entrée sur une partie : ouverture dans la visionneuse.
-  import { goto } from "$app/navigation";
-  import { onMount } from "svelte";
+  // Double-clic ou Entrée sur une partie : la vue de la partie (échiquier + notation)
+  // s'ouvre par-dessus la liste, qui reste en place avec ses filtres, son tri et sa
+  // position. L'ouverture est une entrée d'historique (routage « superficiel ») :
+  // Échap, le bouton « Parties » ou le retour arrière ramènent à la liste.
+  import { pushState, replaceState } from "$app/navigation";
+  import { page } from "$app/state";
+  import { onMount, tick } from "svelte";
   import GameList from "$lib/components/games/GameList.svelte";
-  import { getDatabaseInfo, inTauri } from "$lib/api";
-  import type { DatabaseInfo, GameQuery } from "$lib/chess/types";
+  import GameView from "$lib/components/game/GameView.svelte";
+  import Button from "$lib/components/ui/Button.svelte";
+  import { getDatabaseInfo, getGame, inTauri } from "$lib/api";
+  import type { DatabaseInfo, Game, GameQuery } from "$lib/chess/types";
 
   let info = $state<DatabaseInfo | null>(null);
   let infoError = $state("");
@@ -22,9 +28,52 @@
       infoError = String(e);
     }
   });
+
+  // --- Partie ouverte ---
+  let list: GameList;
+  const opened = $derived(page.state.game ?? null);
+  let game = $state<Game | null>(null);
+  let loading = $state(false);
+  let openError = $state("");
+  let request = 0;
+
+  // Charge la partie demandée par l'historique ; ignore les réponses dépassées.
+  $effect(() => {
+    const target = opened;
+    if (!target) {
+      game = null;
+      openError = "";
+      return;
+    }
+    const n = ++request;
+    loading = true;
+    openError = "";
+    getGame(target.id)
+      .then((g) => n === request && (game = g))
+      .catch((e) => n === request && (openError = String(e)))
+      .finally(() => n === request && (loading = false));
+  });
+
+  // Retour à la liste : le focus clavier y revient.
+  let wasOpen = false;
+  $effect(() => {
+    const isOpen = !!opened;
+    if (wasOpen && !isOpen) tick().then(() => list?.focus());
+    wasOpen = isOpen;
+  });
+
+  const open = (id: number, index: number) => pushState("", { game: { id, index } });
+  const back = () => history.back();
+
+  async function step(delta: number) {
+    if (!opened) return;
+    const next = await list.selectAt(opened.index + delta);
+    // Remplace l'entrée d'historique : un seul retour ramène toujours à la liste.
+    if (next && next.index !== opened.index) replaceState("", { game: next });
+  }
 </script>
 
-<div class="library">
+<div class="library" inert={!!opened}>
   <header class="bar">
     <h1>Parties</h1>
     <p class="count tabular" aria-live="polite">
@@ -58,7 +107,7 @@
   </header>
 
   <main class="table">
-    <GameList bind:query bind:total onopen={(id) => goto(`/viewer?id=${id}`)} />
+    <GameList bind:this={list} bind:query bind:total onopen={open} />
   </main>
 
   {#if !inTauri}
@@ -66,7 +115,49 @@
   {/if}
 </div>
 
+{#if opened}
+  <section class="game-layer" aria-label="Partie">
+    {#if game}
+      <GameView
+        {game}
+        {loading}
+        position={total !== null ? { index: opened.index, total } : null}
+        onback={back}
+        onprevgame={() => step(-1)}
+        onnextgame={() => step(1)}
+      >
+        {#snippet footer()}
+          {#if openError}<p class="error">Impossible d'ouvrir la partie : {openError}</p>{/if}
+        {/snippet}
+      </GameView>
+    {:else if openError}
+      <div class="layer-message">
+        <p class="error">Impossible d'ouvrir la partie : {openError}</p>
+        <Button onclick={back}>Retour aux parties</Button>
+      </div>
+    {:else}
+      <p class="layer-message muted">Ouverture de la partie…</p>
+    {/if}
+  </section>
+{/if}
+
 <style>
+  .game-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    overflow-y: auto;
+    background: var(--bg-app);
+  }
+  .layer-message {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-12) var(--space-4);
+    text-align: center;
+  }
+
   .library {
     display: flex;
     flex-direction: column;

@@ -18,7 +18,8 @@
     query: GameQuery;
     /** Nombre de parties correspondant à la requête (null pendant le premier chargement). */
     total?: number | null;
-    onopen?: (id: number) => void;
+    /** Ouverture d'une partie (Entrée, double-clic) : son numéro et sa place dans la liste. */
+    onopen?: (id: number, index: number) => void;
   };
 
   let { query = $bindable(), total = $bindable(null), onopen }: Props = $props();
@@ -64,7 +65,7 @@
 
   // --- Blocs chargés ---
   let blocks = $state.raw(new Map<number, GameHeader[]>());
-  const inflight = new Set<number>();
+  const inflight = new Map<number, Promise<void>>();
   let error = $state("");
 
   function reset(next: GameQuery) {
@@ -79,9 +80,17 @@
     setOffset(0);
   }
 
-  async function load(b: number) {
-    if (blocks.has(b) || inflight.has(b)) return;
-    inflight.add(b);
+  /** Charge le bloc `b` ; la promesse se résout quand il est disponible (ou en échec). */
+  function load(b: number): Promise<void> {
+    if (blocks.has(b)) return Promise.resolve();
+    const pending = inflight.get(b);
+    if (pending) return pending;
+    const promise = fetchBlock(b);
+    inflight.set(b, promise);
+    return promise;
+  }
+
+  async function fetchBlock(b: number) {
     const gen = generation;
     try {
       const page = await getGames(applied, b * BLOCK, BLOCK);
@@ -183,7 +192,26 @@
 
   function open(i: number) {
     const g = row(i);
-    if (g) onopen?.(g.id);
+    if (g) onopen?.(g.id, i);
+  }
+
+  /** Rend le focus clavier à la liste (retour depuis la vue d'une partie). */
+  export function focus() {
+    grid?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Sélectionne la ligne `index` (bornée à la liste) et la rend visible, puis
+   * renvoie le numéro de sa partie, en chargeant son bloc au besoin.
+   * Sert à passer à la partie précédente ou suivante depuis la vue d'une partie.
+   */
+  export async function selectAt(index: number): Promise<{ id: number; index: number } | null> {
+    if (count === 0) return null;
+    select(index);
+    const i = selected;
+    await load(Math.floor(i / BLOCK));
+    const g = row(i);
+    return g ? { id: g.id, index: i } : null;
   }
 
   function onKeydown(e: KeyboardEvent) {

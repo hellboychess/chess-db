@@ -1,8 +1,12 @@
 //! Stockage basique d'une base de parties (un dossier) :
 //!
-//! - `index.bin`   : un [`IndexRecord`] de 40 octets par partie (accès direct par numéro).
+//! - `index.bin`   : un [`IndexRecord`] de 48 octets par partie (accès direct par numéro).
 //! - `games.bin`   : les coups de la ligne principale, 1 octet par demi-coup, concaténés.
-//! - `meta.sqlite` : noms (joueurs, tournois, lieux), FEN de départ, métadonnées de la base.
+//! - `extras.bin`  : par partie, une entrée `varint longueur` + contenu : tags
+//!   supplémentaires (`varint n`, puis n couples `varint nom, varint valeur`, ids des
+//!   tables `tag_names` / `tag_values`) suivis du flux d'annotations
+//!   ([`parser::annot`]). Une partie sans rien de plus tient en 1 octet.
+//! - `meta.sqlite` : noms (joueurs, tournois, lieux, tags), FEN de départ, métadonnées.
 //!
 //! Les deux fichiers binaires sont lus via `memmap2`. L'import écrit en append ;
 //! le nombre de parties validé n'est enregistré dans SQLite qu'après écriture et
@@ -25,11 +29,14 @@ use pgn_reader::Reader;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+use crate::parser::annot::{read_varint, write_varint};
 use crate::parser::{self, DecodedMove, GameVisitor, fields};
 use interner::Interner;
 pub use record::{FLAG_HAS_FEN, FLAG_PARSE_ERROR, IndexRecord, RECORD_SIZE};
 
-pub const FORMAT_VERSION: &str = "1";
+/// Version du format des fichiers. Une base d'une autre version est refusée
+/// ([`DbError::OldFormat`]) : il faut la réimporter.
+pub const FORMAT_VERSION: &str = "2";
 const PROGRESS_EVERY: u64 = 4096;
 const MAX_ERROR_SAMPLES: usize = 50;
 
@@ -41,6 +48,8 @@ CREATE TABLE IF NOT EXISTS players  (id INTEGER PRIMARY KEY, name TEXT NOT NULL 
 CREATE TABLE IF NOT EXISTS events   (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS sites    (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS game_fen (game_id INTEGER PRIMARY KEY, fen TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tag_names  (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS tag_values (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
 ";
 
 #[derive(Debug, thiserror::Error)]
@@ -53,6 +62,8 @@ pub enum DbError {
     Corrupt(String),
     #[error("partie introuvable : n° {0}")]
     NotFound(u64),
+    #[error("base au format {0}, ancien : réimportez vos fichiers PGN dans une nouvelle base (format {FORMAT_VERSION})")]
+    OldFormat(String),
 }
 
 pub type Result<T> = std::result::Result<T, DbError>;
@@ -87,6 +98,8 @@ pub struct Game {
     pub start_fen: String,
     /// Ligne principale : SAN, UCI et FEN après chaque demi-coup.
     pub moves: Vec<DecodedMove>,
+    /// Tags supplémentaires du PGN (Annotator, TimeControl…), dans leur ordre.
+    pub tags: Vec<(String, String)>,
 }
 
 impl Game {
@@ -117,6 +130,8 @@ pub struct ImportIssue {
 pub struct ImportReport {
     pub games: u64,
     pub games_with_errors: u64,
+    /// Parties dont une variante contenait un coup illégal (fin de variante abandonnée).
+    pub games_with_variation_errors: u64,
     pub error_samples: Vec<ImportIssue>,
     pub plies: u64,
     pub new_players: usize,
@@ -135,10 +150,14 @@ pub struct Database {
     players: Interner,
     events: Interner,
     sites: Interner,
+    tag_names: Interner,
+    tag_values: Interner,
     count: u64,
     games_len: u64,
+    extras_len: u64,
     index_map: Option<Mmap>,
     games_map: Option<Mmap>,
+    extras_map: Option<Mmap>,
 }
 
 impl Database {
@@ -148,20 +167,30 @@ impl Database {
         fs::create_dir_all(&dir)?;
         let conn = Connection::open(dir.join("meta.sqlite"))?;
         conn.execute_batch(SCHEMA)?;
-        conn.execute(
-            "INSERT OR IGNORE INTO meta(key, value) VALUES('format_version', ?1)",
-            [FORMAT_VERSION],
-        )?;
+        let version: Option<String> = conn
+            .query_row("SELECT value FROM meta WHERE key = 'format_version'", [], |r| r.get(0))
+            .optional()?;
+        match version {
+            Some(v) if v != FORMAT_VERSION => return Err(DbError::OldFormat(v)),
+            Some(_) => {}
+            None => {
+                conn.execute("INSERT INTO meta(key, value) VALUES('format_version', ?1)", [FORMAT_VERSION])?;
+            }
+        }
         let mut db = Database {
             dir,
             conn,
             players: Interner::default(),
             events: Interner::default(),
             sites: Interner::default(),
+            tag_names: Interner::default(),
+            tag_values: Interner::default(),
             count: 0,
             games_len: 0,
+            extras_len: 0,
             index_map: None,
             games_map: None,
+            extras_map: None,
         };
         db.reload()?;
         Ok(db)
@@ -175,10 +204,15 @@ impl Database {
         self.dir.join("games.bin")
     }
 
+    fn extras_path(&self) -> PathBuf {
+        self.dir.join("extras.bin")
+    }
+
     /// Recharge l'état depuis le disque et tronque les octets non validés.
     fn reload(&mut self) -> Result<()> {
         self.index_map = None;
         self.games_map = None;
+        self.extras_map = None;
         self.count = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'game_count'", [], |r| {
@@ -192,25 +226,31 @@ impl Database {
         self.players = load_interner(&self.conn, "players")?;
         self.events = load_interner(&self.conn, "events")?;
         self.sites = load_interner(&self.conn, "sites")?;
+        self.tag_names = load_interner(&self.conn, "tag_names")?;
+        self.tag_values = load_interner(&self.conn, "tag_values")?;
 
         let mut index = open_rw(&self.index_path())?;
         let index_len = self.count * RECORD_SIZE as u64;
         truncate_to(&index, index_len, "index.bin")?;
-        self.games_len = if self.count > 0 {
+        let mut extras = open_rw(&self.extras_path())?;
+        (self.games_len, self.extras_len) = if self.count > 0 {
             let mut buf = [0u8; RECORD_SIZE];
             index.seek(SeekFrom::Start(index_len - RECORD_SIZE as u64))?;
             index.read_exact(&mut buf)?;
-            IndexRecord::from_bytes(&buf).moves_end()
+            let last = IndexRecord::from_bytes(&buf);
+            (last.moves_end(), entry_end(&mut extras, last.extras)?)
         } else {
-            0
+            (0, 0)
         };
         truncate_to(&open_rw(&self.games_path())?, self.games_len, "games.bin")?;
+        truncate_to(&extras, self.extras_len, "extras.bin")?;
         self.remap()
     }
 
     fn remap(&mut self) -> Result<()> {
         self.index_map = map_file(&self.index_path(), self.count * RECORD_SIZE as u64)?;
         self.games_map = map_file(&self.games_path(), self.games_len)?;
+        self.extras_map = map_file(&self.extras_path(), self.extras_len)?;
         Ok(())
     }
 
@@ -238,16 +278,20 @@ impl Database {
         // Libère les projections mémoire avant d'agrandir les fichiers (requis sous Windows).
         self.index_map = None;
         self.games_map = None;
+        self.extras_map = None;
 
         let bytes_read = Rc::new(Cell::new(0u64));
         let src = CountingReader { inner: src, count: bytes_read.clone() };
         let mut index_w = BufWriter::with_capacity(1 << 20, open_append(&self.index_path())?);
         let mut games_w = BufWriter::with_capacity(1 << 20, open_append(&self.games_path())?);
+        let mut extras_w = BufWriter::with_capacity(1 << 20, open_append(&self.extras_path())?);
+        let mut entry = Vec::with_capacity(4096);
         let first_id = self.count;
         let (players0, events0, sites0) = (self.players.len(), self.events.len(), self.sites.len());
 
         let mut plies = 0u64;
         let mut with_errors = 0u64;
+        let mut with_variation_errors = 0u64;
         let mut samples = Vec::new();
         let mut fatal = None;
 
@@ -274,6 +318,9 @@ impl Database {
                         samples.push(ImportIssue { game_id: id, message: msg });
                     }
                 }
+                if game.variation_error.is_some() {
+                    with_variation_errors += 1;
+                }
                 if let Some(fen) = &game.fen {
                     flags |= FLAG_HAS_FEN;
                     fen_stmt.execute(params![id as i64, fen])?;
@@ -293,11 +340,33 @@ impl Database {
                     result: game.result as u8,
                     flags,
                     round: game.round,
+                    extras: self.extras_len,
                 };
+
+                // Entrée extras : tags supplémentaires puis flux d'annotations.
+                entry.clear();
+                let tags: Vec<(u32, u32)> = game
+                    .tags
+                    .iter()
+                    .map(|(k, v)| (self.tag_names.intern(k), self.tag_values.intern(v)))
+                    .filter(|&(k, v)| k != 0 && v != 0)
+                    .collect();
+                write_varint(&mut entry, tags.len() as u64);
+                for (k, v) in tags {
+                    write_varint(&mut entry, k as u64);
+                    write_varint(&mut entry, v as u64);
+                }
+                entry.extend_from_slice(&game.annotations);
+                let mut len_prefix = Vec::with_capacity(5);
+                write_varint(&mut len_prefix, entry.len() as u64);
+
                 games_w.write_all(&game.moves)?;
+                extras_w.write_all(&len_prefix)?;
+                extras_w.write_all(&entry)?;
                 index_w.write_all(&rec.to_bytes())?;
                 self.count += 1;
                 self.games_len += plycount as u64;
+                self.extras_len += (len_prefix.len() + entry.len()) as u64;
                 plies += plycount as u64;
 
                 if (self.count - first_id).is_multiple_of(PROGRESS_EVERY) {
@@ -311,7 +380,13 @@ impl Database {
             }
         }
 
-        for (table, names) in [("players", &self.players), ("events", &self.events), ("sites", &self.sites)] {
+        for (table, names) in [
+            ("players", &self.players),
+            ("events", &self.events),
+            ("sites", &self.sites),
+            ("tag_names", &self.tag_names),
+            ("tag_values", &self.tag_values),
+        ] {
             let mut stmt = tx.prepare(&format!("INSERT INTO {table}(id, name) VALUES (?1, ?2)"))?;
             for (id, name) in names.pending() {
                 stmt.execute(params![id, name])?;
@@ -321,9 +396,11 @@ impl Database {
         // Les fichiers binaires sont durables AVANT que le nouveau compte soit validé.
         games_w.flush()?;
         games_w.get_ref().sync_data()?;
+        extras_w.flush()?;
+        extras_w.get_ref().sync_data()?;
         index_w.flush()?;
         index_w.get_ref().sync_data()?;
-        drop((games_w, index_w));
+        drop((games_w, extras_w, index_w));
 
         tx.execute(
             "INSERT INTO meta(key, value) VALUES ('game_count', ?1)
@@ -334,6 +411,8 @@ impl Database {
         self.players.mark_persisted();
         self.events.mark_persisted();
         self.sites.mark_persisted();
+        self.tag_names.mark_persisted();
+        self.tag_values.mark_persisted();
         self.remap()?;
 
         let elapsed_ms = start.elapsed().as_millis() as u64;
@@ -347,6 +426,7 @@ impl Database {
         Ok(ImportReport {
             games,
             games_with_errors: with_errors,
+            games_with_variation_errors: with_variation_errors,
             error_samples: samples,
             plies,
             new_players: self.players.len() - players0,
@@ -356,6 +436,12 @@ impl Database {
             elapsed_ms,
             fatal,
         })
+    }
+
+    /// Force la version enregistrée (tests de migration uniquement).
+    #[doc(hidden)]
+    pub fn set_format_version_for_tests(&self, version: &str) {
+        self.conn.execute("UPDATE meta SET value = ?1 WHERE key = 'format_version'", [version]).unwrap();
     }
 
     /// Nombre de parties dans la base.
@@ -422,6 +508,30 @@ impl Database {
         (start..end).filter_map(|id| self.header(id)).collect()
     }
 
+    /// Entrée `extras.bin` d'une partie : tags supplémentaires (ids) et flux d'annotations.
+    pub fn extras(&self, rec: &IndexRecord) -> Result<(Vec<(u32, u32)>, &[u8])> {
+        let corrupt = || DbError::Corrupt(format!("entrée extras invalide à l'offset {}", rec.extras));
+        let map = self.extras_map.as_deref().unwrap_or(&[]);
+        let mut pos = rec.extras as usize;
+        let len = read_varint(map, &mut pos).ok_or_else(corrupt)? as usize;
+        let entry = map.get(pos..pos.saturating_add(len)).ok_or_else(corrupt)?;
+        let mut p = 0;
+        let n = read_varint(entry, &mut p).ok_or_else(corrupt)?;
+        let mut tags = Vec::with_capacity(n.min(64) as usize);
+        for _ in 0..n {
+            let k = read_varint(entry, &mut p).ok_or_else(corrupt)? as u32;
+            let v = read_varint(entry, &mut p).ok_or_else(corrupt)? as u32;
+            tags.push((k, v));
+        }
+        Ok((tags, &entry[p..]))
+    }
+
+    fn tag_strings(&self, tags: &[(u32, u32)]) -> Vec<(String, String)> {
+        tags.iter()
+            .map(|&(k, v)| (self.tag_names.name(k).to_owned(), self.tag_values.name(v).to_owned()))
+            .collect()
+    }
+
     pub fn fen(&self, id: u64) -> Result<Option<String>> {
         Ok(self
             .conn
@@ -435,7 +545,58 @@ impl Database {
         let fen = if rec.flags & FLAG_HAS_FEN != 0 { self.fen(id)? } else { None };
         let (start_fen, moves) = parser::decode_line(fen.as_deref(), self.raw_moves(&rec)?)
             .map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?;
-        Ok(Game { header: self.header_from(id, &rec), fen, start_fen, moves })
+        let (tags, _) = self.extras(&rec)?;
+        let tags = self.tag_strings(&tags);
+        Ok(Game { header: self.header_from(id, &rec), fen, start_fen, moves, tags })
+    }
+
+    /// Partie au format PGN : tags, ligne principale, variantes, commentaires et NAG.
+    pub fn export_pgn(&self, id: u64) -> Result<String> {
+        let rec = self.record(id).ok_or(DbError::NotFound(id))?;
+        let h = self.header_from(id, &rec);
+        let fen = if rec.flags & FLAG_HAS_FEN != 0 { self.fen(id)? } else { None };
+        let (tags, annotations) = self.extras(&rec)?;
+        let unknown = |s: &str| if s.is_empty() { "?".to_owned() } else { s.to_owned() };
+
+        let mut header: Vec<(String, String)> = vec![
+            ("Event".into(), unknown(&h.event)),
+            ("Site".into(), unknown(&h.site)),
+            ("Date".into(), h.date.clone()),
+            ("Round".into(), unknown(&h.round)),
+            ("White".into(), unknown(&h.white)),
+            ("Black".into(), unknown(&h.black)),
+            ("Result".into(), h.result.clone()),
+        ];
+        if !h.eco.is_empty() {
+            header.push(("ECO".into(), h.eco.clone()));
+        }
+        if h.white_elo > 0 {
+            header.push(("WhiteElo".into(), h.white_elo.to_string()));
+        }
+        if h.black_elo > 0 {
+            header.push(("BlackElo".into(), h.black_elo.to_string()));
+        }
+        if let Some(f) = &fen {
+            header.push(("SetUp".into(), "1".into()));
+            header.push(("FEN".into(), f.clone()));
+        }
+        header.extend(self.tag_strings(&tags));
+
+        let start = match &fen {
+            Some(f) => parser::position_from_fen(f).map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?,
+            None => Default::default(),
+        };
+        let movetext = parser::write::movetext(start, self.raw_moves(&rec)?, annotations, &h.result)
+            .map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?;
+
+        let mut out = String::new();
+        for (k, v) in header {
+            out.push_str(&format!("[{k} \"{}\"]\n", v.replace('\\', "\\\\").replace('"', "\\\"")));
+        }
+        out.push('\n');
+        out.push_str(&movetext);
+        out.push_str("\n\n");
+        Ok(out)
     }
 }
 
@@ -445,6 +606,17 @@ fn load_interner(conn: &Connection, table: &str) -> Result<Interner> {
         .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Interner::load(rows).map_err(|e| DbError::Corrupt(format!("table {table} : {e}")))
+}
+
+/// Fin de l'entrée `extras.bin` qui commence à `offset` (après sa longueur varint).
+fn entry_end(file: &mut File, offset: u64) -> Result<u64> {
+    let mut buf = [0u8; 10];
+    file.seek(SeekFrom::Start(offset))?;
+    let n = file.read(&mut buf)?;
+    let mut pos = 0;
+    let len = read_varint(&buf[..n], &mut pos)
+        .ok_or_else(|| DbError::Corrupt(format!("extras.bin : entrée tronquée à l'offset {offset}")))?;
+    Ok(offset + pos as u64 + len)
 }
 
 fn open_rw(path: &Path) -> io::Result<File> {
@@ -583,14 +755,48 @@ mod tests {
     }
 
     #[test]
+    fn tags_annotations_et_export_pgn() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        let pgn = "[Event \"Biel\"]\n[White \"Salem, AR\"]\n[Black \"Aravindh\"]\n[Result \"0-1\"]\n\
+                   [Annotator \"Aravindh\"]\n[TimeControl \"40/7200\"]\n\n\
+                   {[%evp 0,56] Partie décisive} 1. d4 d5 2. c4 (2. Nf3 $5 {[%cal Gf6f5]}) 2... dxc4 $14 0-1\n";
+        let report = db.import_pgn(pgn.as_bytes(), |_| {}).unwrap();
+        assert_eq!((report.games, report.games_with_variation_errors), (1, 0));
+        let g = db.game(0).unwrap();
+        assert_eq!(g.tags, [("Annotator".to_owned(), "Aravindh".to_owned()), ("TimeControl".to_owned(), "40/7200".to_owned())]);
+        let out = db.export_pgn(0).unwrap();
+        assert!(out.starts_with("[Event \"Biel\"]\n[Site \"?\"]\n[Date \"????.??.??\"]\n"));
+        assert!(out.contains("[Annotator \"Aravindh\"]\n[TimeControl \"40/7200\"]\n\n"));
+        assert!(out.ends_with("0-1\n\n"));
+        assert!(out.replace('\n', " ").contains(
+            "{[%evp 0,56] Partie décisive} 1. d4 d5 2. c4 (2. Nf3 $5 {[%cal Gf6f5]}) 2... dxc4 $14 0-1"
+        ));
+        // Réimport de l'export : même contenu.
+        db.import_pgn(out.as_bytes(), |_| {}).unwrap();
+        assert_eq!(db.export_pgn(1).unwrap(), out);
+    }
+
+    #[test]
+    fn ancien_format_refuse() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let db = Database::open(dir.path()).unwrap();
+            db.set_format_version_for_tests("1");
+        }
+        assert!(matches!(Database::open(dir.path()), Err(DbError::OldFormat(v)) if v == "1"));
+    }
+
+    #[test]
     fn octets_orphelins_tronques_a_la_reouverture() {
         let dir = tempfile::tempdir().unwrap();
         {
             let mut db = Database::open(dir.path()).unwrap();
             db.import_pgn(PGN_A, |_| {}).unwrap();
         }
+        let extras_len = fs::metadata(dir.path().join("extras.bin")).unwrap().len();
         // Simule un import interrompu : octets écrits mais jamais validés dans SQLite.
-        for f in ["index.bin", "games.bin"] {
+        for f in ["index.bin", "games.bin", "extras.bin"] {
             let mut file = open_append(&dir.path().join(f)).unwrap();
             file.write_all(&[0xAB; 57]).unwrap();
         }
@@ -598,6 +804,7 @@ mod tests {
         assert_eq!(db.len(), 3);
         assert_eq!(fs::metadata(dir.path().join("index.bin")).unwrap().len(), 3 * RECORD_SIZE as u64);
         assert_eq!(fs::metadata(dir.path().join("games.bin")).unwrap().len(), 7 + 2 + 4);
+        assert_eq!(fs::metadata(dir.path().join("extras.bin")).unwrap().len(), extras_len);
         db.import_pgn(PGN_B, |_| {}).unwrap();
         assert_eq!(db.game(3).unwrap().sans(), ["c4", "c5"]);
     }

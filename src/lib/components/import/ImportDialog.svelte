@@ -126,6 +126,12 @@
         </ul>
       </div>
     {/if}
+    {#if r.gamesWithVariationErrors > 0}
+      <p class="muted">
+        {fmt(r.gamesWithVariationErrors)} partie{r.gamesWithVariationErrors > 1 ? "s ont" : " a"} une variante
+        contenant un coup illégal : la variante est conservée jusqu'à ce coup.
+      </p>
+    {/if}
     <div class="actions"><Button variant="primary" onclick={close}>Fermer</Button></div>
   {:else if phase.kind === "failed"}
     <h2 id="import-title">Import impossible</h2>

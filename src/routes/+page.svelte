@@ -118,6 +118,10 @@
     </nav>
   </header>
 
+  {#if info?.notice}
+    <p class="notice" role="status">{info.notice}</p>
+  {/if}
+
   <main class="table">
     <GameList bind:this={list} bind:query bind:total onopen={open} />
   </main>
@@ -232,6 +236,14 @@
     display: flex;
     gap: var(--space-4);
     margin-left: auto;
+    font-size: var(--text-sm);
+  }
+
+  .notice {
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--warning-subtle);
+    color: var(--text-primary);
     font-size: var(--text-sm);
   }
 

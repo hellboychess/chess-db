@@ -31,9 +31,18 @@ export type Game = {
   fen: string | null;
   startFen: string;
   moves: GameMove[];
+  /** Tags supplémentaires du PGN (Annotator, TimeControl…), dans leur ordre. */
+  tags: [string, string][];
 };
 
-export type DatabaseInfo = { path: string; games: number; players: number; events: number };
+export type DatabaseInfo = {
+  path: string;
+  games: number;
+  players: number;
+  events: number;
+  /** Message de démarrage (base d'un ancien format mise de côté). */
+  notice: string | null;
+};
 
 export type SortKey =
   | "id"
@@ -73,6 +82,8 @@ export type ImportReport = {
   games: number;
   plies: number;
   gamesWithErrors: number;
+  /** Parties dont une variante contenait un coup illégal (fin de variante abandonnée). */
+  gamesWithVariationErrors: number;
   /** Premières anomalies (numéro interne de la partie, à partir de 0). */
   errorSamples: { gameId: number; message: string }[];
   newPlayers: number;

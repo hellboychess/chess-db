@@ -7,7 +7,7 @@
 //! Le tri canonique rend l'encodage indépendant de l'ordre de génération de
 //! `shakmaty` : une mise à jour de la crate ne peut pas corrompre une base.
 
-use shakmaty::{Chess, Move, Position};
+use shakmaty::{Chess, Color, EnPassantMode, FromSetup, Move, Position};
 
 /// Clé canonique d'un coup : 6 bits départ, 6 bits arrivée, 3 bits promotion.
 /// Le roque est représenté roi → tour (convention shakmaty), ce qui reste unique.
@@ -25,6 +25,23 @@ pub fn encode_move(pos: &Chess, m: &Move) -> u8 {
     let key = move_key(m);
     // Rang = nombre de coups légaux dont la clé est plus petite : pas besoin de trier.
     pos.legal_moves().iter().filter(|x| move_key(x) < key).count() as u8
+}
+
+/// Code du coup nul (`--`), hors de la plage des rangs (au plus 218 coups légaux).
+pub const NULL_MOVE: u8 = 255;
+
+/// Coup nul : le trait passe sans que rien ne bouge (analyse de menace dans les
+/// commentaires). `None` si le camp au trait est en échec.
+pub fn play_null(pos: &Chess) -> Option<Chess> {
+    let mut setup = pos.to_setup(EnPassantMode::Legal);
+    setup.turn = !setup.turn;
+    setup.ep_square = None;
+    setup.halfmoves = setup.halfmoves.saturating_add(1);
+    // Comme après un vrai coup : le numéro avance après le coup des Noirs.
+    if setup.turn == Color::White {
+        setup.fullmoves = setup.fullmoves.saturating_add(1);
+    }
+    Chess::from_setup(setup, pos.castles().mode()).ok()
 }
 
 /// Décode un octet en coup légal de `pos`. `None` si le code est hors limites

@@ -116,7 +116,7 @@ const delay = () => new Promise((r) => setTimeout(r, LATENCY_MS));
 
 export async function getDatabaseInfo(): Promise<DatabaseInfo> {
   await delay();
-  return { path: "(base fictive de l'aperçu)", games: COUNT, players: players.length, events: EVENTS.length * 36 };
+  return { path: "(base fictive de l'aperçu)", games: COUNT, players: players.length, events: EVENTS.length * 36, notice: null };
 }
 
 export async function getGames(q: GameQuery, offset: number, limit: number): Promise<GamesPage> {
@@ -130,7 +130,7 @@ export async function getGame(id: number): Promise<Game> {
   const header = all()[id];
   if (!header) throw new Error(`Partie ${id} introuvable`);
   // Les coups sont toujours ceux de la partie de démonstration.
-  return { ...(demoGame as Game), header: { ...header, plycount: demoGame.moves.length } };
+  return { ...(demoGame as Game), tags: [], header: { ...header, plycount: demoGame.moves.length } };
 }
 
 export async function pickPgnFile(): Promise<string | null> {
@@ -157,6 +157,7 @@ export async function importPgn(_path: string, onProgress: (p: ImportProgress) =
     games,
     plies: games * 82,
     gamesWithErrors: 3,
+    gamesWithVariationErrors: 1,
     errorSamples: [
       { gameId: 4211, message: "coup « Nxe5 » refusé au demi-coup 37 : illegal san" },
       { gameId: 58730, message: "coup « O-O » refusé au demi-coup 18 : illegal san" },

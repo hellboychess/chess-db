@@ -14,3 +14,6 @@ vite.config.ts.timestamp-*
 
 # Plugins Claude installés localement (hors projet)
 /plugins/
+
+# Bases PGN d'exemple fournies localement (volumineuses)
+/bases exemple/

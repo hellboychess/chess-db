@@ -31,6 +31,8 @@ pub struct AppState {
     pub dir: PathBuf,
     /// Dernière requête de la liste de parties (voir [`QueryCache`]).
     pub query_cache: Mutex<QueryCache>,
+    /// Message à afficher au démarrage (base d'un ancien format mise de côté).
+    pub notice: Option<String>,
 }
 
 /// Erreur renvoyée au JS : la promesse `invoke` est rejetée avec ce message.
@@ -53,6 +55,7 @@ pub struct DatabaseInfo {
     pub games: u64,
     pub players: usize,
     pub events: usize,
+    pub notice: Option<String>,
 }
 
 #[tauri::command]
@@ -63,6 +66,7 @@ pub async fn get_database_info(state: State<'_, AppState>) -> CmdResult<Database
         games: db.len(),
         players: db.player_count(),
         events: db.event_count(),
+        notice: state.notice.clone(),
     })
 }
 

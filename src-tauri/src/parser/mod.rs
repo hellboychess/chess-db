@@ -14,7 +14,9 @@ use std::io::{self, Read};
 use std::ops::ControlFlow;
 
 use pgn_reader::{Outcome, RawTag, Reader, SanPlus, Visitor};
-use shakmaty::{CastlingMode, Chess, KnownOutcome, Position, Color, fen::Fen};
+use serde::Serialize;
+use shakmaty::uci::UciMove;
+use shakmaty::{CastlingMode, Chess, EnPassantMode, KnownOutcome, Position, Color, fen::Fen};
 
 pub use fields::GameResult;
 use fields::{decode_text, parse_date, parse_eco, parse_elo, parse_round};
@@ -189,6 +191,38 @@ pub fn parse_all(pgn: &[u8]) -> io::Result<Vec<ParsedGame>> {
     Ok(out)
 }
 
+/// Un demi-coup prêt pour l'affichage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DecodedMove {
+    /// Notation algébrique : `Nf3`, `exd5`, `O-O+`, `e8=Q#`.
+    pub san: String,
+    /// Cases de départ et d'arrivée (`e2e4`, `e7e8q`). Le roque est noté
+    /// roi → case finale (`e1g1`), ce qui sert directement à surligner le coup.
+    pub uci: String,
+    /// Position après le coup.
+    pub fen: String,
+}
+
+/// Rejoue une ligne encodée : position de départ (FEN) et, pour chaque
+/// demi-coup, SAN + UCI + FEN de la position atteinte.
+pub fn decode_line(fen: Option<&str>, moves: &[u8]) -> Result<(String, Vec<DecodedMove>), String> {
+    let mut pos = match fen {
+        Some(f) => position_from_fen(f)?,
+        None => Chess::default(),
+    };
+    let start = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
+    let mut out = Vec::with_capacity(moves.len());
+    for (i, &code) in moves.iter().enumerate() {
+        let mv = movecode::decode_move(&pos, code)
+            .ok_or_else(|| format!("code de coup invalide au demi-coup {}", i + 1))?;
+        let uci = UciMove::from_move(mv, CastlingMode::Standard).to_string();
+        let san = SanPlus::from_move_and_play_unchecked(&mut pos, mv).to_string();
+        let fen = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
+        out.push(DecodedMove { san, uci, fen });
+    }
+    Ok((start, out))
+}
+
 /// Rejoue une ligne encodée et renvoie les coups SAN (`Nf3`, `O-O+`…).
 pub fn decode_san(fen: Option<&str>, moves: &[u8]) -> Result<Vec<String>, String> {
     let mut pos = match fen {
@@ -210,6 +244,32 @@ mod tests {
 
     fn sans(g: &ParsedGame) -> Vec<String> {
         decode_san(g.fen.as_deref(), &g.moves).unwrap()
+    }
+
+    #[test]
+    fn decode_line_donne_uci_et_fen_par_demi_coup() {
+        // Prise en passant, petit roque, puis promotion avec échec.
+        let pgn = b"1. e4 Nf6 2. e5 d5 3. exd6 Nc6 4. Nf3 Bg4 5. Be2 e6 6. O-O Qd7 7. dxc7 Bd6 8. c8=Q+ *";
+        let games = parse_all(pgn).unwrap();
+        assert_eq!(games[0].error, None);
+        let (start, line) = decode_line(None, &games[0].moves).unwrap();
+        assert_eq!(start, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        assert_eq!(line.len(), 15);
+        assert_eq!(line[0], DecodedMove {
+            san: "e4".into(),
+            uci: "e2e4".into(),
+            fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into(),
+        });
+        assert_eq!(line[4].uci, "e5d6"); // exd6 e.p.
+        assert_eq!(line[10].san, "O-O");
+        assert_eq!(line[10].uci, "e1g1");
+        assert_eq!(line[14].san, "c8=Q+");
+        assert_eq!(line[14].uci, "c7c8q");
+        assert!(line[14].fen.starts_with("r1Q1k2r/"));
+        // Partie depuis une FEN : la position de départ est renvoyée telle quelle.
+        let (start, line) = decode_line(Some("8/8/8/8/8/5k2/4p3/4K3 w - - 0 1"), &[]).unwrap();
+        assert_eq!(start, "8/8/8/8/8/5k2/4p3/4K3 w - - 0 1");
+        assert!(line.is_empty());
     }
 
     #[test]

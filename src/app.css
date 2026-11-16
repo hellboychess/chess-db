@@ -188,6 +188,7 @@
 
   --duration-fast: 90ms;
   --duration: 160ms;
+  --duration-piece: 180ms;   /* glissement des pièces sur l'échiquier */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   --z-dropdown: 100;
@@ -201,6 +202,7 @@
   :root {
     --duration-fast: 0ms;
     --duration: 0ms;
+    --duration-piece: 0ms;
   }
 }
 

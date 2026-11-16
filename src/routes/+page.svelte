@@ -1,6 +1,6 @@
 <script lang="ts">
   // Page provisoire : vérifie que le backend répond.
-  // L'interface réelle arrive aux étapes 6 à 8 (échiquier, liste, intégration).
+  // L'interface réelle arrive aux étapes 7 et 8 (liste de parties, intégration).
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import Badge from "$lib/components/ui/Badge.svelte";
@@ -38,7 +38,8 @@
     Backend prêt. Console (clic droit → Inspecter) : <code>window.__TAURI__.core.invoke</code> avec
     <code>get_database_info</code>, <code>import_pgn</code>, <code>get_games</code>, <code>get_game</code>.
   </p>
-  <p><a href="/design">Voir le design system →</a></p>
+  <p><a href="/viewer">Ouvrir la visionneuse</a></p>
+  <p><a href="/design">Design system</a></p>
 </main>
 
 <style>

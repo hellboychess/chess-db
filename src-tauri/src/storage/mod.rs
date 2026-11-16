@@ -24,7 +24,7 @@ use pgn_reader::Reader;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
-use crate::parser::{self, GameVisitor, fields};
+use crate::parser::{self, DecodedMove, GameVisitor, fields};
 use interner::Interner;
 pub use record::{FLAG_HAS_FEN, FLAG_PARSE_ERROR, IndexRecord, RECORD_SIZE};
 
@@ -75,13 +75,24 @@ pub struct GameHeader {
     pub has_error: bool,
 }
 
-/// Partie complète : en-tête + position de départ éventuelle + coups SAN.
+/// Partie complète : en-tête, position de départ et coups rejoués.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Game {
     pub header: GameHeader,
+    /// Tag `FEN` du PGN, si la partie ne part pas de la position initiale.
     pub fen: Option<String>,
-    pub moves: Vec<String>,
+    /// Position de départ, toujours renseignée (initiale ou tag `FEN`).
+    pub start_fen: String,
+    /// Ligne principale : SAN, UCI et FEN après chaque demi-coup.
+    pub moves: Vec<DecodedMove>,
+}
+
+impl Game {
+    /// Coups en notation SAN seule.
+    pub fn sans(&self) -> Vec<&str> {
+        self.moves.iter().map(|m| m.san.as_str()).collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -421,9 +432,9 @@ impl Database {
     pub fn game(&self, id: u64) -> Result<Game> {
         let rec = self.record(id).ok_or(DbError::NotFound(id))?;
         let fen = if rec.flags & FLAG_HAS_FEN != 0 { self.fen(id)? } else { None };
-        let moves = parser::decode_san(fen.as_deref(), self.raw_moves(&rec)?)
+        let (start_fen, moves) = parser::decode_line(fen.as_deref(), self.raw_moves(&rec)?)
             .map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?;
-        Ok(Game { header: self.header_from(id, &rec), fen, moves })
+        Ok(Game { header: self.header_from(id, &rec), fen, start_fen, moves })
     }
 }
 
@@ -549,15 +560,15 @@ mod tests {
         assert_eq!(g0.header.result, "1-0");
         assert_eq!(g0.header.white_elo, 2210);
         assert_eq!(g0.header.eco, "C20");
-        assert_eq!(g0.moves, ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"]);
+        assert_eq!(g0.sans(), ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"]);
 
         let g1 = db.game(1).unwrap();
         assert!(g1.header.has_error);
-        assert_eq!(g1.moves, ["d4", "d5"]);
+        assert_eq!(g1.sans(), ["d4", "d5"]);
 
         let g2 = db.game(2).unwrap();
         assert_eq!(g2.fen.as_deref(), Some("8/8/8/8/8/5k2/4p3/4K3 w - - 0 1"));
-        assert_eq!(g2.moves, ["Kd2", "Kf2", "Kc2", "e1=Q"]);
+        assert_eq!(g2.sans(), ["Kd2", "Kf2", "Kc2", "e1=Q"]);
         assert_eq!(g2.header.white, "?");
 
         // Second import : les noms existants sont réutilisés.
@@ -565,7 +576,7 @@ mod tests {
         assert_eq!(report.games, 1);
         assert_eq!(report.new_players, 1);
         assert_eq!(db.player_count(), 3);
-        assert_eq!(db.game(3).unwrap().moves, ["c4", "c5"]);
+        assert_eq!(db.game(3).unwrap().sans(), ["c4", "c5"]);
         assert_eq!(db.headers(2, 10).len(), 2);
         assert!(matches!(db.game(4), Err(DbError::NotFound(4))));
     }
@@ -587,6 +598,6 @@ mod tests {
         assert_eq!(fs::metadata(dir.path().join("index.bin")).unwrap().len(), 3 * RECORD_SIZE as u64);
         assert_eq!(fs::metadata(dir.path().join("games.bin")).unwrap().len(), 7 + 2 + 4);
         db.import_pgn(PGN_B, |_| {}).unwrap();
-        assert_eq!(db.game(3).unwrap().moves, ["c4", "c5"]);
+        assert_eq!(db.game(3).unwrap().sans(), ["c4", "c5"]);
     }
 }

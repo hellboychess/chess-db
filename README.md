@@ -48,8 +48,21 @@ await invoke('get_games', { page: 0, pageSize: 100 });   // pageSize ≤ 1000
 //                                      date, round, result, eco, plycount, hasError }] }
 
 await invoke('get_game', { id: 42 });
-// → { header, fen, moves: ['e4', 'c5', 'Nf3', …] }
+// → { header, fen, startFen,
+//     moves: [{ san: 'e4', uci: 'e2e4', fen: '<position après le coup>' }, …] }
 ```
+
+## Interface
+
+- `/viewer` — visionneuse : échiquier SVG (figurines Alpha), navigation
+  ← → (coup par coup), ↑ ↓ ou Origine/Fin (début, fin), F (retourner),
+  clic droit pour dessiner cercles et flèches (Maj = rouge, Alt = bleu,
+  Maj+Alt = jaune). Hors de Tauri (aperçu Vite), elle affiche une partie de
+  démonstration générée par `cargo run --example game_json -- <fichier.pgn>`.
+- `/design` — référence du design system.
+
+Licence des figurines : voir `src/lib/chess/pieces/LICENSES.md`
+(Alpha : usage personnel non commercial uniquement).
 
 Pendant un import, les autres commandes sont refusées avec le message
 « Un import est en cours… » plutôt que de bloquer. Il n'y a pas encore de

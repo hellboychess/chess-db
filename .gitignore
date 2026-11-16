@@ -1,0 +1,16 @@
+.DS_Store
+node_modules
+/build
+/.svelte-kit
+/package
+.env
+.env.*
+!.env.example
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Données de test volumineuses
+/testdata/
+
+# Plugins Claude installÃ©s localement (hors projet)
+/plugins/

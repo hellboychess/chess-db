@@ -1,0 +1,604 @@
+//! Stockage basique d'une base de parties (un dossier) :
+//!
+//! - `index.bin`   : un [`IndexRecord`] de 40 octets par partie (accès direct par numéro).
+//! - `games.bin`   : les coups de la ligne principale, 1 octet par demi-coup, concaténés.
+//! - `meta.sqlite` : noms (joueurs, tournois, lieux), FEN de départ, métadonnées de la base.
+//!
+//! Les deux fichiers binaires sont lus via `memmap2`. L'import écrit en append ;
+//! le nombre de parties validé n'est enregistré dans SQLite qu'après écriture et
+//! synchronisation des fichiers binaires. À l'ouverture, tout octet au-delà de ce
+//! nombre (import interrompu) est tronqué : la base reste cohérente.
+
+pub mod interner;
+pub mod query;
+pub mod record;
+
+use std::cell::Cell;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Instant;
+
+use memmap2::Mmap;
+use pgn_reader::Reader;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+
+use crate::parser::{self, DecodedMove, GameVisitor, fields};
+use interner::Interner;
+pub use record::{FLAG_HAS_FEN, FLAG_PARSE_ERROR, IndexRecord, RECORD_SIZE};
+
+pub const FORMAT_VERSION: &str = "1";
+const PROGRESS_EVERY: u64 = 4096;
+const MAX_ERROR_SAMPLES: usize = 50;
+
+const SCHEMA: &str = "
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+CREATE TABLE IF NOT EXISTS meta     (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS players  (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS events   (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS sites    (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS game_fen (game_id INTEGER PRIMARY KEY, fen TEXT NOT NULL);
+";
+
+#[derive(Debug, thiserror::Error)]
+pub enum DbError {
+    #[error("erreur d'E/S : {0}")]
+    Io(#[from] io::Error),
+    #[error("erreur SQLite : {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("base corrompue : {0}")]
+    Corrupt(String),
+    #[error("partie introuvable : n° {0}")]
+    NotFound(u64),
+}
+
+pub type Result<T> = std::result::Result<T, DbError>;
+
+/// En-tête d'une partie, noms résolus — ce que la liste de parties affichera.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GameHeader {
+    pub id: u64,
+    pub white: String,
+    pub black: String,
+    pub white_elo: u16,
+    pub black_elo: u16,
+    pub event: String,
+    pub site: String,
+    pub date: String,
+    pub round: String,
+    pub result: String,
+    pub eco: String,
+    pub plycount: u16,
+    pub has_error: bool,
+}
+
+/// Partie complète : en-tête, position de départ et coups rejoués.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Game {
+    pub header: GameHeader,
+    /// Tag `FEN` du PGN, si la partie ne part pas de la position initiale.
+    pub fen: Option<String>,
+    /// Position de départ, toujours renseignée (initiale ou tag `FEN`).
+    pub start_fen: String,
+    /// Ligne principale : SAN, UCI et FEN après chaque demi-coup.
+    pub moves: Vec<DecodedMove>,
+}
+
+impl Game {
+    /// Coups en notation SAN seule.
+    pub fn sans(&self) -> Vec<&str> {
+        self.moves.iter().map(|m| m.san.as_str()).collect()
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProgress {
+    pub games: u64,
+    pub games_with_errors: u64,
+    pub bytes_read: u64,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportIssue {
+    pub game_id: u64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReport {
+    pub games: u64,
+    pub games_with_errors: u64,
+    pub error_samples: Vec<ImportIssue>,
+    pub plies: u64,
+    pub new_players: usize,
+    pub new_events: usize,
+    pub new_sites: usize,
+    pub bytes_read: u64,
+    pub elapsed_ms: u64,
+    /// Erreur irrécupérable du lecteur PGN : l'import s'est arrêté là, les parties
+    /// précédentes sont conservées.
+    pub fatal: Option<String>,
+}
+
+pub struct Database {
+    dir: PathBuf,
+    conn: Connection,
+    players: Interner,
+    events: Interner,
+    sites: Interner,
+    count: u64,
+    games_len: u64,
+    index_map: Option<Mmap>,
+    games_map: Option<Mmap>,
+}
+
+impl Database {
+    /// Ouvre (ou crée) la base contenue dans le dossier `dir`.
+    pub fn open(dir: impl AsRef<Path>) -> Result<Database> {
+        let dir = dir.as_ref().to_path_buf();
+        fs::create_dir_all(&dir)?;
+        let conn = Connection::open(dir.join("meta.sqlite"))?;
+        conn.execute_batch(SCHEMA)?;
+        conn.execute(
+            "INSERT OR IGNORE INTO meta(key, value) VALUES('format_version', ?1)",
+            [FORMAT_VERSION],
+        )?;
+        let mut db = Database {
+            dir,
+            conn,
+            players: Interner::default(),
+            events: Interner::default(),
+            sites: Interner::default(),
+            count: 0,
+            games_len: 0,
+            index_map: None,
+            games_map: None,
+        };
+        db.reload()?;
+        Ok(db)
+    }
+
+    fn index_path(&self) -> PathBuf {
+        self.dir.join("index.bin")
+    }
+
+    fn games_path(&self) -> PathBuf {
+        self.dir.join("games.bin")
+    }
+
+    /// Recharge l'état depuis le disque et tronque les octets non validés.
+    fn reload(&mut self) -> Result<()> {
+        self.index_map = None;
+        self.games_map = None;
+        self.count = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'game_count'", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+            .map(|v| v.parse::<u64>())
+            .transpose()
+            .map_err(|e| DbError::Corrupt(format!("game_count : {e}")))?
+            .unwrap_or(0);
+        self.players = load_interner(&self.conn, "players")?;
+        self.events = load_interner(&self.conn, "events")?;
+        self.sites = load_interner(&self.conn, "sites")?;
+
+        let mut index = open_rw(&self.index_path())?;
+        let index_len = self.count * RECORD_SIZE as u64;
+        truncate_to(&index, index_len, "index.bin")?;
+        self.games_len = if self.count > 0 {
+            let mut buf = [0u8; RECORD_SIZE];
+            index.seek(SeekFrom::Start(index_len - RECORD_SIZE as u64))?;
+            index.read_exact(&mut buf)?;
+            IndexRecord::from_bytes(&buf).moves_end()
+        } else {
+            0
+        };
+        truncate_to(&open_rw(&self.games_path())?, self.games_len, "games.bin")?;
+        self.remap()
+    }
+
+    fn remap(&mut self) -> Result<()> {
+        self.index_map = map_file(&self.index_path(), self.count * RECORD_SIZE as u64)?;
+        self.games_map = map_file(&self.games_path(), self.games_len)?;
+        Ok(())
+    }
+
+    /// Importe un flux PGN à la suite des parties existantes.
+    /// `on_progress` est appelé toutes les 4096 parties et à la fin.
+    pub fn import_pgn<R: Read>(
+        &mut self,
+        src: R,
+        on_progress: impl FnMut(&ImportProgress),
+    ) -> Result<ImportReport> {
+        let result = self.import_inner(src, on_progress);
+        if result.is_err() {
+            // Annule l'état en mémoire ; les octets écrits seront tronqués.
+            let _ = self.reload();
+        }
+        result
+    }
+
+    fn import_inner<R: Read>(
+        &mut self,
+        src: R,
+        mut on_progress: impl FnMut(&ImportProgress),
+    ) -> Result<ImportReport> {
+        let start = Instant::now();
+        // Libère les projections mémoire avant d'agrandir les fichiers (requis sous Windows).
+        self.index_map = None;
+        self.games_map = None;
+
+        let bytes_read = Rc::new(Cell::new(0u64));
+        let src = CountingReader { inner: src, count: bytes_read.clone() };
+        let mut index_w = BufWriter::with_capacity(1 << 20, open_append(&self.index_path())?);
+        let mut games_w = BufWriter::with_capacity(1 << 20, open_append(&self.games_path())?);
+        let first_id = self.count;
+        let (players0, events0, sites0) = (self.players.len(), self.events.len(), self.sites.len());
+
+        let mut plies = 0u64;
+        let mut with_errors = 0u64;
+        let mut samples = Vec::new();
+        let mut fatal = None;
+
+        let tx = self.conn.transaction()?;
+        {
+            let mut fen_stmt = tx.prepare("INSERT INTO game_fen(game_id, fen) VALUES (?1, ?2)")?;
+            let mut reader = Reader::new(src);
+            let mut visitor = GameVisitor;
+            loop {
+                let game = match reader.read_game(&mut visitor) {
+                    Ok(Some(g)) => g,
+                    Ok(None) => break,
+                    Err(e) => {
+                        fatal = Some(format!("lecture PGN interrompue après {} parties : {e}", self.count - first_id));
+                        break;
+                    }
+                };
+                let id = self.count;
+                let mut flags = 0;
+                if let Some(msg) = game.error {
+                    flags |= FLAG_PARSE_ERROR;
+                    with_errors += 1;
+                    if samples.len() < MAX_ERROR_SAMPLES {
+                        samples.push(ImportIssue { game_id: id, message: msg });
+                    }
+                }
+                if let Some(fen) = &game.fen {
+                    flags |= FLAG_HAS_FEN;
+                    fen_stmt.execute(params![id as i64, fen])?;
+                }
+                let plycount = game.moves.len() as u16; // borné par parser::MAX_PLIES
+                let rec = IndexRecord {
+                    white_id: self.players.intern(&game.white),
+                    black_id: self.players.intern(&game.black),
+                    event_id: self.events.intern(&game.event),
+                    site_id: self.sites.intern(&game.site),
+                    date: game.date,
+                    offset: self.games_len,
+                    white_elo: game.white_elo,
+                    black_elo: game.black_elo,
+                    eco: game.eco,
+                    plycount,
+                    result: game.result as u8,
+                    flags,
+                    round: game.round,
+                };
+                games_w.write_all(&game.moves)?;
+                index_w.write_all(&rec.to_bytes())?;
+                self.count += 1;
+                self.games_len += plycount as u64;
+                plies += plycount as u64;
+
+                if (self.count - first_id).is_multiple_of(PROGRESS_EVERY) {
+                    on_progress(&ImportProgress {
+                        games: self.count - first_id,
+                        games_with_errors: with_errors,
+                        bytes_read: bytes_read.get(),
+                        elapsed_ms: start.elapsed().as_millis() as u64,
+                    });
+                }
+            }
+        }
+
+        for (table, names) in [("players", &self.players), ("events", &self.events), ("sites", &self.sites)] {
+            let mut stmt = tx.prepare(&format!("INSERT INTO {table}(id, name) VALUES (?1, ?2)"))?;
+            for (id, name) in names.pending() {
+                stmt.execute(params![id, name])?;
+            }
+        }
+
+        // Les fichiers binaires sont durables AVANT que le nouveau compte soit validé.
+        games_w.flush()?;
+        games_w.get_ref().sync_data()?;
+        index_w.flush()?;
+        index_w.get_ref().sync_data()?;
+        drop((games_w, index_w));
+
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES ('game_count', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [self.count.to_string()],
+        )?;
+        tx.commit()?;
+        self.players.mark_persisted();
+        self.events.mark_persisted();
+        self.sites.mark_persisted();
+        self.remap()?;
+
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+        let games = self.count - first_id;
+        on_progress(&ImportProgress {
+            games,
+            games_with_errors: with_errors,
+            bytes_read: bytes_read.get(),
+            elapsed_ms,
+        });
+        Ok(ImportReport {
+            games,
+            games_with_errors: with_errors,
+            error_samples: samples,
+            plies,
+            new_players: self.players.len() - players0,
+            new_events: self.events.len() - events0,
+            new_sites: self.sites.len() - sites0,
+            bytes_read: bytes_read.get(),
+            elapsed_ms,
+            fatal,
+        })
+    }
+
+    /// Nombre de parties dans la base.
+    pub fn len(&self) -> u64 {
+        self.count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    pub fn player_count(&self) -> usize {
+        self.players.len()
+    }
+
+    pub fn event_count(&self) -> usize {
+        self.events.len()
+    }
+
+    pub fn record(&self, id: u64) -> Option<IndexRecord> {
+        if id >= self.count {
+            return None;
+        }
+        let map = self.index_map.as_ref()?;
+        let start = id as usize * RECORD_SIZE;
+        Some(IndexRecord::from_bytes(&map[start..start + RECORD_SIZE]))
+    }
+
+    /// Octets de coups bruts d'une partie (vue directe dans `games.bin`).
+    pub fn raw_moves(&self, rec: &IndexRecord) -> Result<&[u8]> {
+        if rec.plycount == 0 {
+            return Ok(&[]);
+        }
+        let map = self.games_map.as_ref().ok_or_else(|| DbError::Corrupt("games.bin vide".into()))?;
+        map.get(rec.offset as usize..rec.moves_end() as usize)
+            .ok_or_else(|| DbError::Corrupt(format!("offset hors de games.bin : {}", rec.offset)))
+    }
+
+    fn header_from(&self, id: u64, r: &IndexRecord) -> GameHeader {
+        GameHeader {
+            id,
+            white: self.players.name(r.white_id).to_owned(),
+            black: self.players.name(r.black_id).to_owned(),
+            white_elo: r.white_elo,
+            black_elo: r.black_elo,
+            event: self.events.name(r.event_id).to_owned(),
+            site: self.sites.name(r.site_id).to_owned(),
+            date: fields::format_date(r.date),
+            round: fields::format_round(r.round),
+            result: fields::GameResult::from_u8(r.result).as_str().to_owned(),
+            eco: fields::format_eco(r.eco),
+            plycount: r.plycount,
+            has_error: r.flags & FLAG_PARSE_ERROR != 0,
+        }
+    }
+
+    pub fn header(&self, id: u64) -> Option<GameHeader> {
+        self.record(id).map(|r| self.header_from(id, &r))
+    }
+
+    /// En-têtes `[start, start + limit)` — base de la future pagination `get_games`.
+    pub fn headers(&self, start: u64, limit: usize) -> Vec<GameHeader> {
+        let end = self.count.min(start.saturating_add(limit as u64));
+        (start..end).filter_map(|id| self.header(id)).collect()
+    }
+
+    pub fn fen(&self, id: u64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT fen FROM game_fen WHERE game_id = ?1", [id as i64], |r| r.get(0))
+            .optional()?)
+    }
+
+    /// Partie complète avec ses coups en notation SAN.
+    pub fn game(&self, id: u64) -> Result<Game> {
+        let rec = self.record(id).ok_or(DbError::NotFound(id))?;
+        let fen = if rec.flags & FLAG_HAS_FEN != 0 { self.fen(id)? } else { None };
+        let (start_fen, moves) = parser::decode_line(fen.as_deref(), self.raw_moves(&rec)?)
+            .map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?;
+        Ok(Game { header: self.header_from(id, &rec), fen, start_fen, moves })
+    }
+}
+
+fn load_interner(conn: &Connection, table: &str) -> Result<Interner> {
+    let mut stmt = conn.prepare(&format!("SELECT id, name FROM {table} ORDER BY id"))?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Interner::load(rows).map_err(|e| DbError::Corrupt(format!("table {table} : {e}")))
+}
+
+fn open_rw(path: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)
+}
+
+fn open_append(path: &Path) -> io::Result<File> {
+    OpenOptions::new().append(true).create(true).open(path)
+}
+
+fn truncate_to(file: &File, len: u64, name: &str) -> Result<()> {
+    let actual = file.metadata()?.len();
+    if actual < len {
+        return Err(DbError::Corrupt(format!("{name} trop court : {actual} octets, {len} attendus")));
+    }
+    if actual > len {
+        file.set_len(len)?;
+    }
+    Ok(())
+}
+
+fn map_file(path: &Path, len: u64) -> Result<Option<Mmap>> {
+    if len == 0 {
+        return Ok(None);
+    }
+    let file = File::open(path)?;
+    // SAFETY : seul ce processus modifie ces fichiers, et uniquement pendant un import,
+    // qui libère les projections avant d'écrire puis les recrée ensuite.
+    let map = unsafe { Mmap::map(&file)? };
+    if (map.len() as u64) < len {
+        return Err(DbError::Corrupt(format!("{} plus court que prévu", path.display())));
+    }
+    Ok(Some(map))
+}
+
+struct CountingReader<R> {
+    inner: R,
+    count: Rc<Cell<u64>>,
+}
+
+impl<R: Read> Read for CountingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.count.set(self.count.get() + n as u64);
+        Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PGN_A: &[u8] = br#"[Event "Open A"]
+[Site "Paris"]
+[Date "2025.06.01"]
+[Round "1"]
+[White "Dupont, Jean"]
+[Black "Martin, Paul"]
+[Result "1-0"]
+[WhiteElo "2210"]
+[ECO "C20"]
+
+1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0
+
+[Event "Open A"]
+[Site "Paris"]
+[Date "2025.06.01"]
+[Round "2"]
+[White "Martin, Paul"]
+[Black "Dupont, Jean"]
+[Result "0-1"]
+
+1. d4 d5 2. Kd3 0-1
+
+[Event "Etude"]
+[FEN "8/8/8/8/8/5k2/4p3/4K3 w - - 0 1"]
+[SetUp "1"]
+[Result "0-1"]
+
+1. Kd2 Kf2 2. Kc2 e1=Q 0-1
+"#;
+
+    const PGN_B: &[u8] = br#"[Event "Open B"]
+[White "Dupont, Jean"]
+[Black "Nouveau, Joueur"]
+[Result "1/2-1/2"]
+
+1. c4 c5 1/2-1/2
+"#;
+
+    #[test]
+    fn import_relecture_et_reouverture() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let mut db = Database::open(dir.path()).unwrap();
+            let report = db.import_pgn(PGN_A, |_| {}).unwrap();
+            assert_eq!(report.games, 3);
+            assert_eq!(report.games_with_errors, 1);
+            assert_eq!(report.error_samples[0].game_id, 1);
+            assert_eq!(report.new_players, 2);
+            assert_eq!(report.plies, 7 + 2 + 4); // la partie 1 est tronquée avant Kd3
+            assert_eq!(report.fatal, None);
+        }
+        let mut db = Database::open(dir.path()).unwrap();
+        assert_eq!(db.len(), 3);
+
+        let g0 = db.game(0).unwrap();
+        assert_eq!(g0.header.white, "Dupont, Jean");
+        assert_eq!(g0.header.black, "Martin, Paul");
+        assert_eq!(g0.header.event, "Open A");
+        assert_eq!(g0.header.site, "Paris");
+        assert_eq!(g0.header.date, "2025.06.01");
+        assert_eq!(g0.header.round, "1");
+        assert_eq!(g0.header.result, "1-0");
+        assert_eq!(g0.header.white_elo, 2210);
+        assert_eq!(g0.header.eco, "C20");
+        assert_eq!(g0.sans(), ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"]);
+
+        let g1 = db.game(1).unwrap();
+        assert!(g1.header.has_error);
+        assert_eq!(g1.sans(), ["d4", "d5"]);
+
+        let g2 = db.game(2).unwrap();
+        assert_eq!(g2.fen.as_deref(), Some("8/8/8/8/8/5k2/4p3/4K3 w - - 0 1"));
+        assert_eq!(g2.sans(), ["Kd2", "Kf2", "Kc2", "e1=Q"]);
+        assert_eq!(g2.header.white, "?");
+
+        // Second import : les noms existants sont réutilisés.
+        let report = db.import_pgn(PGN_B, |_| {}).unwrap();
+        assert_eq!(report.games, 1);
+        assert_eq!(report.new_players, 1);
+        assert_eq!(db.player_count(), 3);
+        assert_eq!(db.game(3).unwrap().sans(), ["c4", "c5"]);
+        assert_eq!(db.headers(2, 10).len(), 2);
+        assert!(matches!(db.game(4), Err(DbError::NotFound(4))));
+    }
+
+    #[test]
+    fn octets_orphelins_tronques_a_la_reouverture() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let mut db = Database::open(dir.path()).unwrap();
+            db.import_pgn(PGN_A, |_| {}).unwrap();
+        }
+        // Simule un import interrompu : octets écrits mais jamais validés dans SQLite.
+        for f in ["index.bin", "games.bin"] {
+            let mut file = open_append(&dir.path().join(f)).unwrap();
+            file.write_all(&[0xAB; 57]).unwrap();
+        }
+        let mut db = Database::open(dir.path()).unwrap();
+        assert_eq!(db.len(), 3);
+        assert_eq!(fs::metadata(dir.path().join("index.bin")).unwrap().len(), 3 * RECORD_SIZE as u64);
+        assert_eq!(fs::metadata(dir.path().join("games.bin")).unwrap().len(), 7 + 2 + 4);
+        db.import_pgn(PGN_B, |_| {}).unwrap();
+        assert_eq!(db.game(3).unwrap().sans(), ["c4", "c5"]);
+    }
+}

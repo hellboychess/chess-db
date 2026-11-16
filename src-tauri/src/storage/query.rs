@@ -1,0 +1,318 @@
+//! Filtrage et tri de la liste des parties.
+//!
+//! Une requête produit la liste ordonnée des numéros de parties qui la satisfont
+//! (4 octets par partie : 40 Mo pour 10 M de parties). La liste est gardée en
+//! cache tant que la requête et la base ne changent pas, et la liste de parties de
+//! l'interface en lit des tranches au fil du défilement.
+//!
+//! Filtres : sous-chaîne sans distinction de casse ni d'accents sur les noms. Les noms
+//! correspondants sont d'abord cherchés dans la table des noms (quelques centaines
+//! de milliers d'entrées), puis les parties sont filtrées par identifiant de nom
+//! dans `index.bin`, sans aucune comparaison de chaînes par partie.
+
+use std::cmp::Ordering;
+use std::sync::Arc;
+
+use serde::Deserialize;
+
+use super::Database;
+use super::interner::Interner;
+use super::record::{IndexRecord, RECORD_SIZE};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SortKey {
+    /// Ordre d'import.
+    #[default]
+    Id,
+    White,
+    Black,
+    WhiteElo,
+    BlackElo,
+    Result,
+    Event,
+    Date,
+    Eco,
+    Plycount,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GameQuery {
+    /// Joueur, avec les Blancs ou avec les Noirs.
+    pub player: String,
+    pub white: String,
+    pub black: String,
+    pub event: String,
+    pub sort: SortKey,
+    pub descending: bool,
+}
+
+/// Résultat d'une requête et données dérivées réutilisables d'une requête à l'autre.
+#[derive(Default)]
+pub struct QueryCache {
+    last: Option<(GameQuery, u64, Arc<Vec<u32>>)>,
+    player_rank: Option<(usize, Arc<Vec<u32>>)>,
+    event_rank: Option<(usize, Arc<Vec<u32>>)>,
+}
+
+impl QueryCache {
+    /// Numéros des parties satisfaisant `q`, dans l'ordre demandé.
+    pub fn run(&mut self, db: &Database, q: &GameQuery) -> Arc<Vec<u32>> {
+        if let Some((lq, len, ids)) = &self.last {
+            if lq == q && *len == db.len() {
+                return ids.clone();
+            }
+        }
+        let ids = Arc::new(self.compute(db, q));
+        self.last = Some((q.clone(), db.len(), ids.clone()));
+        ids
+    }
+
+    fn compute(&mut self, db: &Database, q: &GameQuery) -> Vec<u32> {
+        let player = name_filter(&db.players, &q.player);
+        let white = name_filter(&db.players, &q.white);
+        let black = name_filter(&db.players, &q.black);
+        let event = name_filter(&db.events, &q.event);
+        let matches = |r: &IndexRecord| {
+            let has = |f: &Option<Vec<bool>>, id: u32| f.as_ref().is_none_or(|m| m[id as usize]);
+            has(&white, r.white_id)
+                && has(&black, r.black_id)
+                && has(&event, r.event_id)
+                && player.as_ref().is_none_or(|m| m[r.white_id as usize] || m[r.black_id as usize])
+        };
+
+        let records = || {
+            db.index_map
+                .as_deref()
+                .unwrap_or(&[])
+                .chunks_exact(RECORD_SIZE)
+                .take(db.len() as usize)
+                .enumerate()
+                .map(|(id, b)| (id as u32, IndexRecord::from_bytes(b)))
+        };
+
+        let filtered = q.player.trim().len() + q.white.trim().len() + q.black.trim().len() + q.event.trim().len() > 0;
+        if q.sort == SortKey::Id {
+            let mut ids: Vec<u32> = if filtered {
+                records().filter(|(_, r)| matches(r)).map(|(id, _)| id).collect()
+            } else {
+                (0..db.len() as u32).collect()
+            };
+            if q.descending {
+                ids.reverse();
+            }
+            return ids;
+        }
+
+        let players = matches!(q.sort, SortKey::White | SortKey::Black).then(|| self.player_rank(db));
+        let events = (q.sort == SortKey::Event).then(|| self.event_rank(db));
+        let key = |r: &IndexRecord| -> u32 {
+            match q.sort {
+                SortKey::Id => 0,
+                SortKey::White => players.as_ref().unwrap()[r.white_id as usize],
+                SortKey::Black => players.as_ref().unwrap()[r.black_id as usize],
+                SortKey::WhiteElo => r.white_elo as u32,
+                SortKey::BlackElo => r.black_elo as u32,
+                SortKey::Result => result_rank(r.result),
+                SortKey::Event => events.as_ref().unwrap()[r.event_id as usize],
+                SortKey::Date => r.date,
+                SortKey::Eco => r.eco as u32,
+                SortKey::Plycount => r.plycount as u32,
+            }
+        };
+
+        let mut keyed: Vec<(u32, u32)> =
+            records().filter(|(_, r)| !filtered || matches(r)).map(|(id, r)| (key(&r), id)).collect();
+        // À clé égale, l'ordre d'import (le plus récent d'abord en ordre décroissant).
+        if q.descending {
+            keyed.sort_unstable_by(|a, b| b.cmp(a));
+        } else {
+            keyed.sort_unstable();
+        }
+        keyed.into_iter().map(|(_, id)| id).collect()
+    }
+
+    fn player_rank(&mut self, db: &Database) -> Arc<Vec<u32>> {
+        cached_rank(&mut self.player_rank, &db.players)
+    }
+
+    fn event_rank(&mut self, db: &Database) -> Arc<Vec<u32>> {
+        cached_rank(&mut self.event_rank, &db.events)
+    }
+}
+
+/// Ordre alphabétique des noms : `rank[id]`. Les noms inconnus (id 0) passent en dernier.
+fn cached_rank(slot: &mut Option<(usize, Arc<Vec<u32>>)>, names: &Interner) -> Arc<Vec<u32>> {
+    if let Some((len, rank)) = slot {
+        if *len == names.len() {
+            return rank.clone();
+        }
+    }
+    let n = names.len();
+    let mut order: Vec<u32> = (1..=n as u32).collect();
+    order.sort_by(|&a, &b| compare_names(names.name(a), names.name(b)));
+    let mut rank = vec![u32::MAX; n + 1];
+    for (i, id) in order.into_iter().enumerate() {
+        rank[id as usize] = i as u32;
+    }
+    let rank = Arc::new(rank);
+    *slot = Some((n, rank.clone()));
+    rank
+}
+
+/// Comparaison sans casse ni accents (« Élise » entre « Ding » et « Giri »),
+/// puis exacte pour départager.
+fn compare_names(a: &str, b: &str) -> Ordering {
+    folded(a).cmp(folded(b)).then_with(|| a.cmp(b))
+}
+
+const ACCENTED: &str = "àáâãäåāăąçćčďèéêëēėęěìíîïīįıñńňòóôõöøōőŕřśšşßťùúûüūůűųýÿźżžłđ";
+const BASE: &str = "aaaaaaaaacccdeeeeeeeeiiiiiiinnnoooooooorrsssstuuuuuuuuyyzzzld";
+
+/// Caractère en minuscule et sans accent (alphabets latins), pour la recherche et le tri.
+fn fold_char(c: char) -> impl Iterator<Item = char> {
+    c.to_lowercase().map(|l| match ACCENTED.chars().position(|a| a == l) {
+        Some(i) => BASE.as_bytes()[i] as char,
+        None => l,
+    })
+}
+
+fn folded(s: &str) -> impl Iterator<Item = char> + '_ {
+    s.chars().flat_map(fold_char)
+}
+
+/// 1-0, ½-½, 0-1, puis parties sans résultat.
+fn result_rank(r: u8) -> u32 {
+    match r {
+        1 => 0,
+        3 => 1,
+        2 => 2,
+        _ => 3,
+    }
+}
+
+/// Masque `id → le nom contient le motif`, ou `None` si le filtre est vide.
+fn name_filter(names: &Interner, pattern: &str) -> Option<Vec<bool>> {
+    let needle: String = folded(pattern.trim()).collect();
+    if needle.is_empty() {
+        return None;
+    }
+    let mut mask = vec![false; names.len() + 1];
+    for id in 1..=names.len() as u32 {
+        mask[id as usize] = contains_folded(names.name(id), &needle);
+    }
+    Some(mask)
+}
+
+/// `hay` contient `needle` (déjà replié), sans distinction de casse ni d'accents.
+fn contains_folded(hay: &str, needle: &str) -> bool {
+    if hay.is_ascii() && needle.is_ascii() {
+        let (h, n) = (hay.as_bytes(), needle.as_bytes());
+        n.len() <= h.len() && h.windows(n.len()).any(|w| w.iter().zip(n).all(|(a, b)| a.to_ascii_lowercase() == *b))
+    } else {
+        folded(hay).collect::<String>().contains(needle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PGN: &str = r#"[White "Carlsen, Magnus"]
+[Black "Giri, Anish"]
+[Event "Tata Steel"]
+[Date "2024.01.20"]
+[WhiteElo "2830"]
+[Result "1/2-1/2"]
+
+1. e4 e5 1/2-1/2
+
+[White "Giri, Anish"]
+[Black "Ding, Liren"]
+[Event "Norway Chess"]
+[Date "2023.05.30"]
+[WhiteElo "2760"]
+[Result "1-0"]
+
+1. d4 d5 2. c4 1-0
+
+[White "Ding, Liren"]
+[Black "Carlsen, Magnus"]
+[Event "Tata Steel"]
+[Date "2025.01.18"]
+[WhiteElo "2780"]
+[Result "0-1"]
+
+1. c4 0-1
+
+[White "Élise, Ödön"]
+[Black "?"]
+[Result "*"]
+
+*
+"#;
+
+    fn db() -> (tempfile::TempDir, Database) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        db.import_pgn(PGN.as_bytes(), |_| {}).unwrap();
+        (dir, db)
+    }
+
+    fn run(db: &Database, q: GameQuery) -> Vec<u32> {
+        QueryCache::default().run(db, &q).to_vec()
+    }
+
+    #[test]
+    fn tables_d_accents_alignees() {
+        assert_eq!(ACCENTED.chars().count(), BASE.len());
+        assert_eq!(folded("Öztürk, Łukasz").collect::<String>(), "ozturk, lukasz");
+    }
+
+    #[test]
+    fn sans_filtre_ordre_d_import() {
+        let (_d, db) = db();
+        assert_eq!(run(&db, GameQuery::default()), [0, 1, 2, 3]);
+        assert_eq!(run(&db, GameQuery { descending: true, ..Default::default() }), [3, 2, 1, 0]);
+    }
+
+    #[test]
+    fn filtres_par_nom() {
+        let (_d, db) = db();
+        let q = |player: &str| GameQuery { player: player.into(), ..Default::default() };
+        assert_eq!(run(&db, q("carlsen")), [0, 2]);
+        assert_eq!(run(&db, q("  GIRI ")), [0, 1]);
+        assert_eq!(run(&db, q("élise")), [3]); // non ASCII
+        assert_eq!(run(&db, q("odon")), [3]); // sans accents
+        assert_eq!(run(&db, q("inconnu")), Vec::<u32>::new());
+        let w = GameQuery { white: "ding".into(), ..Default::default() };
+        assert_eq!(run(&db, w), [2]);
+        let ev = GameQuery { event: "tata".into(), black: "carlsen".into(), ..Default::default() };
+        assert_eq!(run(&db, ev), [2]);
+    }
+
+    #[test]
+    fn tris() {
+        let (_d, db) = db();
+        let s = |sort, descending| GameQuery { sort, descending, ..Default::default() };
+        assert_eq!(run(&db, s(SortKey::Date, false)), [3, 1, 0, 2]); // date inconnue = 0
+        assert_eq!(run(&db, s(SortKey::Date, true)), [2, 0, 1, 3]);
+        assert_eq!(run(&db, s(SortKey::White, false)), [0, 2, 3, 1]); // Carlsen, Ding, Élise, Giri
+        assert_eq!(run(&db, s(SortKey::WhiteElo, true)), [0, 2, 1, 3]);
+        assert_eq!(run(&db, s(SortKey::Result, false)), [1, 0, 2, 3]);
+        assert_eq!(run(&db, s(SortKey::Plycount, false)), [3, 2, 0, 1]);
+        // Tournoi : « ? » (inconnu) en dernier.
+        assert_eq!(run(&db, s(SortKey::Event, false)), [1, 0, 2, 3]);
+    }
+
+    #[test]
+    fn cache_invalide_apres_import() {
+        let (_d, mut db) = db();
+        let mut cache = QueryCache::default();
+        let q = GameQuery { player: "carlsen".into(), ..Default::default() };
+        assert_eq!(cache.run(&db, &q).len(), 2);
+        db.import_pgn(&b"[White \"Carlsen, Magnus\"]\n\n1. e4 *\n"[..], |_| {}).unwrap();
+        assert_eq!(cache.run(&db, &q).len(), 3);
+    }
+}

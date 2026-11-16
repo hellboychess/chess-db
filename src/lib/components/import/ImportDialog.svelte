@@ -1,0 +1,197 @@
+<script lang="ts">
+  // Import d'un fichier PGN : choix du fichier, progression, puis bilan.
+  // La boîte est modale pendant l'import : le backend refuse les autres
+  // commandes tant qu'il écrit dans la base.
+  import { importPgn, pickPgnFile } from "$lib/api";
+  import Button from "$lib/components/ui/Button.svelte";
+  import ProgressBar from "$lib/components/ui/ProgressBar.svelte";
+  import type { ImportProgress, ImportReport } from "$lib/chess/types";
+
+  type Props = {
+    /** Appelé dès que l'import est terminé (même partiellement) : la base a changé. */
+    onimported?: (report: ImportReport) => void;
+  };
+  let { onimported }: Props = $props();
+
+  type Phase =
+    | { kind: "idle" }
+    | { kind: "running"; file: string; progress: ImportProgress | null }
+    | { kind: "done"; file: string; report: ImportReport }
+    | { kind: "failed"; file: string; error: string };
+
+  let phase = $state<Phase>({ kind: "idle" });
+  let dialog: HTMLDialogElement;
+
+  const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+  const fmt = (n: number) => Math.round(n).toLocaleString("fr-FR");
+  function duration(ms: number) {
+    const s = Math.round(ms / 1000);
+    return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+  }
+
+  /** Demande un fichier puis l'importe. Sans effet si un import est déjà en cours. */
+  export async function start() {
+    if (phase.kind === "running") return;
+    let path: string | null;
+    try {
+      path = await pickPgnFile();
+    } catch (e) {
+      phase = { kind: "failed", file: "", error: String(e) };
+      dialog.showModal();
+      return;
+    }
+    if (!path) return;
+    const file = fileName(path);
+    phase = { kind: "running", file, progress: null };
+    dialog.showModal();
+    try {
+      const report = await importPgn(path, (progress) => {
+        if (phase.kind === "running") phase = { ...phase, progress };
+      });
+      phase = { kind: "done", file, report };
+      onimported?.(report);
+    } catch (e) {
+      phase = { kind: "failed", file, error: String(e) };
+    }
+  }
+
+  function close() {
+    dialog.close();
+    phase = { kind: "idle" };
+  }
+
+  // Pendant l'import, Échap ne ferme pas la boîte (l'import ne peut pas être interrompu).
+  function onCancel(e: Event) {
+    if (phase.kind === "running") e.preventDefault();
+    else phase = { kind: "idle" };
+  }
+
+  const running = $derived(phase.kind === "running" ? phase : null);
+  const stats = $derived.by(() => {
+    const p = running?.progress;
+    if (!p) return null;
+    const share = p.totalBytes > 0 ? p.bytesRead / p.totalBytes : null;
+    const rate = p.elapsedMs > 0 ? (p.games / p.elapsedMs) * 1000 : 0;
+    const remaining = share && share > 0.02 ? (p.elapsedMs * (1 - share)) / share : null;
+    return { share, rate, remaining };
+  });
+</script>
+
+<dialog bind:this={dialog} class="import" aria-labelledby="import-title" oncancel={onCancel}>
+  {#if phase.kind === "running"}
+    <h2 id="import-title">Import de {phase.file}</h2>
+    <ProgressBar value={stats?.share ?? null} label="Avancement de l'import" />
+    <dl class="figures tabular">
+      <dt>Parties lues</dt>
+      <dd>{fmt(phase.progress?.games ?? 0)}</dd>
+      <dt>Avancement</dt>
+      <dd>{stats?.share != null ? `${Math.floor(stats.share * 100)} %` : "…"}</dd>
+      <dt>Vitesse</dt>
+      <dd>{stats ? `${fmt(stats.rate)} parties/s` : "…"}</dd>
+      <dt>Temps restant</dt>
+      <dd>{stats?.remaining != null ? `environ ${duration(stats.remaining)}` : "estimation…"}</dd>
+    </dl>
+    <p class="muted">La liste se met à jour à la fin de l'import.</p>
+  {:else if phase.kind === "done"}
+    {@const r = phase.report}
+    <h2 id="import-title">{r.fatal ? "Import interrompu" : "Import terminé"}</h2>
+    <p>
+      {fmt(r.games)} partie{r.games > 1 ? "s" : ""} importée{r.games > 1 ? "s" : ""} depuis {phase.file}
+      en {duration(r.elapsedMs)}.
+    </p>
+    <dl class="figures tabular">
+      <dt>Nouveaux joueurs</dt>
+      <dd>{fmt(r.newPlayers)}</dd>
+      <dt>Nouveaux tournois</dt>
+      <dd>{fmt(r.newEvents)}</dd>
+      <dt>Demi-coups</dt>
+      <dd>{fmt(r.plies)}</dd>
+    </dl>
+    {#if r.fatal}
+      <p class="problem">
+        La lecture s'est arrêtée sur une erreur : {r.fatal}. Les parties lues avant l'erreur sont dans la base.
+      </p>
+    {/if}
+    {#if r.gamesWithErrors > 0}
+      <div class="issues">
+        <p>
+          {fmt(r.gamesWithErrors)} partie{r.gamesWithErrors > 1 ? "s" : ""} contien{r.gamesWithErrors > 1 ? "nent" : "t"} un
+          coup illégal ou une position invalide. Elles sont importées jusqu'au dernier coup valide et marquées
+          d'un <span class="warn">!</span> dans la liste.
+        </p>
+        <ul>
+          {#each r.errorSamples.slice(0, 5) as issue (issue.gameId)}
+            <li><span class="tabular">Partie {fmt(issue.gameId + 1)}</span> : {issue.message}</li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+    <div class="actions"><Button variant="primary" onclick={close}>Fermer</Button></div>
+  {:else if phase.kind === "failed"}
+    <h2 id="import-title">Import impossible</h2>
+    <p class="problem">{phase.error}</p>
+    <p class="muted">La base n'a pas été modifiée.</p>
+    <div class="actions"><Button variant="primary" onclick={close}>Fermer</Button></div>
+  {/if}
+</dialog>
+
+<style>
+  .import {
+    width: min(30rem, calc(100vw - 2 * var(--space-4)));
+    padding: var(--space-6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-lg);
+  }
+  .import[open] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .import::backdrop {
+    background: var(--overlay);
+  }
+  h2 {
+    font-size: var(--text-lg);
+    overflow-wrap: anywhere;
+  }
+  .figures {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+  }
+  dt {
+    color: var(--text-secondary);
+  }
+  dd {
+    margin: 0;
+    text-align: right;
+  }
+  .problem {
+    color: var(--danger);
+    overflow-wrap: anywhere;
+  }
+  .issues {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .issues ul {
+    margin: 0;
+    padding-left: var(--space-5);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+  .warn {
+    color: var(--warning);
+    font-weight: var(--weight-bold);
+  }
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+  }
+</style>

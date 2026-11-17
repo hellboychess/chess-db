@@ -9,7 +9,8 @@
   import { STARTING_FEN } from "$lib/chess/board";
   import { lineFrom } from "$lib/chess/tree";
   import type { Game } from "$lib/chess/types";
-  import { openingLabel, openingTitle } from "$lib/chess/opening";
+  import { openingTitle } from "$lib/chess/opening";
+  import OpeningLabel from "$lib/components/games/OpeningLabel.svelte";
 
   type Props = {
     game: Game | null;
@@ -125,7 +126,7 @@
       {[result(h.result), known(h.event), known(h.date.replace(/\.\?\?/g, ""))].filter(Boolean).join(" · ")}
     </p>
     {#if h.eco || h.opening}
-      <p class="event muted" class:deduced={h.ecoDeduced} title={openingTitle(h)}>{openingLabel(h)}</p>
+      <p class="event muted" title={openingTitle(h)}><OpeningLabel {h} /></p>
     {/if}
     {#if line.length > 1}
       <div class="moves" bind:this={movesEl} role="group" aria-label="Coups de la partie">
@@ -234,9 +235,6 @@
   }
   .event {
     font-size: var(--text-xs);
-  }
-  .event.deduced {
-    font-style: italic;
   }
   .moves {
     flex: 1 1 0;

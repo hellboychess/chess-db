@@ -351,6 +351,7 @@
     <dt>Molette</dt><dd>Sur l'échiquier : avancer ou reculer d'un coup</dd>
     <dt>Menu des variantes</dt><dd>Molette ou <kbd>↑</kbd> <kbd>↓</kbd> pour choisir, <kbd>Entrée</kbd> ou <kbd>→</kbd> pour jouer, <kbd>Échap</kbd> ou <kbd>←</kbd> pour fermer</dd>
     <dt>Clic, glisser</dt><dd>Jouer un coup (absent de la partie : variante provisoire)</dd>
+    <dt>Clic sur une case d'arrivée</dt><dd>Joue le coup si une seule pièce peut y aller ; sinon glisser vers la pièce qui s'y rend (ou la cliquer)</dd>
     <dt>Clic droit</dt><dd>Reprendre le coup ; glisser : flèche ; <kbd>Ctrl</kbd>+clic droit : cercle</dd>
     <dt><kbd>F</kbd></dt><dd>Retourner l'échiquier</dd>
     <dt><kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Partie précédente, suivante de la base</dd>

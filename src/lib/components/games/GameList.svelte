@@ -7,7 +7,8 @@
   import { untrack } from "svelte";
   import { getGames } from "$lib/api";
   import type { GameHeader, GameQuery, ResultScore, SortKey } from "$lib/chess/types";
-  import { openingLabel, openingTitle } from "$lib/chess/opening";
+  import { openingTitle } from "$lib/chess/opening";
+  import OpeningLabel from "./OpeningLabel.svelte";
 
   type Props = {
     /** Dossier de la base dont la liste montre les parties. */
@@ -388,8 +389,8 @@
               <div role="gridcell" class="cell center tabular">{result(g.result)}</div>
               <div role="gridcell" class="cell name secondary">{name(g.event)}</div>
               <div role="gridcell" class="cell tabular secondary">{date(g.date)}</div>
-              <div role="gridcell" class="cell secondary" class:deduced={g.ecoDeduced} title={openingTitle(g)}>
-                {openingLabel(g)}
+              <div role="gridcell" class="cell secondary" title={openingTitle(g)}>
+                <OpeningLabel h={g} />
               </div>
               <div role="gridcell" class="cell end tabular secondary">
                 {#if g.hasError}
@@ -587,10 +588,6 @@
   }
   .secondary {
     color: var(--text-secondary);
-  }
-  /* Code ECO déduit des coups (absent du PGN). */
-  .deduced {
-    font-style: italic;
   }
   /* Colonne VCS : lettres à place fixe, seules les présentes sont visibles. */
   .vcs {

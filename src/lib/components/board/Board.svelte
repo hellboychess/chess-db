@@ -17,6 +17,9 @@
   // Jeu (`moves` fourni) : clic sur une pièce puis sur sa case d'arrivée, ou
   // glisser-déposer ; les arrivées possibles sont marquées ; une promotion
   // propose le choix de la pièce.
+  // Par la case d'arrivée : un clic sur une case où une seule pièce peut aller joue
+  // le coup aussitôt ; si plusieurs le peuvent, elles sont entourées et l'on glisse
+  // de la case d'arrivée vers celle qui doit s'y rendre (ou on la clique ensuite).
   // Clic droit : reprend le dernier coup (`onundo`). Clic droit glissé : flèche ;
   // Ctrl+clic droit : cercle (Maj = rouge, Alt = bleu, Maj+Alt = jaune).
   // Clic gauche : efface les annotations dessinées.
@@ -157,7 +160,26 @@
     return m;
   });
 
+  /** Pièces (cases de départ distinctes) qui peuvent aller sur chaque case. */
+  const byTo = $derived.by(() => {
+    const m = new Map<Square, Square[]>();
+    for (const mv of moves ?? []) {
+      const from = parseSquare(mv.from);
+      const to = parseSquare(mv.to);
+      if (from === null || to === null) continue;
+      const list = m.get(to) ?? [];
+      if (!list.includes(from)) list.push(from);
+      m.set(to, list);
+    }
+    return m;
+  });
+
   let selected = $state<Square | null>(null);
+  /**
+   * Case d'arrivée choisie d'abord, quand plusieurs pièces peuvent s'y rendre :
+   * `held` tant que le bouton reste enfoncé (glisser vers la pièce), `hover` = case survolée.
+   */
+  let destination = $state<{ to: Square; sources: Square[]; held: boolean; hover: Square | null } | null>(null);
   let drag = $state<{ from: Square; code: PieceCode; x: number; y: number; moved: boolean; wasSelected: boolean } | null>(null);
   let promotion = $state<{ to: Square; options: LegalMove[] } | null>(null);
   /** Coup posé à la main : pas de glissement de la pièce depuis sa case de départ. */
@@ -168,6 +190,7 @@
     void fen;
     untrack(() => {
       selected = null;
+      destination = null;
       promotion = null;
       drawn = [];
     });
@@ -217,6 +240,13 @@
       return from === null || to === null || from === to ? [] : [{ kind: "arrow", from, to, brush: a.brush ?? "green" }];
     }),
   ]);
+
+  // Saisie par la case d'arrivée : flèche de la pièce survolée vers la case choisie.
+  const destinationArrow = $derived<Shape | null>(
+    destination?.hover != null && destination.sources.includes(destination.hover)
+      ? { kind: "arrow", from: destination.hover, to: destination.to, brush: "green" }
+      : null,
+  );
 
   // Aperçu : la flèche dès que le pointeur quitte la case ; le cercle seulement avec Ctrl.
   const preview = $derived<Shape | null>(
@@ -272,6 +302,15 @@
       return;
     }
     if (!playable) return;
+    // Case d'arrivée déjà choisie : clic sur l'une des pièces qui peuvent s'y rendre.
+    if (destination && destination.sources.includes(sq)) {
+      const to = destination.to;
+      destination = null;
+      dropped = false;
+      play(sq, to);
+      return;
+    }
+    destination = null;
     // Deuxième clic : sur une case d'arrivée de la pièce choisie.
     if (selected !== null && selected !== sq && targets.includes(sq)) {
       dropped = false;
@@ -284,12 +323,27 @@
       const wasSelected = selected === sq;
       selected = sq;
       drag = { from: sq, code, ...boardPoint(e), moved: false, wasSelected };
-    } else {
-      selected = null;
+      return;
+    }
+    selected = null;
+    // Clic sur une case d'arrivée : une seule pièce peut y aller, le coup est joué ;
+    // plusieurs, on glisse (ou on clique ensuite) vers celle qui doit s'y rendre.
+    const sources = byTo.get(sq) ?? [];
+    if (sources.length === 1) {
+      dropped = false;
+      play(sources[0], sq);
+    } else if (sources.length > 1) {
+      e.preventDefault();
+      svg.setPointerCapture(e.pointerId);
+      destination = { to: sq, sources, held: true, hover: sq };
     }
   }
 
   function onPointerMove(e: PointerEvent) {
+    if (destination?.held) {
+      destination = { ...destination, hover: squareAt(e) };
+      return;
+    }
     if (dragFrom) {
       const sq = squareAt(e);
       if (sq !== null) dragTo = sq;
@@ -302,6 +356,20 @@
   }
 
   function onPointerUp(e: PointerEvent) {
+    if (destination?.held) {
+      const d = destination;
+      const at = squareAt(e);
+      if (at !== null && at !== d.to && d.sources.includes(at)) {
+        destination = null;
+        dropped = false;
+        play(at, d.to);
+      } else if (at === d.to) {
+        destination = { ...d, held: false, hover: null }; // simple clic : choisir la pièce ensuite
+      } else {
+        destination = null; // relâché ailleurs : abandon
+      }
+      return;
+    }
     if (dragFrom) {
       const from = dragFrom;
       const to = dragTo;
@@ -338,11 +406,12 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && (promotion || selected !== null)) {
+    if (e.key === "Escape" && (promotion || selected !== null || destination)) {
       e.preventDefault();
       e.stopPropagation();
       promotion = null;
       selected = null;
+      destination = null;
     }
   }
 
@@ -416,7 +485,7 @@
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
-  onpointercancel={() => ((dragFrom = null), (dragTo = null), (drag = null))}
+  onpointercancel={() => ((dragFrom = null), (dragTo = null), (drag = null), (destination = null))}
   oncontextmenu={(e) => e.preventDefault()}
 >
   <defs>
@@ -453,6 +522,9 @@
   {/if}
   {#if selected !== null}
     <rect x={col(selected)} y={row(selected)} width="1" height="1" style:fill="var(--square-selected)" />
+  {/if}
+  {#if destination}
+    <rect x={col(destination.to)} y={row(destination.to)} width="1" height="1" style:fill="var(--square-selected)" />
   {/if}
   {#if checkSquare !== null}
     <rect x={col(checkSquare)} y={row(checkSquare)} width="1" height="1" fill="url(#{uid}-check)" />
@@ -501,12 +573,20 @@
         <circle cx={col(sq) + 0.5} cy={row(sq) + 0.5} r="0.15" class="dot" />
       {/if}
     {/each}
+    <!-- Pièces qui peuvent aller sur la case d'arrivée choisie -->
+    {#each destination?.sources ?? [] as sq (sq)}
+      <circle cx={col(sq) + 0.5} cy={row(sq) + 0.5} r="0.46" class="capture" />
+    {/each}
   </g>
 
   <!-- Annotations -->
   <g class="shapes" aria-hidden="true">
-    {#each [...fixedShapes, ...drawn, ...(preview ? [preview] : [])] as s, i (i)}
-      <g style:fill="var(--arrow-{s.brush})" style:stroke="var(--arrow-{s.brush})" class:preview={s === preview}>
+    {#each [...fixedShapes, ...drawn, ...(preview ? [preview] : []), ...(destinationArrow ? [destinationArrow] : [])] as s, i (i)}
+      <g
+        style:fill="var(--arrow-{s.brush})"
+        style:stroke="var(--arrow-{s.brush})"
+        class:preview={s === preview || s === destinationArrow}
+      >
         {#if s.kind === "circle"}
           <circle cx={col(s.at) + 0.5} cy={row(s.at) + 0.5} r="0.45" fill="none" stroke-width="0.07" />
         {:else}

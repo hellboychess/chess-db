@@ -76,6 +76,8 @@ export type SortKey =
   | "plycount"
   | "annotations";
 
+export type Outcome = "win" | "loss" | "draw";
+
 /** Filtres (sous-chaînes, sans casse ni accents) et tri de la liste de parties. */
 export type GameQuery = {
   /** Joueur, avec les Blancs ou les Noirs. */
@@ -89,6 +91,8 @@ export type GameQuery = {
   eventId?: number | null;
   /** Parties annotées seulement (variantes, commentaires ou symboles). */
   annotated?: boolean;
+  /** Résultat du point de vue du joueur cherché (`player` ou `playerId`) ; ignoré sans joueur. */
+  outcome?: Outcome | null;
   sort?: SortKey;
   descending?: boolean;
 };

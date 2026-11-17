@@ -100,12 +100,22 @@ export class GameSession {
     this.choice = null;
   };
 
-  /** Variante voisine au même coup (frère précédent ou suivant). */
+  /**
+   * Variante voisine (précédente ou suivante) de la ligne affichée. On remonte
+   * jusqu'au dernier embranchement — le coup lui-même s'il a des alternatives,
+   * sinon le début de la variante ou de la sous-variante où l'on se trouve —
+   * puis on va au premier coup de la variante voisine.
+   */
   sibling(delta: number) {
-    const node = this.node;
-    if (!node || node.parent === null) return;
-    const siblings = this.nodes[node.parent].children;
-    const i = siblings.indexOf(this.current) + delta;
+    let n = this.current;
+    let parent = this.nodes[n]?.parent ?? null;
+    while (parent !== null && this.nodes[parent].children.length === 1) {
+      n = parent;
+      parent = this.nodes[n].parent;
+    }
+    if (parent === null) return;
+    const siblings = this.nodes[parent].children;
+    const i = siblings.indexOf(n) + delta;
     if (i >= 0 && i < siblings.length) this.go(siblings[i]);
   }
 

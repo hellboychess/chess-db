@@ -133,6 +133,19 @@ const keyOf: Record<SortKey, (g: GameHeader) => string | number> = {
   annotations: (g) => g.annotations,
 };
 
+/** Résultat vu du joueur cherché (sous-chaîne ou joueur précis) ; ignoré sans joueur. */
+function outcomeOk(g: GameHeader, q: GameQuery, player: string, pname: string | null): boolean {
+  if (!q.outcome || (!player && pname === null)) return true;
+  const isPlayer = (name: string) => (player && fold(name).includes(player)) || name === pname;
+  const [w, b] = [isPlayer(g.white), isPlayer(g.black)];
+  if (q.outcome === "draw") return g.result === "1/2-1/2" && (w || b);
+  const winner = g.result === "1-0" ? "w" : g.result === "0-1" ? "b" : null;
+  if (!winner) return false;
+  const won = winner === "w" ? w : b;
+  const lost = winner === "w" ? b : w;
+  return q.outcome === "win" ? won : lost;
+}
+
 const cache = new Map<string, { key: string; rows: GameHeader[] }>();
 function run(path: string, q: GameQuery): GameHeader[] {
   const key = JSON.stringify(q);
@@ -149,6 +162,7 @@ function run(path: string, q: GameQuery): GameHeader[] {
       (pname === null || g.white === pname || g.black === pname) &&
       (eid === null || (events.get(g.event) ?? 0) === eid) &&
       (!q.annotated || g.annotations > 0) &&
+      outcomeOk(g, q, player, pname) &&
       (!player || fold(g.white).includes(player) || fold(g.black).includes(player)) &&
       (!white || fold(g.white).includes(white)) &&
       (!black || fold(g.black).includes(black)) &&

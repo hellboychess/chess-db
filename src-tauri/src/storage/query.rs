@@ -18,6 +18,7 @@ use serde::Deserialize;
 use super::Database;
 use super::interner::Interner;
 use super::record::IndexRecord;
+use crate::parser::fields::GameResult;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +39,15 @@ pub enum SortKey {
     Annotations,
 }
 
+/// Résultat d'une partie pour le joueur cherché.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Outcome {
+    Win,
+    Loss,
+    Draw,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GameQuery {
@@ -52,6 +62,9 @@ pub struct GameQuery {
     pub event_id: Option<u32>,
     /// Parties annotées seulement (variantes, commentaires ou symboles).
     pub annotated: bool,
+    /// Résultat du point de vue du joueur cherché (`player` ou `player_id`) ;
+    /// sans joueur, ce filtre est ignoré.
+    pub outcome: Option<Outcome>,
     pub sort: SortKey,
     pub descending: bool,
 }
@@ -93,6 +106,19 @@ impl QueryCache {
         let black = name_filter(&db.players, &q.black);
         let event = name_filter(&db.events, &q.event);
         let annotations = (q.annotated || q.sort == SortKey::Annotations).then(|| self.annotations(db));
+        // Résultat vu du joueur cherché : il peut avoir les Blancs ou les Noirs.
+        let searched = player.is_some() || q.player_id.is_some();
+        let is_player = |id: u32| player.as_ref().is_some_and(|m| m[id as usize]) || q.player_id == Some(id);
+        let outcome_ok = |r: &IndexRecord| {
+            let Some(o) = q.outcome.filter(|_| searched) else { return true };
+            let (w, b) = (is_player(r.white_id), is_player(r.black_id));
+            match (o, GameResult::from_u8(r.result)) {
+                (Outcome::Win, GameResult::WhiteWins) | (Outcome::Loss, GameResult::BlackWins) => w,
+                (Outcome::Win, GameResult::BlackWins) | (Outcome::Loss, GameResult::WhiteWins) => b,
+                (Outcome::Draw, GameResult::Draw) => w || b,
+                _ => false,
+            }
+        };
         let matches = |id: u32, r: &IndexRecord| {
             let has = |f: &Option<Vec<bool>>, id: u32| f.as_ref().is_none_or(|m| m[id as usize]);
             has(&white, r.white_id)
@@ -102,13 +128,15 @@ impl QueryCache {
                 && q.player_id.is_none_or(|p| r.white_id == p || r.black_id == p)
                 && q.event_id.is_none_or(|e| r.event_id == e)
                 && (!q.annotated || annotations.as_ref().is_some_and(|a| a[id as usize] != 0))
+                && outcome_ok(r)
         };
         let records = || db.records();
 
         let filtered = q.player.trim().len() + q.white.trim().len() + q.black.trim().len() + q.event.trim().len() > 0
             || q.player_id.is_some()
             || q.event_id.is_some()
-            || q.annotated;
+            || q.annotated
+            || (q.outcome.is_some() && searched);
         if q.sort == SortKey::Id {
             let mut ids: Vec<u32> = if filtered {
                 records().filter(|(id, r)| matches(*id, r)).map(|(id, _)| id).collect()
@@ -338,6 +366,19 @@ mod tests {
         assert_eq!(run(&db, s(SortKey::Plycount, false)), [3, 2, 0, 1]);
         // Tournoi : « ? » (inconnu) en dernier.
         assert_eq!(run(&db, s(SortKey::Event, false)), [1, 0, 2, 3]);
+    }
+
+    #[test]
+    fn resultat_du_joueur_cherche() {
+        let (_d, db) = db();
+        let q = |player: &str, outcome| GameQuery { player: player.into(), outcome: Some(outcome), ..Default::default() };
+        // 0 : Carlsen-Giri ½-½ ; 1 : Giri-Ding 1-0 ; 2 : Ding-Carlsen 0-1.
+        assert_eq!(run(&db, q("carlsen", Outcome::Win)), [2]);
+        assert_eq!(run(&db, q("carlsen", Outcome::Draw)), [0]);
+        assert_eq!(run(&db, q("carlsen", Outcome::Loss)), Vec::<u32>::new());
+        assert_eq!(run(&db, q("ding", Outcome::Loss)), [1, 2]);
+        // Sans joueur cherché, le filtre est ignoré.
+        assert_eq!(run(&db, q("", Outcome::Win)).len(), 4);
     }
 
     #[test]

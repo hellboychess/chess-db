@@ -12,6 +12,7 @@
   import { lineItems, mainBlocks, visibleComments, type LineItem } from "$lib/chess/tree";
   import type { GameSession } from "$lib/game/session.svelte";
   import type { NotationStyle } from "$lib/settings.svelte";
+  import type { GameHeader } from "$lib/chess/types";
 
   type Props = {
     session: GameSession;
@@ -52,9 +53,26 @@
   const label = (n: number) => sanParts(nodes[n].san, style);
   const items = (start: number): LineItem[] => lineItems(nodes, start);
 
-  const elo = (n: number) => (n > 0 ? String(n) : "");
   const name = (s: string) => (s && s !== "?" ? s : "Inconnu");
   const resultText = (r: string) => r.replace("1/2", "½").replace("1/2", "½");
+
+  /** Sous les joueurs : tournoi (ronde), lieu, date — seulement ce qui est connu. */
+  function gameEvent(h: GameHeader) {
+    const known = (s: string) => (s && s !== "?" ? s : "");
+    // `1982.10.07` → `07.10.1982` ; `1982.??.??` → `1982`.
+    const date = h.date
+      .split(".")
+      .filter((p) => p && !p.includes("?"))
+      .reverse()
+      .join(".");
+    const round = known(h.round);
+    const event = known(h.event);
+    return [
+      { text: event && round ? `${event} (${round})` : event, title: "Tournoi (ronde)" },
+      { text: known(h.site), title: "Lieu" },
+      { text: date, title: "Date" },
+    ].filter((f) => f.text);
+  }
 </script>
 
 <!-- Un coup cliquable : figurines, appréciation en couleur, autres symboles. -->
@@ -91,7 +109,8 @@
     {:else if it.kind === "comment"}
       <span class="icomment"><Signs parts={commentParts(it.text, style)} /></span>
     {:else}
-      <span class="ivar" class:deep={depth >= 1}>({@render inlineLine(it.start, depth + 1)})</span>
+      <!-- Variante de la ligne principale : à la ligne, en retrait ; plus profond : dans le texte. -->
+      <span class="ivar" class:deep={depth >= 1} class:block={depth === 0}>({@render inlineLine(it.start, depth + 1)})</span>
     {/if}
   {/each}
 {/snippet}
@@ -99,20 +118,23 @@
 <section class="notation" aria-label="Notation">
   {#if game}
     {@const h = game.header}
-    <header class="players" class:blank={session.blank}>
+    <header class="players">
       {#if session.blank}
-        <p class="player"><span class="name">{h.white}</span></p>
+        <p class="line names"><span class="name">{h.white}</span></p>
       {:else}
-      <p class="player">
-        <span class="swatch white" aria-hidden="true"></span>
-        <span class="name">{name(h.white)}</span>
-        <span class="elo tabular">{elo(h.whiteElo)}</span>
-      </p>
-      <p class="player">
-        <span class="swatch black" aria-hidden="true"></span>
-        <span class="name">{name(h.black)}</span>
-        <span class="elo tabular">{elo(h.blackElo)}</span>
-      </p>
+        {@const e = gameEvent(h)}
+        <p class="line names">
+          <span class="name">{name(h.white)}</span>{#if h.whiteElo}<span class="elo tabular">{h.whiteElo}</span>{/if}
+          <span class="dash">–</span>
+          <span class="name">{name(h.black)}</span>{#if h.blackElo}<span class="elo tabular">{h.blackElo}</span>{/if}
+          {#if h.result && h.result !== "*"}<span class="result tabular">{resultText(h.result)}</span>{/if}
+        </p>
+        {#if e.length}
+          <p class="line event">{#each e as f, i (i)}<span title={f.title}>{f.text}</span>{/each}</p>
+        {/if}
+        {#if h.eco}
+          <p class="line eco" title="Code ECO de l'ouverture">{h.eco}</p>
+        {/if}
       {/if}
     </header>
     {#if session.edited}
@@ -173,35 +195,51 @@
     background: var(--bg-surface);
   }
 
+  /* En-tête centré, façon ChessBase : joueurs et résultat, tournoi, ECO. */
   .players {
     flex: none;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-3);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
     padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--border-subtle);
+    text-align: center;
   }
-  .player {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1-5);
-    min-width: 0;
-    font-size: var(--text-md);
-    font-weight: var(--weight-semibold);
-  }
-  .name {
-    min-width: 0;
+  .line {
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .elo {
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-regular);
+  .names {
+    font-size: var(--text-lg);
   }
-  .players.blank {
-    grid-template-columns: 1fr;
+  .name {
+    font-weight: var(--weight-bold);
+  }
+  .elo {
+    margin-left: var(--space-1-5);
+    color: var(--text-secondary);
+  }
+  .dash {
+    margin: 0 var(--space-2);
+    color: var(--text-muted);
+  }
+  .result {
+    margin-left: var(--space-4);
+    font-weight: var(--weight-bold);
+  }
+  .event {
+    color: var(--text-secondary);
+    font-size: var(--text-md);
+  }
+  .event span + span {
+    margin-left: var(--space-4);
+  }
+  .eco {
+    font-size: var(--text-md);
+    font-weight: var(--weight-bold);
   }
   .edited {
     flex: none;
@@ -211,22 +249,12 @@
     color: var(--text-secondary);
     font-size: var(--text-xs);
   }
-  .provisional {
+  /* Coups ajoutés à la main : italique et bleu. Deux classes pour l'emporter sur
+     `.imove` (notation en ligne), qui remet la police à zéro avec `font: inherit`. */
+  .provisional,
+  .imove.provisional {
     font-style: italic;
     color: var(--accent) !important;
-  }
-  .swatch {
-    width: 9px;
-    height: 9px;
-    flex: none;
-    border-radius: var(--radius-full);
-    border: 1px solid var(--stat-border);
-  }
-  .swatch.white {
-    background: var(--stat-white);
-  }
-  .swatch.black {
-    background: var(--stat-black);
   }
 
   .moves {
@@ -363,6 +391,12 @@
   }
   .ivar.deep {
     font-style: italic;
+  }
+  /* Variante de la ligne principale : son propre paragraphe, en léger retrait. */
+  .ivar.block {
+    display: block;
+    margin: var(--space-0-5) 0 var(--space-0-5) var(--space-5);
+    line-height: 1.65;
   }
   .icomment {
     margin: 0 var(--space-0-5);

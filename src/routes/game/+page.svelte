@@ -1,7 +1,8 @@
 <script lang="ts">
   // Fenêtre Partie : l'échiquier à gauche sur toute la hauteur, à droite la
-  // notation et les informations (zones redimensionnables, masquables dans
-  // Affichage). Une nouvelle fenêtre s'ouvre pour chaque partie.
+  // notation (zone redimensionnable, masquable dans Affichage), avec sous les
+  // joueurs le tournoi, le lieu, la date et le résultat. Une nouvelle fenêtre
+  // s'ouvre pour chaque partie.
   //
   // Clavier : ← → coup par coup, ↑ / Origine début, ↓ / Fin fin de la ligne,
   // Maj+↑ Maj+↓ variante voisine, F retourner, Page↑ Page↓ partie précédente ou
@@ -11,7 +12,6 @@
   import { onMount } from "svelte";
   import BoardPanel from "$lib/components/game/BoardPanel.svelte";
   import NotationPanel from "$lib/components/game/NotationPanel.svelte";
-  import InfoPanel from "$lib/components/game/InfoPanel.svelte";
   import MenuBar, { type Menu } from "$lib/components/shell/MenuBar.svelte";
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
   import SetupDialog from "$lib/components/shell/SetupDialog.svelte";
@@ -23,7 +23,7 @@
   import { settings } from "$lib/settings.svelte";
   import type { Game, GameWindowParams } from "$lib/chess/types";
 
-  const defaults = { boardWidth: 760, infoHeight: 200, showNotation: true, showInfo: true };
+  const defaults = { boardWidth: 760, showNotation: true };
   const layout = persistedLayout("game", defaults);
   const session = new GameSession();
   $effect(() => {
@@ -159,7 +159,6 @@
       label: "Affichage",
       items: [
         { label: "Notation", run: () => (layout.value.showNotation = !layout.value.showNotation), checked: layout.value.showNotation },
-        { label: "Informations", run: () => (layout.value.showInfo = !layout.value.showInfo), checked: layout.value.showInfo },
         "separator",
         { label: "Notation en colonnes", run: () => (settings.notation = "columns"), checked: settings.notation === "columns" },
         { label: "Notation en ligne", run: () => (settings.notation = "inline"), checked: settings.notation === "inline" },
@@ -251,11 +250,9 @@
   let bodyH = $state(0);
   const CONTROLS = 34; // boutons sous l'échiquier et marges
   const RIGHT_MIN = 300;
-  const right = $derived(layout.value.showNotation || layout.value.showInfo);
+  const right = $derived(layout.value.showNotation);
   const boardMax = $derived(Math.max(280, Math.min(bodyW - (right ? RIGHT_MIN : 0), bodyH - CONTROLS + 16)));
   const boardW = $derived(Math.max(280, Math.min(layout.value.boardWidth, boardMax)));
-  const infoMax = $derived(Math.max(120, bodyH - 160));
-  const infoH = $derived(Math.max(100, Math.min(layout.value.infoHeight, infoMax)));
 
   const message = $derived(error ? `Impossible d'ouvrir la partie : ${error}` : loading && !session.game ? "Ouverture de la partie…" : "");
 </script>
@@ -310,27 +307,9 @@
         label="Largeur de l'échiquier"
       />
       <div class="right">
-        {#if layout.value.showNotation}
-          <div class="zone notation">
-            <NotationPanel {session} {message} error={!!error} notation={settings.notation} />
-          </div>
-        {/if}
-        {#if layout.value.showNotation && layout.value.showInfo}
-          <Splitter
-            orientation="horizontal"
-            bind:size={layout.value.infoHeight}
-            min={100}
-            max={infoMax}
-            defaultSize={defaults.infoHeight}
-            after
-            label="Hauteur des informations"
-          />
-        {/if}
-        {#if layout.value.showInfo}
-          <div class="zone info" style:height={layout.value.showNotation ? `${infoH}px` : null} class:fill={!layout.value.showNotation}>
-            <InfoPanel game={session.game} />
-          </div>
-        {/if}
+        <div class="zone notation">
+          <NotationPanel {session} {message} error={!!error} notation={settings.notation} />
+        </div>
       </div>
     {/if}
   </main>
@@ -383,11 +362,7 @@
     min-height: 0;
     overflow: hidden;
   }
-  .zone.notation,
-  .zone.info.fill {
+  .zone.notation {
     flex: 1;
-  }
-  .zone.info {
-    flex: none;
   }
 </style>

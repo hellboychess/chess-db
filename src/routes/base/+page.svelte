@@ -38,9 +38,11 @@
   let base = $state("");
   let info = $state<DatabaseInfo | null>(null);
   let infoError = $state("");
-  let query = $state<GameQuery>({ player: "", white: "", black: "", event: "", annotated: false, sort: "id", descending: false });
+  let query = $state<GameQuery>({ player: "", white: "", black: "", event: "", annotated: false, outcome: null, sort: "id", descending: false });
   let total = $state<number | null>(null);
-  const filtered = $derived(!!(query.player || query.white || query.black || query.event || query.annotated));
+  const filtered = $derived(
+    !!(query.player || query.white || query.black || query.event || query.annotated || (query.player?.trim() && query.outcome)),
+  );
 
   async function loadInfo() {
     if (!base) return;
@@ -73,7 +75,7 @@
     return () => void stop.then((f) => f());
   });
 
-  const clearFilters = () => (query = { ...query, player: "", white: "", black: "", event: "", annotated: false });
+  const clearFilters = () => (query = { ...query, player: "", white: "", black: "", event: "", annotated: false, outcome: null });
 
   // --- Import ---
   let importer: ImportDialog;
@@ -308,6 +310,18 @@
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
           <input bind:this={search} type="search" placeholder="Joueur, Blancs ou Noirs (Ctrl+F)" bind:value={query.player} spellcheck="false" autocomplete="off" />
         </label>
+        <select
+          class="outcome"
+          bind:value={query.outcome}
+          disabled={!query.player?.trim()}
+          aria-label="Résultat du joueur cherché"
+          title={query.player?.trim() ? "Résultat du joueur cherché" : "Tapez d'abord un nom de joueur"}
+        >
+          <option value={null}>Toutes les parties</option>
+          <option value="win">Victoires uniquement</option>
+          <option value="loss">Défaites uniquement</option>
+          <option value="draw">Parties nulles</option>
+        </select>
         {#if filtered}
           <button class="tool labelled" onclick={clearFilters}>Effacer les filtres</button>
         {/if}
@@ -491,6 +505,19 @@
     color: var(--danger);
   }
 
+  .outcome {
+    height: var(--control-h-sm);
+    padding: 0 var(--space-1-5);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+  .outcome:disabled {
+    color: var(--text-disabled);
+    border-color: var(--border);
+  }
   .tabs {
     display: flex;
     gap: var(--space-0-5);

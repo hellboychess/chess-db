@@ -93,7 +93,7 @@
 
 <dialog bind:this={dialog} class="import" aria-labelledby="import-title" oncancel={onCancel}>
   {#if phase.kind === "running"}
-    <h2 id="import-title">Import de {phase.file}{#if target.name} dans {target.name}{/if}</h2>
+    <h2 id="import-title">Import de {phase.file}{target.name ? ` dans ${target.name}` : ""}</h2>
     <ProgressBar value={stats?.share ?? null} label="Avancement de l'import" />
     <dl class="figures tabular">
       <dt>Parties lues</dt>
@@ -110,8 +110,8 @@
     {@const r = phase.report}
     <h2 id="import-title">{r.fatal ? "Import interrompu" : "Import terminé"}</h2>
     <p>
-      {fmt(r.games)} partie{r.games > 1 ? "s" : ""} importée{r.games > 1 ? "s" : ""} depuis {phase.file}{#if target.name}
-        dans {target.name}{/if} en {duration(r.elapsedMs)}.
+      {fmt(r.games)} partie{r.games > 1 ? "s" : ""} importée{r.games > 1 ? "s" : ""} depuis {phase.file}{target.name ? ` dans ${target.name}` : ""}
+        en {duration(r.elapsedMs)}.
     </p>
     <dl class="figures tabular">
       <dt>Nouveaux joueurs</dt>

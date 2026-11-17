@@ -57,7 +57,7 @@ use crate::storage::explorer::PositionTree;
 use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow};
 use crate::storage::positions::{self, BuildReport, IndexStatus};
 use crate::storage::verify::{self, VerifyReport};
-use crate::storage::query::{GameQuery, QueryCache, Score};
+use crate::storage::query::{GameQuery, NameKind, NameSuggestion, QueryCache, Score};
 use crate::storage::{Database, DbError, Game, GameHeader, ImportProgress, ImportReport};
 use crate::windows::{self, Windows};
 
@@ -420,7 +420,8 @@ pub async fn get_games(
     let start = (offset as usize).min(ids.len());
     let end = start.saturating_add(limit).min(ids.len());
     let games = ids[start..end].iter().filter_map(|&id| db.header(id as u64)).collect();
-    let score = query.position.is_some().then(|| Score::of(&db, &ids));
+    // Score des parties trouvées (pas pour la base entière, qu'il faudrait relire en entier).
+    let score = query.is_filtered().then(|| Score::of(&db, &ids));
     Ok(GamesPage { total: ids.len() as u64, offset, games, score })
 }
 
@@ -439,6 +440,20 @@ pub struct PlayersPage {
     pub total: u64,
     pub offset: u64,
     pub players: Vec<PlayerRow>,
+}
+
+/// Autocomplétion de la recherche : noms de joueurs, tournois ou lieux qui contiennent `text`.
+#[tauri::command]
+pub async fn suggest_names(
+    state: State<'_, AppState>,
+    base: String,
+    kind: NameKind,
+    text: String,
+    limit: usize,
+) -> CmdResult<Vec<NameSuggestion>> {
+    let open = self::base(&state, &base)?;
+    let db = lock_db(&open)?;
+    Ok(lock(&open.query_cache).suggest_names(&db, kind, &text, limit.clamp(1, 50)))
 }
 
 /// Tranche `[offset, offset + limit)` de la liste des joueurs filtrée et triée.

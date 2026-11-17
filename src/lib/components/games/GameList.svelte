@@ -8,6 +8,7 @@
   import { getGames } from "$lib/api";
   import type { GameHeader, GameQuery, ResultScore, SortKey } from "$lib/chess/types";
   import { openingTitle } from "$lib/chess/opening";
+  import { hasCriteria, withoutFilters } from "$lib/search";
   import OpeningLabel from "./OpeningLabel.svelte";
 
   type Props = {
@@ -83,7 +84,7 @@
   let generation = 0;
   $effect(() => {
     const next = { ...query };
-    const textChanged = (["player", "white", "black", "event"] as const).some(
+    const textChanged = (["player", "white", "black", "event", "site"] as const).some(
       (k) => (next[k] ?? "") !== (untrack(() => applied[k]) ?? ""),
     );
     const t = setTimeout(() => reset(next), textChanged ? DEBOUNCE_MS : 0);
@@ -287,11 +288,10 @@
   const ariaSort = (c: Column) =>
     (query.sort ?? "id") === c.key ? (query.descending ? "descending" : "ascending") : "none";
 
-  const hasColumnFilters = $derived(
-    !!(query.white || query.black || query.event || query.player || query.annotated || query.position),
-  );
+  // Filtres effaçables d'ici (pas le joueur ou le tournoi imposés par la fiche d'un joueur).
+  const hasColumnFilters = $derived(hasCriteria(query) || !!query.player?.trim());
   function clearFilters() {
-    query = { ...query, player: "", white: "", black: "", event: "", annotated: false, position: null };
+    query = withoutFilters(query);
   }
 
   // --- Mise en forme ---

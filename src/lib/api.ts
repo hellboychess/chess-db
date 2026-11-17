@@ -21,6 +21,8 @@ import type {
   IndexStatus,
   ImportReport,
   LibraryView,
+  NameKind,
+  NameSuggestion,
   PlayerDetail,
   PlayerQuery,
   PlayersPage,
@@ -157,6 +159,12 @@ export async function getGames(base: string, query: GameQuery, offset: number, l
 export async function getGame(base: string, id: number): Promise<Game> {
   if (inTauri) return invoke<Game>("get_game", { base, id });
   return (await mock()).getGame(base, id);
+}
+
+/** Autocomplétion : noms (joueurs, tournois ou lieux) qui contiennent `text`, les plus joués d'abord. */
+export async function suggestNames(base: string, kind: NameKind, text: string, limit = 12): Promise<NameSuggestion[]> {
+  if (inTauri) return invoke<NameSuggestion[]>("suggest_names", { base, kind, text, limit });
+  return (await mock()).suggestNames(base, kind, text, limit);
 }
 
 /** Tranche de la liste des joueurs de la base, filtrée et triée. */

@@ -14,6 +14,8 @@ import type {
   ImportReport,
   IndexProgress,
   LibraryView,
+  NameKind,
+  NameSuggestion,
   PlayerDetail,
   PlayerQuery,
   PlayerRow,
@@ -77,6 +79,7 @@ const OPENINGS = [
   { eco: "A30", name: "English Opening: Symmetrical Variation", detail: "" },
   { eco: "C18", name: "French Defense: Winawer Variation", detail: "" },
 ];
+const SITES = ["Valmont FRA", "Belcourt FRA", "Lausanne SUI", "Liège BEL", "Québec CAN", "Annecy FRA", "Namur BEL"];
 const RESULTS = ["1-0", "1/2-1/2", "0-1", "1-0", "1/2-1/2", "*"];
 
 const players = SURNAMES.flatMap((s) => GIVEN.map((g) => `${s}, ${g}`));
@@ -121,7 +124,7 @@ function all(path: string): GameHeader[] {
       whiteElo: elo(),
       blackElo: elo(),
       event: r() < 0.03 ? "?" : `${pick(EVENTS)} ${year}`,
-      site: "?",
+      site: SITES[(Math.imul(id + 7, 2246822519) >>> 0) % SITES.length],
       date: unknownDay ? `${year}.??.??` : `${year}.${pad(month)}.${pad(day)}`,
       round: String(1 + Math.floor(r() * 9)),
       result: pick(RESULTS),
@@ -184,13 +187,73 @@ function positionOk(g: GameHeader, fen: string): boolean {
   return x < 0.6 / 2 ** (move - 1);
 }
 
+/** Code ECO en nombre (A00 = 1 … E99 = 500), 0 si absent. */
+const ecoNumber = (eco: string) => (/^[A-E]\d\d$/.test(eco) ? (eco.charCodeAt(0) - 65) * 100 + Number(eco.slice(1)) + 1 : 0);
+const dateNumber = (date: string) => (date.startsWith("?") ? 0 : Number(date.replaceAll("?", "0").replaceAll(".", "")));
+const between = (v: number, min?: number | null, max?: number | null) => (min == null || v >= min) && (max == null || v <= max);
+
+/** Critères de la recherche multi-critères : résultat, dates, Elo, ECO, longueur. */
+function advancedOk(g: GameHeader, q: GameQuery): boolean {
+  const r = q.result;
+  if (r === "whiteWins" && g.result !== "1-0") return false;
+  if (r === "blackWins" && g.result !== "0-1") return false;
+  if (r === "draw" && g.result !== "1/2-1/2") return false;
+  if (r === "decisive" && g.result !== "1-0" && g.result !== "0-1") return false;
+  if (q.dateMin != null || q.dateMax != null) {
+    const d = dateNumber(g.date);
+    if (!d || !between(d, q.dateMin, q.dateMax)) return false;
+  }
+  if (q.eloMin != null || q.eloMax != null) {
+    const ok = (e: number) => e > 0 && between(e, q.eloMin, q.eloMax);
+    const avg = g.whiteElo && g.blackElo ? (g.whiteElo + g.blackElo) / 2 : g.whiteElo || g.blackElo;
+    const mode = q.eloMode ?? "both";
+    if (mode === "both" && !(ok(g.whiteElo) && ok(g.blackElo))) return false;
+    if (mode === "either" && !(ok(g.whiteElo) || ok(g.blackElo))) return false;
+    if (mode === "average" && !ok(avg)) return false;
+  }
+  if (q.ecoMin != null || q.ecoMax != null) {
+    const e = ecoNumber(g.eco);
+    if (!e || !between(e, q.ecoMin, q.ecoMax)) return false;
+  }
+  return between(g.plycount, q.pliesMin, q.pliesMax);
+}
+
+/** La requête filtre la liste (sinon toutes les parties). */
+function isFiltered(q: GameQuery): boolean {
+  const text = [q.player, q.white, q.black, q.event, q.site].some((s) => s?.trim());
+  const range = [q.dateMin, q.dateMax, q.eloMin, q.eloMax, q.ecoMin, q.ecoMax, q.pliesMin, q.pliesMax].some((v) => v != null);
+  return text || range || q.playerId != null || q.eventId != null || !!q.annotated || !!q.position || !!q.result;
+}
+
+export async function suggestNames(path: string, kind: NameKind, text: string, limit: number): Promise<NameSuggestion[]> {
+  await delay();
+  const needle = fold(text.trim());
+  if (!needle) return [];
+  const counts = new Map<string, number>();
+  const add = (n: string) => n !== "?" && counts.set(n, (counts.get(n) ?? 0) + 1);
+  for (const g of all(path)) {
+    if (kind === "player") (add(g.white), add(g.black));
+    else add(kind === "event" ? g.event : g.site);
+  }
+  const wordStart = (n: string) => fold(n).split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(needle));
+  return [...counts]
+    .filter(([n]) => fold(n).includes(needle))
+    .map(([name, games]) => ({ name, games, prefix: wordStart(name) }))
+    .sort((a, b) => Number(b.prefix) - Number(a.prefix) || b.games - a.games || a.name.localeCompare(b.name, "fr"))
+    .slice(0, limit)
+    .map(({ name, games }) => ({ name, games }));
+}
+
 const cache = new Map<string, { key: string; rows: GameHeader[] }>();
 function run(path: string, q: GameQuery): GameHeader[] {
   const key = JSON.stringify(q);
   const hit = cache.get(path);
   if (hit?.key === key) return hit.rows;
   const f = (s?: string) => fold(s?.trim() ?? "");
-  const [player, white, black, event] = [f(q.player), f(q.white), f(q.black), f(q.event)];
+  const [player, white, black, event, site] = [f(q.player), f(q.white), f(q.black), f(q.event), f(q.site)];
+  const has = (pattern: string, name: string) => !pattern || fold(name).includes(pattern);
+  const colorsOk = (g: GameHeader) =>
+    (has(white, g.white) && has(black, g.black)) || (!!q.ignoreColors && has(white, g.black) && has(black, g.white));
   const pid = q.playerId ?? null;
   const pname = pid === null ? null : (players[pid - 1] ?? "");
   const events = eventIds(path);
@@ -203,9 +266,10 @@ function run(path: string, q: GameQuery): GameHeader[] {
       (!q.position || positionOk(g, q.position)) &&
       outcomeOk(g, q, player, pname) &&
       (!player || fold(g.white).includes(player) || fold(g.black).includes(player)) &&
-      (!white || fold(g.white).includes(white)) &&
-      (!black || fold(g.black).includes(black)) &&
-      (!event || fold(g.event).includes(event)),
+      (!event || fold(g.event).includes(event)) &&
+      (!site || fold(g.site).includes(site)) &&
+      colorsOk(g) &&
+      advancedOk(g, q),
   );
   const k = keyOf[q.sort ?? "id"];
   const dir = q.descending ? -1 : 1;
@@ -306,7 +370,7 @@ export async function getGames(path: string, q: GameQuery, offset: number, limit
     total: rows.length,
     offset,
     games: rows.slice(offset, offset + Math.min(limit, 1000)),
-    score: q.position ? scoreOf(rows) : null,
+    score: isFiltered(q) ? scoreOf(rows) : null,
   };
 }
 

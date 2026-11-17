@@ -7,6 +7,8 @@
   // double-clic ouvrent la partie dans une nouvelle fenêtre.
   // Recherche de position : la position de l'aperçu, une position saisie, ou celle
   // d'une fenêtre Partie ; la liste ne garde que les parties qui l'atteignent.
+  // Recherche multi-critères (F3) : joueurs, tournoi, lieu, résultat, dates, Elo,
+  // ECO, longueur, position ; une barre résume les filtres actifs et leur score.
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
   import GameList from "$lib/components/games/GameList.svelte";
@@ -37,6 +39,8 @@
   import { rowHeight, settings } from "$lib/settings.svelte";
   import type { DatabaseInfo, Game, GameQuery, PlayerRow, ResultScore } from "$lib/chess/types";
   import { onPositionSearch, takePositionSearch } from "$lib/positionSearch";
+  import SearchDialog from "$lib/components/search/SearchDialog.svelte";
+  import { describe, isFiltered, rememberSearch, withoutFilters, type SearchCriteria } from "$lib/search";
 
   const fmt = (n: number) => n.toLocaleString("fr-FR");
   const defaults = { previewWidth: 340, showPreview: true, playersTab: false, playersWidth: 400, eventsHeight: 200 };
@@ -58,17 +62,7 @@
     descending: false,
   });
   let total = $state<number | null>(null);
-  const filtered = $derived(
-    !!(
-      query.player ||
-      query.white ||
-      query.black ||
-      query.event ||
-      query.annotated ||
-      query.position ||
-      (query.player?.trim() && query.outcome)
-    ),
-  );
+  const filtered = $derived(isFiltered(query));
 
   async function loadInfo() {
     if (!base) return;
@@ -120,8 +114,30 @@
     };
   });
 
-  const clearFilters = () =>
-    (query = { ...query, player: "", white: "", black: "", event: "", annotated: false, outcome: null, position: null });
+  const clearFilters = () => (query = withoutFilters(query));
+
+  // --- Recherche multi-critères ---
+  let searchOpen = $state(false);
+  const OUTCOME_LABELS = { win: "victoires", loss: "défaites", draw: "nulles" } as const;
+  /** Résumé des filtres actifs (barre de recherche). */
+  const summary = $derived.by(() => {
+    const parts: string[] = [];
+    const p = query.player?.trim();
+    if (p) parts.push(`Joueur : ${p}${query.outcome ? ` (${OUTCOME_LABELS[query.outcome]})` : ""}`);
+    return [...parts, ...describe(query, positionLabel)];
+  });
+
+  async function applySearch(criteria: SearchCriteria, label: string) {
+    showTab(false);
+    if (criteria.position && !info?.positionIndex) {
+      await ensureIndex();
+      if (!info?.positionIndex) return;
+    }
+    positionLabel = label;
+    query = { ...query, ...criteria };
+    rememberSearch(query, label);
+    list?.focus();
+  }
 
   // --- Recherche de position ---
   let indexStatus = $state("");
@@ -314,6 +330,7 @@
     {
       label: "Édition",
       items: [
+        { label: "Rechercher des parties…", shortcut: "F3", run: () => (searchOpen = true), disabled: !base },
         { label: "Rechercher un joueur", shortcut: "Ctrl+F", run: focusSearch },
         "separator",
         {
@@ -381,6 +398,7 @@
       "Ctrl+2": () => showTab(true),
       "Ctrl+w": closeWindow,
       F1: () => (helpOpen = true),
+      F3: () => base && (searchOpen = true),
       F10: () => menubar.focusMenu(),
     };
     if (actions[combo]) {
@@ -444,6 +462,10 @@
           <option value="draw">Parties nulles</option>
         </select>
         <span class="tool-sep" aria-hidden="true"></span>
+        <button class="tool labelled" onclick={() => (searchOpen = true)} disabled={!base} title="Recherche multi-critères : joueurs, tournoi, dates, Elo, ECO, position… (F3)">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11l-4.25 5v4.5l-2.5 1.25V8z" /></svg>
+          Rechercher…
+        </button>
         <button
           class="tool labelled"
           onclick={searchPreview}
@@ -456,9 +478,6 @@
         <button class="tool labelled" onclick={() => (setupOpen = true)} title="Saisir une position à rechercher (Ctrl+E)">
           Saisir…
         </button>
-        {#if filtered}
-          <button class="tool labelled" onclick={clearFilters}>Effacer les filtres</button>
-        {/if}
       {/if}
 
       <button class="tool push" onclick={() => (settingsOpen = true)} aria-label="Paramètres" title="Paramètres (Ctrl+,)">
@@ -501,16 +520,16 @@
   {#if indexError}
     <p class="window-notice" role="alert">{indexError}</p>
   {/if}
-  {#if query.position && !playersTab}
-    <div class="position-bar" role="status" aria-live="polite">
-      <span class="pos-label" title="Parties dont la ligne principale atteint cette position (60 premiers demi-coups), transpositions comprises">
-        Position : <strong>{positionLabel || "saisie"}</strong>
+  {#if filtered && !playersTab}
+    <div class="search-bar" role="status" aria-live="polite">
+      <span class="criteria" title={summary.join(" · ")}>
+        {#each summary as part, i (i)}<span class="chip">{part}</span>{/each}
       </span>
       {#if total !== null}
-        <span class="tabular">{fmt(total)} partie{total > 1 ? "s" : ""}</span>
+        <span class="tabular count">{fmt(total)} partie{total > 1 ? "s" : ""}</span>
       {/if}
       {#if score && total}
-        <span class="score tabular" title="Résultats des parties de la liste">
+        <span class="score tabular" title="Résultats des parties trouvées">
           <span class="bar" aria-hidden="true">
             <span class="w" style:width="{pct(score.whiteWins, score)}%"></span><span class="d" style:width="{pct(score.draws, score)}%"></span><span class="b" style:width="{pct(score.blackWins, score)}%"></span>
           </span>
@@ -518,7 +537,10 @@
           <span class="muted">— Blancs {whiteScore(score)} %</span>
         </span>
       {/if}
-      <button class="tool labelled push" onclick={clearPosition} title="Retirer la recherche de position">Retirer</button>
+      <span class="push actions">
+        <button class="tool labelled" onclick={() => (searchOpen = true)} title="Modifier la recherche (F3)">Modifier…</button>
+        <button class="tool labelled" onclick={clearFilters} title="Retirer tous les filtres">Tout retirer</button>
+      </span>
     </div>
   {/if}
 
@@ -628,6 +650,14 @@
     if (query.position) query = { ...query, position: null };
   }}
 />
+<SearchDialog
+  bind:open={searchOpen}
+  {base}
+  {query}
+  {positionLabel}
+  previewPosition={layout.value.showPreview ? previewPosition : null}
+  onsearch={applySearch}
+/>
 <SetupDialog
   bind:open={setupOpen}
   initial={previewPosition?.fen}
@@ -644,6 +674,7 @@
     <dt><kbd>Ctrl</kbd>+<kbd>1</kbd> · <kbd>Ctrl</kbd>+<kbd>2</kbd></dt><dd>Onglet Parties, onglet Joueurs</dd>
     <dt>Onglet Joueurs</dt><dd><kbd>Entrée</kbd> sur un joueur : passer à ses parties ; un clic sur un tournoi n'en garde que les parties</dd>
     <dt>Molette</dt><dd>Sur l'aperçu : avancer ou reculer dans la partie</dd>
+    <dt><kbd>F3</kbd></dt><dd>Rechercher des parties : joueurs, tournoi, lieu, résultat, dates, Elo, ECO, longueur, position</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>F</kbd></dt><dd>Rechercher un joueur ; dans l'onglet Joueurs, filtrer par nom (<kbd>Échap</kbd> revient à la liste)</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>F</kbd></dt><dd>Parties qui atteignent la position de l'aperçu (transpositions comprises)</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>Saisir une position à rechercher</dd>
@@ -689,7 +720,7 @@
     color: var(--danger);
   }
 
-  .position-bar {
+  .search-bar {
     display: flex;
     align-items: center;
     gap: var(--space-3);
@@ -698,11 +729,30 @@
     background: var(--accent-subtle);
     font-size: var(--text-sm);
   }
-  .pos-label {
+  .criteria {
+    display: flex;
+    flex: 0 1 auto;
+    gap: var(--space-1);
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .chip {
+    flex: none;
+    padding: 1px var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+  }
+  .count {
+    flex: none;
+    font-weight: var(--weight-medium);
+  }
+  .search-bar .actions {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
+    margin-left: auto;
   }
   .score {
     display: inline-flex;

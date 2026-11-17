@@ -106,6 +106,7 @@ pub fn run() {
             commands::get_database_info,
             commands::import_pgn,
             commands::get_games,
+            commands::suggest_names,
             commands::get_game,
             commands::get_players,
             commands::get_player,

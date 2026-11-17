@@ -41,6 +41,30 @@ pub enum SortKey {
     Annotations,
 }
 
+/// Résultat de la partie (recherche multi-critères), sans joueur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ResultFilter {
+    WhiteWins,
+    Draw,
+    BlackWins,
+    /// 1-0 ou 0-1.
+    Decisive,
+}
+
+/// À qui s'applique la fourchette d'Elo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EloMode {
+    /// Les deux joueurs.
+    #[default]
+    Both,
+    /// Au moins un des deux.
+    Either,
+    /// La moyenne des deux (l'Elo connu s'il n'y en a qu'un).
+    Average,
+}
+
 /// Résultat d'une partie pour le joueur cherché.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,6 +82,9 @@ pub struct GameQuery {
     pub white: String,
     pub black: String,
     pub event: String,
+    pub site: String,
+    /// `white` et `black` désignent les deux joueurs, quelle que soit leur couleur.
+    pub ignore_colors: bool,
     /// Parties d'un joueur précis (identifiant de nom), avec les Blancs ou les Noirs.
     pub player_id: Option<u32>,
     /// Parties d'un tournoi précis (identifiant de nom).
@@ -69,8 +96,46 @@ pub struct GameQuery {
     pub outcome: Option<Outcome>,
     /// Parties qui atteignent cette position (FEN), transpositions comprises (index des positions).
     pub position: Option<String>,
+    /// Résultat de la partie (1-0, ½-½, 0-1 ou décisive).
+    pub result: Option<ResultFilter>,
+    /// Dates au format AAAAMMJJ, bornes comprises ; une date inconnue (0) est exclue
+    /// dès qu'une borne est donnée. Un mois ou un jour inconnu vaut 00.
+    pub date_min: Option<u32>,
+    pub date_max: Option<u32>,
+    /// Fourchette d'Elo, bornes comprises ; un Elo inconnu ne la satisfait jamais.
+    pub elo_min: Option<u16>,
+    pub elo_max: Option<u16>,
+    pub elo_mode: EloMode,
+    /// Codes ECO (1 = A00 … 500 = E99), bornes comprises ; code du tag, sinon déduit des coups.
+    pub eco_min: Option<u16>,
+    pub eco_max: Option<u16>,
+    /// Longueur en demi-coups, bornes comprises.
+    pub plies_min: Option<u16>,
+    pub plies_max: Option<u16>,
     pub sort: SortKey,
     pub descending: bool,
+}
+
+impl GameQuery {
+    /// Au moins un filtre est donné (sinon toutes les parties).
+    pub fn is_filtered(&self) -> bool {
+        let searched = !self.player.trim().is_empty() || self.player_id.is_some();
+        [&self.player, &self.white, &self.black, &self.event, &self.site].iter().any(|s| !s.trim().is_empty())
+            || self.player_id.is_some()
+            || self.event_id.is_some()
+            || self.annotated
+            || self.position.is_some()
+            || (self.outcome.is_some() && searched)
+            || self.result.is_some()
+            || self.date_min.is_some()
+            || self.date_max.is_some()
+            || self.elo_min.is_some()
+            || self.elo_max.is_some()
+            || self.eco_min.is_some()
+            || self.eco_max.is_some()
+            || self.plies_min.is_some()
+            || self.plies_max.is_some()
+    }
 }
 
 /// Nombre de requêtes gardées en cache : plusieurs listes d'une même fenêtre
@@ -85,6 +150,32 @@ pub struct QueryCache {
     event_rank: Option<(usize, Arc<Vec<u32>>)>,
     /// Annotations de chaque partie (colonne VCS), calculées au premier besoin.
     annotations: Option<(u64, Arc<Vec<u8>>)>,
+    /// Nombre de parties par nom (joueurs, tournois, lieux), pour l'autocomplétion.
+    name_counts: Option<(u64, Arc<NameCounts>)>,
+}
+
+/// Sorte de nom proposé à l'autocomplétion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NameKind {
+    Player,
+    Event,
+    Site,
+}
+
+/// Nom proposé à l'autocomplétion, avec son nombre de parties.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NameSuggestion {
+    pub name: String,
+    pub games: u32,
+}
+
+/// Parties par identifiant de nom : joueurs (Blancs ou Noirs), tournois, lieux.
+struct NameCounts {
+    players: Vec<u32>,
+    events: Vec<u32>,
+    sites: Vec<u32>,
 }
 
 impl QueryCache {
@@ -109,6 +200,7 @@ impl QueryCache {
         let white = name_filter(&db.players, &q.white);
         let black = name_filter(&db.players, &q.black);
         let event = name_filter(&db.events, &q.event);
+        let site = name_filter(&db.sites, &q.site);
         let annotations = (q.annotated || q.sort == SortKey::Annotations).then(|| self.annotations(db));
         // Parties qui atteignent la position : masque par numéro de partie.
         let position: Option<Vec<bool>> = q.position.as_ref().map(|fen| {
@@ -133,11 +225,55 @@ impl QueryCache {
                 _ => false,
             }
         };
+        let has = |f: &Option<Vec<bool>>, id: u32| f.as_ref().is_none_or(|m| m[id as usize]);
+        // Blancs et Noirs, ou les deux noms dans un ordre quelconque.
+        let colors_ok = |r: &IndexRecord| {
+            (has(&white, r.white_id) && has(&black, r.black_id))
+                || (q.ignore_colors && has(&white, r.black_id) && has(&black, r.white_id))
+        };
+        let result_ok = |r: &IndexRecord| {
+            let res = GameResult::from_u8(r.result);
+            match q.result {
+                None => true,
+                Some(ResultFilter::WhiteWins) => res == GameResult::WhiteWins,
+                Some(ResultFilter::BlackWins) => res == GameResult::BlackWins,
+                Some(ResultFilter::Draw) => res == GameResult::Draw,
+                Some(ResultFilter::Decisive) => matches!(res, GameResult::WhiteWins | GameResult::BlackWins),
+            }
+        };
+        let in_range = |v: u32, min: Option<u32>, max: Option<u32>| min.is_none_or(|m| v >= m) && max.is_none_or(|m| v <= m);
+        let date_ok = |r: &IndexRecord| {
+            (q.date_min.is_none() && q.date_max.is_none()) || (r.date != 0 && in_range(r.date, q.date_min, q.date_max))
+        };
+        let (elo_min, elo_max) = (q.elo_min.map(u32::from), q.elo_max.map(u32::from));
+        let elo_ok = |r: &IndexRecord| {
+            if elo_min.is_none() && elo_max.is_none() {
+                return true;
+            }
+            let ok = |e: u32| e != 0 && in_range(e, elo_min, elo_max);
+            match q.elo_mode {
+                EloMode::Both => ok(r.white_elo as u32) && ok(r.black_elo as u32),
+                EloMode::Either => ok(r.white_elo as u32) || ok(r.black_elo as u32),
+                EloMode::Average => ok(average_elo(r)),
+            }
+        };
+        let eco_filtered = q.eco_min.is_some() || q.eco_max.is_some();
+        let eco_ok = |id: u32, r: &IndexRecord| {
+            !eco_filtered || {
+                let eco = db.effective_eco(id as u64, r) as u32;
+                eco != 0 && in_range(eco, q.eco_min.map(u32::from), q.eco_max.map(u32::from))
+            }
+        };
+        let plies_ok = |r: &IndexRecord| in_range(r.plycount as u32, q.plies_min.map(u32::from), q.plies_max.map(u32::from));
         let matches = |id: u32, r: &IndexRecord| {
-            let has = |f: &Option<Vec<bool>>, id: u32| f.as_ref().is_none_or(|m| m[id as usize]);
-            has(&white, r.white_id)
-                && has(&black, r.black_id)
+            colors_ok(r)
                 && has(&event, r.event_id)
+                && has(&site, r.site_id)
+                && result_ok(r)
+                && date_ok(r)
+                && elo_ok(r)
+                && plies_ok(r)
+                && eco_ok(id, r)
                 && player.as_ref().is_none_or(|m| m[r.white_id as usize] || m[r.black_id as usize])
                 && q.player_id.is_none_or(|p| r.white_id == p || r.black_id == p)
                 && q.event_id.is_none_or(|e| r.event_id == e)
@@ -147,12 +283,7 @@ impl QueryCache {
         };
         let records = || db.records();
 
-        let filtered = q.player.trim().len() + q.white.trim().len() + q.black.trim().len() + q.event.trim().len() > 0
-            || q.player_id.is_some()
-            || q.event_id.is_some()
-            || q.annotated
-            || q.position.is_some()
-            || (q.outcome.is_some() && searched);
+        let filtered = q.is_filtered();
         if q.sort == SortKey::Id {
             let mut ids: Vec<u32> = if filtered {
                 records().filter(|(id, r)| matches(*id, r)).map(|(id, _)| id).collect()
@@ -201,6 +332,61 @@ impl QueryCache {
 
     fn event_rank(&mut self, db: &Database) -> Arc<Vec<u32>> {
         cached_rank(&mut self.event_rank, &db.events)
+    }
+
+    /// Noms qui contiennent `text` (sans casse ni accents), les plus joués d'abord ;
+    /// ceux dont un mot commence par `text` passent devant. Les noms sans partie sont omis.
+    pub fn suggest_names(&mut self, db: &Database, kind: NameKind, text: &str, limit: usize) -> Vec<NameSuggestion> {
+        let needle: String = folded(text.trim()).collect();
+        if needle.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        let counts = self.name_counts(db);
+        let (names, counts) = match kind {
+            NameKind::Player => (&db.players, &counts.players),
+            NameKind::Event => (&db.events, &counts.events),
+            NameKind::Site => (&db.sites, &counts.sites),
+        };
+        let mut hits: Vec<(bool, u32, u32)> = (1..=names.len() as u32)
+            .filter(|&id| counts[id as usize] > 0 && contains_folded(names.name(id), &needle))
+            .map(|id| (!word_starts_with(names.name(id), &needle), counts[id as usize], id))
+            .collect();
+        hits.sort_unstable_by(|a, b| {
+            a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then_with(|| compare_names(names.name(a.2), names.name(b.2)))
+        });
+        hits.into_iter()
+            .take(limit)
+            .map(|(_, games, id)| NameSuggestion { name: names.name(id).to_owned(), games })
+            .collect()
+    }
+
+    fn name_counts(&mut self, db: &Database) -> Arc<NameCounts> {
+        if let Some((len, c)) = &self.name_counts
+            && *len == db.len()
+        {
+            return c.clone();
+        }
+        let mut c = NameCounts {
+            players: vec![0; db.players.len() + 1],
+            events: vec![0; db.events.len() + 1],
+            sites: vec![0; db.sites.len() + 1],
+        };
+        for (_, r) in db.records() {
+            let bump = |v: &mut Vec<u32>, id: u32| {
+                if let Some(n) = v.get_mut(id as usize) {
+                    *n += 1;
+                }
+            };
+            bump(&mut c.players, r.white_id);
+            if r.black_id != r.white_id {
+                bump(&mut c.players, r.black_id);
+            }
+            bump(&mut c.events, r.event_id);
+            bump(&mut c.sites, r.site_id);
+        }
+        let c = Arc::new(c);
+        self.name_counts = Some((db.len(), c.clone()));
+        c
     }
 
     /// Drapeaux d'annotations de toutes les parties (une passe sur `extras.bin`).
@@ -319,6 +505,13 @@ pub(super) fn name_filter(names: &Interner, pattern: &str) -> Option<Vec<bool>> 
     Some(mask)
 }
 
+/// Un mot de `name` (début, ou après un caractère qui n'est ni lettre ni chiffre)
+/// commence par `needle` (déjà replié).
+fn word_starts_with(name: &str, needle: &str) -> bool {
+    let f: String = folded(name).collect();
+    f.match_indices(needle).any(|(i, _)| i == 0 || !f[..i].chars().next_back().is_some_and(char::is_alphanumeric))
+}
+
 /// `hay` contient `needle` (déjà replié), sans distinction de casse ni d'accents.
 fn contains_folded(hay: &str, needle: &str) -> bool {
     if hay.is_ascii() && needle.is_ascii() {
@@ -332,12 +525,15 @@ fn contains_folded(hay: &str, needle: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::fields::parse_eco;
 
     const PGN: &str = r#"[White "Carlsen, Magnus"]
 [Black "Giri, Anish"]
 [Event "Tata Steel"]
+[Site "Wijk aan Zee"]
 [Date "2024.01.20"]
 [WhiteElo "2830"]
+[ECO "C20"]
 [Result "1/2-1/2"]
 
 1. e4 e5 1/2-1/2
@@ -345,8 +541,11 @@ mod tests {
 [White "Giri, Anish"]
 [Black "Ding, Liren"]
 [Event "Norway Chess"]
+[Site "Stavanger"]
 [Date "2023.05.30"]
 [WhiteElo "2760"]
+[BlackElo "2790"]
+[ECO "D06"]
 [Result "1-0"]
 
 1. d4 d5 2. c4 1-0
@@ -354,6 +553,7 @@ mod tests {
 [White "Ding, Liren"]
 [Black "Carlsen, Magnus"]
 [Event "Tata Steel"]
+[Site "Wijk aan Zee"]
 [Date "2025.01.18"]
 [WhiteElo "2780"]
 [Result "0-1"]
@@ -465,6 +665,69 @@ mod tests {
         let ids = run(&db, carlsen);
         assert_eq!(ids, [2]);
         assert_eq!(Score::of(&db, &ids), Score { black_wins: 1, ..Default::default() });
+    }
+
+    #[test]
+    fn criteres_multiples() {
+        let (_d, db) = db();
+        let q = GameQuery::default;
+        // 0 : Carlsen-Giri ½-½ 2024, 2 demi-coups ; 1 : Giri-Ding 1-0 2023, 3 ; 2 : Ding-Carlsen 0-1 2025, 1 ; 3 : sans date, 0.
+        let colors = |white: &str, black: &str, ignore_colors| GameQuery { white: white.into(), black: black.into(), ignore_colors, ..q() };
+        assert_eq!(run(&db, colors("giri", "carlsen", false)), Vec::<u32>::new());
+        assert_eq!(run(&db, colors("giri", "carlsen", true)), [0]);
+        assert_eq!(run(&db, colors("carlsen", "", true)), [0, 2]);
+        assert_eq!(run(&db, colors("", "ding", true)), [1, 2]);
+
+        let result = |r| GameQuery { result: Some(r), ..q() };
+        assert_eq!(run(&db, result(ResultFilter::WhiteWins)), [1]);
+        assert_eq!(run(&db, result(ResultFilter::Draw)), [0]);
+        assert_eq!(run(&db, result(ResultFilter::Decisive)), [1, 2]);
+
+        assert_eq!(run(&db, GameQuery { date_min: Some(20240000), ..q() }), [0, 2]);
+        assert_eq!(run(&db, GameQuery { date_max: Some(20239999), ..q() }), [1]);
+        assert_eq!(run(&db, GameQuery { date_min: Some(20240101), date_max: Some(20241231), ..q() }), [0]);
+
+        let elo = |min, elo_mode| GameQuery { elo_min: Some(min), elo_mode, ..q() };
+        assert_eq!(run(&db, elo(2700, EloMode::Both)), [1]); // les autres ont un Elo inconnu
+        assert_eq!(run(&db, elo(2770, EloMode::Both)), Vec::<u32>::new());
+        assert_eq!(run(&db, elo(2770, EloMode::Either)), [0, 1, 2]);
+        assert_eq!(run(&db, elo(2800, EloMode::Average)), [0]);
+        assert_eq!(run(&db, GameQuery { elo_max: Some(2770), elo_mode: EloMode::Either, ..q() }), [1]);
+
+        let eco = |a: &str, b: &str| GameQuery { eco_min: Some(parse_eco(a)), eco_max: Some(parse_eco(b)), ..q() };
+        assert_eq!(run(&db, eco("C00", "C99")), [0]);
+        assert_eq!(run(&db, eco("A00", "E99")), [0, 1]); // sans code : exclue
+
+        assert_eq!(run(&db, GameQuery { plies_min: Some(2), ..q() }), [0, 1]);
+        assert_eq!(run(&db, GameQuery { plies_max: Some(1), ..q() }), [2, 3]);
+        assert_eq!(run(&db, GameQuery { site: "WIJK".into(), ..q() }), [0, 2]);
+        // Combinés.
+        let all = GameQuery { site: "wijk".into(), result: Some(ResultFilter::Decisive), date_min: Some(20250000), ..q() };
+        assert!(all.is_filtered());
+        assert_eq!(run(&db, all), [2]);
+        assert!(!q().is_filtered());
+    }
+
+    #[test]
+    fn autocompletion_des_noms() {
+        let (_d, db) = db();
+        let mut cache = QueryCache::default();
+        let names = |cache: &mut QueryCache, kind, text: &str| -> Vec<(String, u32)> {
+            cache.suggest_names(&db, kind, text, 10).into_iter().map(|s| (s.name, s.games)).collect()
+        };
+        assert_eq!(names(&mut cache, NameKind::Player, "car"), [("Carlsen, Magnus".into(), 2)]);
+        // Début d'un mot (prénom) ; sans accents.
+        assert_eq!(names(&mut cache, NameKind::Player, "magnus"), [("Carlsen, Magnus".into(), 2)]);
+        assert_eq!(names(&mut cache, NameKind::Player, "odon"), [("Élise, Ödön".into(), 1)]);
+        // « i » : aucun mot ne commence par i ; les plus joués d'abord, puis l'ordre alphabétique.
+        let i: Vec<String> = names(&mut cache, NameKind::Player, "i").into_iter().map(|(n, _)| n).collect();
+        assert_eq!(i, ["Ding, Liren", "Giri, Anish", "Élise, Ödön"]);
+        // « e » : « Élise » commence par e, passe devant Carlsen et Ding (plus joués).
+        let e: Vec<String> = names(&mut cache, NameKind::Player, "e").into_iter().map(|(n, _)| n).collect();
+        assert_eq!(e, ["Élise, Ödön", "Carlsen, Magnus", "Ding, Liren"]);
+        assert_eq!(names(&mut cache, NameKind::Event, "steel"), [("Tata Steel".into(), 2)]);
+        assert_eq!(names(&mut cache, NameKind::Site, "zee"), [("Wijk aan Zee".into(), 2)]);
+        assert!(names(&mut cache, NameKind::Player, "  ").is_empty());
     }
 
     #[test]

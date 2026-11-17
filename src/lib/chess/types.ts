@@ -86,6 +86,13 @@ export type SortKey =
   | "annotations";
 
 export type Outcome = "win" | "loss" | "draw";
+/** Résultat de la partie, sans joueur (recherche multi-critères). */
+export type ResultFilter = "whiteWins" | "draw" | "blackWins" | "decisive";
+/** À qui s'applique la fourchette d'Elo : les deux joueurs, au moins un, ou leur moyenne. */
+export type EloMode = "both" | "either" | "average";
+/** Sorte de nom proposé à l'autocomplétion. */
+export type NameKind = "player" | "event" | "site";
+export type NameSuggestion = { name: string; games: number };
 
 /** Filtres (sous-chaînes, sans casse ni accents) et tri de la liste de parties. */
 export type GameQuery = {
@@ -104,6 +111,23 @@ export type GameQuery = {
   outcome?: Outcome | null;
   /** Parties qui atteignent cette position (FEN), transpositions comprises. */
   position?: string | null;
+  site?: string;
+  /** `white` et `black` désignent les deux joueurs, quelle que soit leur couleur. */
+  ignoreColors?: boolean;
+  result?: ResultFilter | null;
+  /** Dates AAAAMMJJ, bornes comprises (mois ou jour inconnu : 00) ; date inconnue exclue. */
+  dateMin?: number | null;
+  dateMax?: number | null;
+  /** Fourchette d'Elo, bornes comprises ; Elo inconnu exclu. */
+  eloMin?: number | null;
+  eloMax?: number | null;
+  eloMode?: EloMode;
+  /** Codes ECO (1 = A00 … 500 = E99), bornes comprises ; tag, sinon code déduit. */
+  ecoMin?: number | null;
+  ecoMax?: number | null;
+  /** Longueur en demi-coups, bornes comprises. */
+  pliesMin?: number | null;
+  pliesMax?: number | null;
   sort?: SortKey;
   descending?: boolean;
 };
@@ -115,7 +139,7 @@ export type GamesPage = {
   total: number;
   offset: number;
   games: GameHeader[];
-  /** Score des parties de la liste, quand elle est filtrée par position. */
+  /** Score des parties de la liste, quand elle est filtrée. */
   score: ResultScore | null;
 };
 

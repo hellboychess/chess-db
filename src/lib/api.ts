@@ -6,9 +6,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { goto } from "$app/navigation";
 import type {
+  AnalysisEvent,
   BaseSummary,
   CheckedPosition,
   DatabaseInfo,
+  EngineConfig,
+  EngineInfo,
   Game,
   GameQuery,
   GamesPage,
@@ -243,6 +246,73 @@ export async function legalMoves(fen: string): Promise<PositionMoves> {
 export async function checkPosition(fen: string): Promise<CheckedPosition> {
   if (inTauri) return invoke<CheckedPosition>("check_position", { fen });
   return (await import("$lib/mock/movegen")).checkPosition(fen);
+}
+
+// --- Moteurs UCI ---
+
+const mockEngine = () => import("$lib/mock/engine");
+
+/** Moteurs de l'utilisateur. */
+export async function listEngines(): Promise<EngineConfig[]> {
+  if (inTauri) return invoke<EngineConfig[]>("list_engines");
+  return (await mockEngine()).listEngines();
+}
+
+/** Remplace la liste des moteurs ; renvoie la liste enregistrée (identifiants des nouveaux). */
+export async function saveEngines(engines: EngineConfig[]): Promise<EngineConfig[]> {
+  if (inTauri) return invoke<EngineConfig[]>("save_engines", { engines });
+  return (await mockEngine()).saveEngines(engines);
+}
+
+/** Lance le programme le temps de lire son nom et ses options ; rejeté si ce n'est pas un moteur UCI. */
+export async function probeEngine(path: string): Promise<EngineInfo> {
+  if (inTauri) return invoke<EngineInfo>("probe_engine", { path });
+  return (await mockEngine()).probeEngine(path);
+}
+
+/**
+ * Analyse `fen` avec le moteur `engine` et `lines` lignes, à la place de la position
+ * précédente de cette fenêtre ; l'analyse arrive par `onEngineAnalysis`.
+ */
+export async function engineAnalyse(engine: string, fen: string, lines: number): Promise<void> {
+  if (inTauri) return invoke("engine_analyse", { engine, fen, lines });
+  return (await mockEngine()).engineAnalyse(engine, fen, lines);
+}
+
+/** Arrête le moteur de cette fenêtre. */
+export async function engineStop(): Promise<void> {
+  if (inTauri) return invoke("engine_stop");
+  return (await mockEngine()).engineStop();
+}
+
+/** Analyse en cours du moteur de cette fenêtre. */
+export async function onEngineAnalysis(handler: (ev: AnalysisEvent) => void): Promise<() => void> {
+  if (!inTauri) return (await mockEngine()).onEngineAnalysis(handler);
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  // Évènement adressé à cette seule fenêtre.
+  return getCurrentWebviewWindow().listen<AnalysisEvent>("engine-analysis", (e) => handler(e.payload));
+}
+
+/** La liste des moteurs a changé (dans n'importe quelle fenêtre). */
+export async function onEnginesChanged(handler: () => void): Promise<() => void> {
+  if (!inTauri) return (await mockEngine()).onEnginesChanged(handler);
+  return on("engines-changed", handler);
+}
+
+/** Choix du programme d'un moteur ; `null` si l'utilisateur annule. */
+export async function pickEngineFile(): Promise<string | null> {
+  if (!inTauri) return (await mockEngine()).pickEngineFile();
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const path = await open({
+    title: "Ajouter un moteur UCI",
+    multiple: false,
+    directory: false,
+    filters: [
+      { name: "Programmes", extensions: ["exe"] },
+      { name: "Tous les fichiers", extensions: ["*"] },
+    ],
+  });
+  return typeof path === "string" ? path : null;
 }
 
 // --- Fichiers ---

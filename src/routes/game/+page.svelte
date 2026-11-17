@@ -1,10 +1,11 @@
 <script lang="ts">
   // Fenêtre Partie : l'échiquier à gauche, et des zones à droite ou en bas
-  // (notation, arbre d'ouvertures, référence), groupées en onglets, déplaçables en
+  // (notation, arbre d'ouvertures, référence, moteur), groupées en onglets, déplaçables en
   // faisant glisser leur onglet, redimensionnables et fermables (menu Affichage pour
   // les rouvrir). L'arbre et la référence suivent la position affichée, dans la base
   // de référence (Paramètres ; par défaut la base de la partie). Une nouvelle
-  // fenêtre s'ouvre pour chaque partie.
+  // fenêtre s'ouvre pour chaque partie. La zone Moteur analyse la position
+  // affichée tant qu'elle est visible (Moteurs › Analyser, Alt+F2).
   //
   // Clavier : ← → coup par coup, ↑ / Origine début, ↓ / Fin fin de la ligne,
   // Maj+↑ Maj+↓ variante voisine, F retourner, Page↑ Page↓ partie précédente ou
@@ -13,6 +14,8 @@
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
   import BoardPanel from "$lib/components/game/BoardPanel.svelte";
+  import EnginePanel from "$lib/components/game/EnginePanel.svelte";
+  import EnginesDialog from "$lib/components/game/EnginesDialog.svelte";
   import NotationPanel from "$lib/components/game/NotationPanel.svelte";
   import ReferencePanel from "$lib/components/game/ReferencePanel.svelte";
   import TreePanel from "$lib/components/game/TreePanel.svelte";
@@ -25,11 +28,16 @@
   import Splitter from "$lib/components/ui/Splitter.svelte";
   import {
     buildPositionIndex,
+    engineAnalyse,
+    engineStop,
     getDatabaseInfo,
     getGame,
     getPositionTree,
     inTauri,
+    listEngines,
     onBaseChanged,
+    onEngineAnalysis,
+    onEnginesChanged,
     onIndexProgress,
     openGameWindow,
     setWindowTitle,
@@ -39,8 +47,8 @@
   import { GameSession, blankGame } from "$lib/game/session.svelte";
   import { persistedLayout } from "$lib/layout.svelte";
   import { Zones, zoneIds, zoneTitles, type ZoneId } from "$lib/game/zones.svelte";
-  import { settings } from "$lib/settings.svelte";
-  import type { Game, GameWindowParams, PositionTree } from "$lib/chess/types";
+  import { MAX_ENGINE_LINES, settings } from "$lib/settings.svelte";
+  import type { AnalysisEvent, EngineConfig, Game, GameWindowParams, LegalMove, PositionTree } from "$lib/chess/types";
   import { movesLabel, requestPositionSearch } from "$lib/positionSearch";
 
   const defaults = { boardWidth: 760 };
@@ -215,6 +223,67 @@
         : "",
   );
 
+  // --- Moteur : analyse de la position affichée tant que la zone est visible ---
+  let engines = $state<EngineConfig[]>([]);
+  let analysis = $state.raw<AnalysisEvent | null>(null);
+  let engineError = $state("");
+  /** Augmenté quand la liste des moteurs change ou pour relancer : la demande est renvoyée. */
+  let engineVersion = $state(0);
+  let enginesOpen = $state(false);
+  const engineId = $derived(engines.some((e) => e.id === settings.engine) ? settings.engine : (engines[0]?.id ?? ""));
+  const engineShown = $derived(zones.shown("engine"));
+
+  async function loadEngines() {
+    try {
+      engines = await listEngines();
+    } catch (e) {
+      engineError = String(e);
+    }
+  }
+  onMount(() => {
+    void loadEngines();
+    const stops = [
+      onEngineAnalysis((ev) => (analysis = ev)),
+      onEnginesChanged(() => {
+        void loadEngines();
+        engineVersion++;
+      }),
+    ];
+    return () => {
+      stops.forEach((s) => s.then((stop) => stop()));
+      if (engineRunning) void engineStop();
+    };
+  });
+
+  // Une demande par position ; le backend arrête la recherche précédente. Zone
+  // masquée (fermée ou onglet caché) : le moteur est arrêté.
+  let engineRunning = false;
+  $effect(() => {
+    const [id, f, lines] = [engineId, fen, settings.engineLines];
+    void engineVersion;
+    if (engineShown && id && f) {
+      engineRunning = true;
+      engineError = "";
+      engineAnalyse(id, f, lines).catch((e) => (engineError = String(e)));
+    } else if (engineRunning) {
+      engineRunning = false;
+      analysis = null;
+      void engineStop();
+    }
+  });
+
+  const setEngineLines = (n: number) => (settings.engineLines = Math.max(1, Math.min(MAX_ENGINE_LINES, n)));
+
+  /** Joue les coups d'une ligne du moteur (ajoutés en variante s'ils manquent). */
+  function playLine(moves: LegalMove[]) {
+    session.go(session.insertLine(moves));
+  }
+  function insertLine(moves: LegalMove[]) {
+    const before = session.nodes.length;
+    session.insertLine(moves);
+    say(session.nodes.length > before ? "Ligne ajoutée en variante" : "Cette ligne est déjà dans la partie");
+  }
+
   // --- Presse-papiers ---
   let flash = $state("");
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
@@ -310,6 +379,18 @@
         },
       ],
     },
+    {
+      label: "Moteurs",
+      items: [
+        { label: "Analyser", shortcut: "Alt+F2", run: () => zones.toggle("engine"), checked: zones.visible("engine") },
+        { label: "Gérer les moteurs…", run: () => (enginesOpen = true) },
+        ...(engines.length ? (["separator"] as const) : []),
+        ...engines.map((e) => ({ label: e.name, run: () => (settings.engine = e.id), checked: e.id === engineId })),
+        "separator",
+        { label: "Une ligne de plus", run: () => setEngineLines(settings.engineLines + 1), disabled: settings.engineLines >= MAX_ENGINE_LINES },
+        { label: "Une ligne de moins", run: () => setEngineLines(settings.engineLines - 1), disabled: settings.engineLines <= 1 },
+      ],
+    },
     windowMenu(),
     {
       label: "Aide",
@@ -364,6 +445,11 @@
     if (global[combo]) {
       e.preventDefault();
       global[combo]();
+      return;
+    }
+    if (e.altKey && !ctrl && e.key === "F2") {
+      e.preventDefault();
+      zones.toggle("engine");
       return;
     }
     if (e.altKey && !ctrl && e.key.length === 1 && menubar.openByLetter(e.key)) {
@@ -523,6 +609,21 @@
 {#snippet zone(id: ZoneId)}
   {#if id === "notation"}
     <NotationPanel {session} {message} error={!!error} notation={settings.notation} />
+  {:else if id === "engine"}
+    <EnginePanel
+      {engines}
+      engine={engineId}
+      lines={settings.engineLines}
+      {fen}
+      {analysis}
+      error={engineError}
+      onengine={(e) => (settings.engine = e)}
+      onlines={setEngineLines}
+      onplay={playLine}
+      oninsert={insertLine}
+      onmanage={() => (enginesOpen = true)}
+      onrestart={() => engineVersion++}
+    />
   {:else if indexMissing && !treeMessage}
     {@render missingIndex()}
   {:else if id === "tree"}
@@ -548,6 +649,15 @@
 {/snippet}
 
 <SettingsDialog bind:open={settingsOpen} />
+<EnginesDialog
+  bind:open={enginesOpen}
+  selected={engineId}
+  onsaved={(list, shown) => {
+    engines = list;
+    if (shown) settings.engine = shown;
+    engineVersion++;
+  }}
+/>
 <SetupDialog bind:open={setupOpen} initial={session.node?.fen} onapply={(fen) => session.load(blankGame(fen, "Position saisie"))} />
 
 <Dialog title="Raccourcis clavier" bind:open={helpOpen} width="34rem">
@@ -562,6 +672,7 @@
     <dt>Clic droit</dt><dd>Reprendre le coup ; glisser : flèche ; <kbd>Ctrl</kbd>+clic droit : cercle</dd>
     <dt><kbd>F</kbd></dt><dd>Retourner l'échiquier</dd>
     <dt><kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Partie précédente, suivante de la base</dd>
+    <dt><kbd>Alt</kbd>+<kbd>F2</kbd></dt><dd>Zone Moteur : analyser la position, ou arrêter le moteur</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>Saisir une position</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>Nouvelle partie (autre fenêtre)</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>C</kbd></dt><dd>Copier la position (FEN)</dd>

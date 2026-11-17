@@ -23,12 +23,19 @@
 //! await invoke('search_position', { base, fen: 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2' });
 //! await invoke('get_games', { base, query: { position: fen }, offset: 0, limit: 200 });
 //! await invoke('get_position_tree', { base, fen });
+//! await invoke('list_engines');
+//! await invoke('probe_engine', { path: 'C:\moteurs\stockfish.exe' });
+//! await invoke('save_engines', { engines: [{ id: '', name: 'Stockfish', path, options: { Hash: '256' } }] });
+//! await invoke('engine_analyse', { engine: id, fen, lines: 3 });
+//! await invoke('engine_stop');
 //! ```
 //! Évènements : `import-progress` (voir [`ImportProgressEvent`]), `index-progress`
 //! (construction de l'index des positions, voir [`IndexProgressEvent`]), `verify-progress`
 //! (vérification d'une base, même forme), `library-changed`
 //! (la liste des bases a changé) et `base-changed` (des parties ont été ajoutées
-//! à une base ; la charge utile est son chemin).
+//! à une base ; la charge utile est son chemin). Moteurs : `engines-changed` (liste
+//! des moteurs modifiée) et `engine-analysis` (analyse en cours, envoyée à la seule
+//! fenêtre qui l'a demandée, voir [`crate::engine::AnalysisEvent`]).
 //!
 //! Toutes les commandes sont `async` : elles tournent hors du thread principal
 //! et ne gèlent jamais les fenêtres (sous Windows, créer une fenêtre depuis une
@@ -44,6 +51,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State, Window};
 
+use crate::engine::{self, EngineConfig, EngineInfo, Engines};
 use crate::library::{self, BaseSummary, Library, LibraryView, Location};
 use crate::storage::explorer::PositionTree;
 use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow};
@@ -58,6 +66,8 @@ pub const LIBRARY_CHANGED_EVENT: &str = "library-changed";
 pub const BASE_CHANGED_EVENT: &str = "base-changed";
 pub const INDEX_PROGRESS_EVENT: &str = "index-progress";
 pub const VERIFY_PROGRESS_EVENT: &str = "verify-progress";
+pub const ENGINES_CHANGED_EVENT: &str = "engines-changed";
+pub const ENGINE_ANALYSIS_EVENT: &str = "engine-analysis";
 pub const MAX_PAGE_SIZE: usize = 1000;
 
 /// Une base ouverte : la base elle-même et le cache de sa liste de parties.
@@ -83,6 +93,8 @@ pub struct AppState {
     /// Bases ouvertes, par dossier ; elles restent ouvertes jusqu'à la fin du programme.
     pub bases: Mutex<HashMap<PathBuf, Arc<OpenBase>>>,
     pub windows: Mutex<Windows>,
+    /// Moteurs UCI de l'utilisateur et analyses en cours, par fenêtre.
+    pub engines: Arc<Engines>,
 }
 
 /// Erreur renvoyée au JS : la promesse `invoke` est rejetée avec ce message.
@@ -680,6 +692,55 @@ pub async fn get_position_tree(state: State<'_, AppState>, base: String, fen: St
     })
     .await
     .map_err(|e| format!("Calcul de l'arbre interrompu : {e}"))?
+}
+
+// --- Moteurs ---
+
+/// Moteurs UCI de l'utilisateur.
+#[tauri::command]
+pub async fn list_engines(state: State<'_, AppState>) -> CmdResult<Vec<EngineConfig>> {
+    Ok(state.engines.list())
+}
+
+/// Remplace la liste des moteurs (identifiants attribués aux nouveaux) et la renvoie.
+#[tauri::command]
+pub async fn save_engines(app: AppHandle, state: State<'_, AppState>, engines: Vec<EngineConfig>) -> CmdResult<Vec<EngineConfig>> {
+    let saved = state.engines.save(engines)?;
+    let _ = app.emit(ENGINES_CHANGED_EVENT, ());
+    Ok(saved)
+}
+
+/// Lance le programme `path` le temps de lire son nom et ses options.
+#[tauri::command]
+pub async fn probe_engine(path: String) -> CmdResult<EngineInfo> {
+    tauri::async_runtime::spawn_blocking(move || engine::probe(&path))
+        .await
+        .map_err(|e| format!("Lecture du moteur interrompue : {e}"))?
+}
+
+/// Analyse la position `fen` avec le moteur `engine` pour la fenêtre qui le demande
+/// (son moteur est lancé ou relancé au besoin) ; l'analyse arrive par `engine-analysis`.
+#[tauri::command]
+pub async fn engine_analyse(app: AppHandle, window: Window, state: State<'_, AppState>, engine: String, fen: String, lines: u32) -> CmdResult<()> {
+    let engines = Arc::clone(&state.engines);
+    let label = window.label().to_owned();
+    let target = label.clone();
+    let emit: engine::Emit = Arc::new(move |ev| {
+        let _ = app.emit_to(target.as_str(), ENGINE_ANALYSIS_EVENT, ev);
+    });
+    tauri::async_runtime::spawn_blocking(move || engines.analyse(&label, &engine, &fen, lines, emit))
+        .await
+        .map_err(|e| format!("Lancement du moteur interrompu : {e}"))?
+}
+
+/// Arrête le moteur de la fenêtre qui le demande (zone Moteur masquée).
+#[tauri::command]
+pub async fn engine_stop(window: Window, state: State<'_, AppState>) -> CmdResult<()> {
+    let engines = Arc::clone(&state.engines);
+    let label = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || engines.stop(&label))
+        .await
+        .map_err(|e| format!("Arrêt du moteur interrompu : {e}"))
 }
 
 // --- Échiquier ---

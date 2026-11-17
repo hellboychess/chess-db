@@ -313,3 +313,52 @@ export type LibraryView = {
 
 /** Paramètres d'une fenêtre de partie. */
 export type GameWindowParams = { base: string | null; id: number | null; fen: string | null };
+
+// --- Moteurs UCI ---
+
+/** Un moteur de la liste de l'utilisateur. */
+export type EngineConfig = {
+  /** Vide pour un moteur ajouté : attribué à l'enregistrement. */
+  id: string;
+  name: string;
+  /** Chemin du programme. */
+  path: string;
+  /** Valeurs choisies par l'utilisateur, par nom d'option (les autres : défaut du moteur). */
+  options: Record<string, string>;
+};
+
+/** Une option déclarée par le moteur. */
+export type UciOption = {
+  name: string;
+  kind: "spin" | "check" | "combo" | "string" | "button";
+  default: string | null;
+  min: number | null;
+  max: number | null;
+  /** Valeurs possibles d'une option `combo`. */
+  vars: string[];
+};
+
+/** Nom, auteur et options d'un moteur, lus en le lançant. */
+export type EngineInfo = { name: string; author: string; options: UciOption[] };
+
+/** Évaluation du point de vue des Blancs : centièmes de pion, ou mat en N (négatif : les Noirs matent). */
+export type EngineScore = { cp?: number; mate?: number; bound?: "lower" | "upper" };
+
+export type AnalysisLine = { multipv: number; depth: number; score: EngineScore; moves: LegalMove[] };
+
+/** Analyse en cours d'une position. */
+export type AnalysisEvent = {
+  fen: string;
+  /** Identifiant du moteur. */
+  engine: string;
+  depth: number;
+  seldepth: number;
+  nodes: number;
+  nps: number;
+  timeMs: number;
+  lines: AnalysisLine[];
+  /** Le moteur s'est arrêté ou ne répond pas. */
+  error?: string;
+  /** Position sans coup légal : rien à analyser. */
+  end?: "mat" | "pat";
+};

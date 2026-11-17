@@ -1,16 +1,17 @@
-// Zones de la fenêtre Partie (notation, arbre d'ouvertures, référence) : où elles
+// Zones de la fenêtre Partie (notation, arbre d'ouvertures, référence, moteur) : où elles
 // sont placées, groupées en onglets, leur taille, et celles qui sont fermées.
 // Deux emplacements : à droite de l'échiquier (groupes empilés de haut en bas) et
 // en bas de la fenêtre (groupes côte à côte). La disposition est mémorisée
 // localement et partagée par toutes les fenêtres Partie.
 
-export type ZoneId = "notation" | "tree" | "reference";
+export type ZoneId = "notation" | "tree" | "reference" | "engine";
 export type Dock = "right" | "bottom";
 
 export const zoneTitles: Record<ZoneId, string> = {
   notation: "Notation",
   tree: "Arbre d'ouvertures",
   reference: "Référence",
+  engine: "Moteur",
 };
 export const zoneIds = Object.keys(zoneTitles) as ZoneId[];
 
@@ -42,7 +43,8 @@ export const defaultZones = (): ZoneLayout => ({
   ],
   bottom: [],
   bottomHeight: 260,
-  last: { notation: "right", tree: "right", reference: "right" },
+  // La zone Moteur est fermée au départ (fermée, le moteur ne tourne pas) ; elle s'ouvre en bas.
+  last: { notation: "right", tree: "right", reference: "right", engine: "bottom" },
 });
 
 /** Disposition lue, contrôlée : chaque zone au plus une fois, groupes non vides. */

@@ -44,7 +44,14 @@ export type Settings = {
    * vide : la base de la partie affichée.
    */
   referenceBase: string;
+  /** Moteur de la zone Moteur (identifiant) ; vide : le premier de la liste. */
+  engine: string;
+  /** Lignes d'analyse de la zone Moteur. */
+  engineLines: number;
 };
+
+/** Lignes d'analyse au plus (comme côté Rust, engine::MAX_LINES). */
+export const MAX_ENGINE_LINES = 8;
 
 export const boardColorNames: Record<BoardColors, string> = {
   brown: "Bois",
@@ -65,6 +72,8 @@ export const defaults: Settings = {
   figurines: "unicode",
   autoIndex: true,
   referenceBase: "",
+  engine: "",
+  engineLines: 3,
 };
 
 /** Hauteur d'une ligne de la liste de parties, en px. */
@@ -98,6 +107,11 @@ function load(): Settings {
     figurines: oneOf(raw.figurines, ["unicode", "figurinecb"], defaults.figurines),
     autoIndex: typeof raw.autoIndex === "boolean" ? raw.autoIndex : defaults.autoIndex,
     referenceBase: typeof raw.referenceBase === "string" ? raw.referenceBase : defaults.referenceBase,
+    engine: typeof raw.engine === "string" ? raw.engine : defaults.engine,
+    engineLines:
+      Number.isInteger(raw.engineLines) && (raw.engineLines as number) >= 1 && (raw.engineLines as number) <= MAX_ENGINE_LINES
+        ? (raw.engineLines as number)
+        : defaults.engineLines,
   };
 }
 

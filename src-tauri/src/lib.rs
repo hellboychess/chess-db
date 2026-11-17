@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod engine;
 pub mod library;
 pub mod parser;
 pub mod position;
@@ -7,7 +8,7 @@ pub mod windows;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tauri::{Emitter, Manager, WindowEvent};
 
@@ -61,6 +62,7 @@ pub fn run() {
                 library: Mutex::new(library),
                 bases: Mutex::new(HashMap::new()),
                 windows: Mutex::new(windows),
+                engines: Arc::new(engine::Engines::load(data_dir.join("engines.json"))),
             });
             Ok(())
         })
@@ -77,10 +79,12 @@ pub fn run() {
                     // Fermer l'accueil ferme le programme, comme dans les logiciels de bases de parties.
                     if window.label() == "main" {
                         drop(w);
+                        state.engines.stop_all();
                         window.app_handle().exit(0);
                     }
                 }
                 WindowEvent::Destroyed => {
+                    state.engines.stop(window.label());
                     state.windows.lock().unwrap_or_else(|p| p.into_inner()).forget(window.label());
                     let _ = window.app_handle().emit(windows::WINDOWS_CHANGED_EVENT, ());
                 }
@@ -110,6 +114,11 @@ pub fn run() {
             commands::build_position_index,
             commands::search_position,
             commands::get_position_tree,
+            commands::list_engines,
+            commands::save_engines,
+            commands::probe_engine,
+            commands::engine_analyse,
+            commands::engine_stop,
             commands::get_index_status,
             commands::rebuild_position_index,
             commands::delete_position_index,

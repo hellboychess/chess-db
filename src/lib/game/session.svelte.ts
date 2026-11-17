@@ -133,13 +133,42 @@ export class GameSession {
    */
   play(move: LegalMove) {
     const game = this.game;
-    const parent = this.node;
-    if (!game || !parent) return;
-    const existing = parent.children.find((c) => this.nodes[c].uci === move.uci);
-    if (existing !== undefined) return this.go(existing);
+    if (!game || !this.node) return;
+    const nodes = game.nodes.slice();
+    const [id, added] = this.extend(nodes, this.current, move);
+    if (added) this.game = { ...game, nodes };
+    this.go(id);
+  }
+
+  /**
+   * Ajoute une ligne (analyse du moteur) à partir de la position affichée, en
+   * variante provisoire ; les coups déjà dans la partie sont repris tels quels. La
+   * position affichée ne change pas. Renvoie le dernier nœud de la ligne.
+   */
+  insertLine(moves: LegalMove[]): number {
+    const game = this.game;
+    if (!game || !this.node) return this.current;
+    const nodes = game.nodes.slice();
+    let at = this.current;
+    let changed = false;
+    for (const move of moves) {
+      const [id, added] = this.extend(nodes, at, move);
+      at = id;
+      changed ||= added;
+    }
+    if (changed) this.game = { ...game, nodes };
+    return at;
+  }
+
+  /** Suite `move` du nœud `at` dans `nodes` (modifié sur place) : existante, ou ajoutée. */
+  private extend(nodes: MoveNode[], at: number, move: LegalMove): [number, boolean] {
+    const parent = nodes[at];
+    const existing = parent.children.find((c) => nodes[c].uci === move.uci);
+    if (existing !== undefined) return [existing, false];
     const parentFen = parent.fen.trim().split(/\s+/);
-    const node: MoveNode = {
-      parent: this.current,
+    const id = nodes.length;
+    nodes.push({
+      parent: at,
       children: [],
       san: move.san,
       uci: move.uci,
@@ -147,13 +176,9 @@ export class GameSession {
       number: Number(parentFen[5]) || 1,
       white: parentFen[1] !== "b",
       provisional: true,
-    };
-    const id = game.nodes.length;
-    const nodes = game.nodes.slice();
-    nodes[this.current] = { ...parent, children: [...parent.children, id] };
-    nodes.push(node);
-    this.game = { ...game, nodes };
-    this.go(id);
+    });
+    nodes[at] = { ...parent, children: [...parent.children, id] };
+    return [id, true];
   }
 
   /**

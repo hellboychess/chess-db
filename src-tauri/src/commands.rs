@@ -95,6 +95,8 @@ pub struct AppState {
     pub windows: Mutex<Windows>,
     /// Moteurs UCI de l'utilisateur et analyses en cours, par fenêtre.
     pub engines: Arc<Engines>,
+    /// Fenêtres dont la partie a des modifications non enregistrées (question en quittant).
+    pub unsaved: Mutex<std::collections::HashSet<String>>,
 }
 
 /// Erreur renvoyée au JS : la promesse `invoke` est rejetée avec ce message.
@@ -278,6 +280,26 @@ pub async fn list_windows(app: AppHandle, window: Window) -> CmdResult<Vec<windo
     Ok(windows::list(&app, window.label()))
 }
 
+/// La fenêtre a (ou n'a plus) une partie modifiée non enregistrée.
+#[tauri::command]
+pub async fn set_unsaved(window: Window, state: State<'_, AppState>, unsaved: bool) -> CmdResult<()> {
+    let mut set = lock(&state.unsaved);
+    if unsaved {
+        set.insert(window.label().to_owned());
+    } else {
+        set.remove(window.label());
+    }
+    Ok(())
+}
+
+/// Quitte le programme, même si des parties ne sont pas enregistrées (choix de l'utilisateur).
+#[tauri::command]
+pub async fn quit_app(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state.engines.stop_all();
+    app.exit(0);
+    Ok(())
+}
+
 /// Ramène devant une autre fenêtre du programme.
 #[tauri::command]
 pub async fn focus_window(app: AppHandle, label: String) -> CmdResult<()> {
@@ -431,6 +453,77 @@ pub async fn get_game(state: State<'_, AppState>, base: String, id: u64) -> CmdR
     let open = self::base(&state, &base)?;
     let db = lock_db(&open)?;
     db.game(id).map_err(|e| e.to_string())
+}
+
+/// Partie enregistrée : son numéro (nouveau pour une partie ajoutée) et son en-tête.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedGame {
+    pub id: u64,
+    pub header: GameHeader,
+}
+
+/// Les listes, joueurs et arbres en cache décrivent l'ancien contenu de la base.
+fn forget_caches(open: &OpenBase) {
+    *lock(&open.query_cache) = QueryCache::default();
+    *lock(&open.player_cache) = PlayerCache::default();
+    *lock(&open.tree_cache) = Default::default();
+}
+
+/// Enregistre une partie donnée en PGN : remplace la partie `id` (même numéro) ou
+/// l'ajoute à la fin de la base (`id` absent). Les autres fenêtres sont prévenues
+/// (évènement `base-changed`).
+#[tauri::command]
+pub async fn save_game(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base: String,
+    id: Option<u64>,
+    pgn: String,
+) -> CmdResult<SavedGame> {
+    let open = self::base(&state, &base)?;
+    let saved = tauri::async_runtime::spawn_blocking(move || -> CmdResult<SavedGame> {
+        // Une construction d'index ou une vérification lit les fichiers : attendre sa fin.
+        let _indexing = lock(&open.indexing);
+        let mut db = lock_db(&open)?;
+        let id = db.save_pgn(id, &pgn).map_err(|e| format!("Enregistrement impossible : {e}"))?;
+        let header = db.header(id).ok_or_else(|| format!("Partie {} introuvable après l'enregistrement.", id + 1))?;
+        forget_caches(&open);
+        Ok(SavedGame { id, header })
+    })
+    .await
+    .map_err(|e| format!("Enregistrement interrompu : {e}"))??;
+    let _ = app.emit(BASE_CHANGED_EVENT, base);
+    let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
+    Ok(saved)
+}
+
+/// Supprime des parties (ou annule leur suppression) ; elles restent dans la base,
+/// barrées, jusqu'au compactage. Renvoie le nombre de parties changées.
+#[tauri::command]
+pub async fn set_games_deleted(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base: String,
+    ids: Vec<u64>,
+    deleted: bool,
+) -> CmdResult<usize> {
+    let open = self::base(&state, &base)?;
+    let changed = tauri::async_runtime::spawn_blocking(move || -> CmdResult<usize> {
+        let _indexing = lock(&open.indexing);
+        let mut db = lock_db(&open)?;
+        let n = db.set_deleted(&ids, deleted).map_err(|e| format!("Suppression impossible : {e}"))?;
+        if n > 0 {
+            forget_caches(&open);
+        }
+        Ok(n)
+    })
+    .await
+    .map_err(|e| format!("Suppression interrompue : {e}"))??;
+    if changed > 0 {
+        let _ = app.emit(BASE_CHANGED_EVENT, base);
+    }
+    Ok(changed)
 }
 
 #[derive(Debug, Clone, Serialize)]

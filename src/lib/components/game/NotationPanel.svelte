@@ -296,7 +296,7 @@
       {/if}
     </header>
     {#if session.edited}
-      <p class="edited" role="status">Modifications non enregistrées (coups ajoutés en italique) : perdues en changeant de partie.</p>
+      <p class="edited" role="status">Modifications non enregistrées (coups ajoutés en italique) : Ctrl+S pour les enregistrer.</p>
     {/if}
 
     <div class="moves" bind:this={moveList} role="region" aria-label="Coups de la partie" {oncontextmenu}>
@@ -660,6 +660,10 @@
     margin-left: 3px;
     color: var(--text-secondary);
     font-family: "Segoe UI Symbol", var(--font-sans);
+  }
+  /* Signe dessiné par la police FigurineCB (son caractère n'a pas le même sens ailleurs). */
+  .nag-other.cb {
+    font-family: "FigurineCB AriesSP", "Segoe UI Symbol", var(--font-sans);
   }
   .result {
     padding: var(--space-2) var(--space-3);

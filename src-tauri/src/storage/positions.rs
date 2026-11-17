@@ -34,7 +34,7 @@
 //! rejouées en parallèle, les entrées réparties dans 256 fichiers temporaires selon les
 //! 8 premiers bits du hash, puis chaque fichier est trié en mémoire et encodé.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -145,14 +145,30 @@ impl PositionIndex {
     /// Ouvre `positions.bin` s'il couvre exactement `games` parties dans la version
     /// `version` du contenu de la base.
     pub fn open(dir: &Path, games: u64, version: u64) -> Option<PositionIndex> {
+        Self::open_any(dir).filter(|i| i.header.games == games && i.header.version == version)
+    }
+
+    /// Ouvre `positions.bin` quel que soit le contenu qu'il couvre (voir [`Self::games`],
+    /// [`Self::version`]) : la base décide s'il reste utilisable avec un [`PositionDelta`].
+    pub fn open_any(dir: &Path) -> Option<PositionIndex> {
         let file = File::open(dir.join(POSITIONS_FILE)).ok()?;
         // SAFETY : le fichier n'est remplacé que par renommage, après libération de la projection.
         let map = unsafe { Mmap::map(&file).ok()? };
         let header = Header::from_bytes(&map)?;
-        if header.games != games || header.version != version || !header_fits(&header, map.len() as u64) {
+        if !header_fits(&header, map.len() as u64) {
             return None;
         }
         Some(PositionIndex { map, header })
+    }
+
+    /// Nombre de parties de la base lors de la construction.
+    pub fn games(&self) -> u64 {
+        self.header.games
+    }
+
+    /// Version du contenu de la base lors de la construction.
+    pub fn version(&self) -> u64 {
+        self.header.version
     }
 
     pub fn depth(&self) -> u16 {
@@ -400,6 +416,8 @@ pub struct BuildInput {
     pub games: u64,
     /// Tampon de version du contenu, recopié dans l'en-tête de l'index.
     pub version: u64,
+    /// Octets utiles de `games.bin` (les parties remplacées n'y sont plus dans l'ordre).
+    pub games_len: u64,
     pub fens: HashMap<u32, String>,
 }
 
@@ -444,6 +462,100 @@ pub(crate) fn game_hashes(start: Chess, moves: &[u8], max_ply: usize, out: &mut 
     }
 }
 
+/// Entrées d'une partie dans l'index : `emit(hash, demi-coup)` pour chaque position des
+/// `depth` premiers demi-coups (premier passage seulement ; la position de départ
+/// seulement pour une partie partant d'une FEN). Renvoie l'ouverture reconnue.
+fn game_entries(
+    start: Chess,
+    has_fen: bool,
+    moves: &[u8],
+    depth: u16,
+    hashes: &mut Vec<u64>,
+    seen: &mut Vec<u64>,
+    mut emit: impl FnMut(u64, u16) -> io::Result<()>,
+) -> io::Result<GameOpening> {
+    let scan = (depth as usize).max(openings::table().max_plies as usize);
+    game_hashes(start, moves, scan, hashes);
+    let opening = if has_fen { GameOpening::default() } else { openings::recognize(hashes.iter().copied()) };
+    seen.clear();
+    let first_ply = if has_fen { 0 } else { 1 };
+    for (ply, &h) in hashes.iter().enumerate().take(depth as usize + 1).skip(first_ply) {
+        if seen.contains(&h) {
+            continue;
+        }
+        seen.push(h);
+        emit(h, ply as u16)?;
+    }
+    Ok(opening)
+}
+
+/// Parties enregistrées, supprimées ou ajoutées depuis la construction de l'index : leurs
+/// entrées dans `positions.bin` (et `openings.bin`) ne valent plus. Elles sont rejouées
+/// et tenues en mémoire ; l'index complet est reconstruit au compactage ou à la demande.
+#[derive(Debug, Default)]
+pub struct PositionDelta {
+    games: HashSet<u32>,
+    hits: HashMap<u64, Vec<Hit>>,
+    openings: HashMap<u32, GameOpening>,
+}
+
+impl PositionDelta {
+    /// Ajoute la partie `id` telle qu'elle est maintenant (`start` : `None` si sa FEN
+    /// de départ est illisible ; elle n'a alors aucune entrée).
+    pub fn add_game(&mut self, id: u32, start: Option<Chess>, has_fen: bool, moves: &[u8], depth: u16) {
+        self.games.insert(id);
+        let Some(start) = start else {
+            self.openings.insert(id, GameOpening::default());
+            return;
+        };
+        let (mut hashes, mut seen) = (Vec::new(), Vec::new());
+        let hits = &mut self.hits;
+        let opening = game_entries(start, has_fen, moves, depth, &mut hashes, &mut seen, |h, ply| {
+            hits.entry(h).or_default().push(Hit { game: id, ply });
+            Ok(())
+        })
+        .unwrap_or_default();
+        self.openings.insert(id, opening);
+    }
+
+    /// Nombre de parties rejouées.
+    pub fn len(&self) -> usize {
+        self.games.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.games.is_empty()
+    }
+
+    pub fn contains(&self, id: u32) -> bool {
+        self.games.contains(&id)
+    }
+
+    /// Numéros des parties rejouées.
+    pub fn games(&self) -> &HashSet<u32> {
+        &self.games
+    }
+
+    /// Résultat de `positions.bin` pour `hash`, corrigé : anciennes entrées des parties
+    /// rejouées écartées, nouvelles ajoutées ; parties croissantes.
+    pub fn apply(&self, hash: u64, mut hits: Vec<Hit>) -> Vec<Hit> {
+        if self.games.is_empty() {
+            return hits;
+        }
+        hits.retain(|h| !self.games.contains(&h.game));
+        if let Some(extra) = self.hits.get(&hash) {
+            hits.extend_from_slice(extra);
+            hits.sort_unstable_by_key(|h| (h.game, h.ply));
+        }
+        hits
+    }
+
+    /// Ouverture reconnue d'une partie rejouée.
+    pub fn opening(&self, id: u32) -> Option<GameOpening> {
+        self.openings.get(&id).copied()
+    }
+}
+
 /// Construit `positions.bin.tmp` et `openings.bin.tmp` dans `out_dir` (voir [`commit`]).
 /// `progress(parties traitées, total)` est appelé au fil du rejeu.
 pub fn build(
@@ -457,13 +569,7 @@ pub fn build(
     let games = input.games;
     let index_map = map_prefix(&input.dir.join("index.bin"), games * RECORD_SIZE as u64)?;
     let index: &[u8] = index_map.as_deref().unwrap_or(&[]);
-    let games_len = if games > 0 {
-        let s = (games as usize - 1) * RECORD_SIZE;
-        IndexRecord::from_bytes(&index[s..s + RECORD_SIZE]).moves_end()
-    } else {
-        0
-    };
-    let games_map = map_prefix(&input.dir.join("games.bin"), games_len)?;
+    let games_map = map_prefix(&input.dir.join("games.bin"), input.games_len)?;
     let moves_all: &[u8] = games_map.as_deref().unwrap_or(&[]);
 
     let work = out_dir.join("positions.build");
@@ -494,7 +600,6 @@ fn build_inner(
     let done = AtomicU64::new(0);
     let raw_entries = AtomicU64::new(0);
     let table = openings::table();
-    let scan = (depth as usize).max(table.max_plies as usize);
 
     // 1. Rejeu des parties, en parallèle, et répartition des entrées par partition.
     let chunks: Vec<(u64, Vec<GameOpening>)> = std::thread::scope(|s| -> Result<Vec<_>> {
@@ -529,25 +634,20 @@ fn build_inner(
                             } else {
                                 Chess::default()
                             };
-                            game_hashes(start_pos, moves, scan, &mut hashes);
-                            ops.push(if has_fen { GameOpening::default() } else { openings::recognize(hashes.iter().copied()) });
-                            seen.clear();
-                            let first_ply = if has_fen { 0 } else { 1 };
-                            for (ply, &h) in hashes.iter().enumerate().take(depth as usize + 1).skip(first_ply) {
-                                if seen.contains(&h) {
-                                    continue;
-                                }
-                                seen.push(h);
-                                let buf = &mut local[(h >> (64 - PARTITION_BITS)) as usize];
+                            let opening = game_entries(start_pos, has_fen, moves, depth, &mut hashes, &mut seen, |h, ply| {
+                                let part = (h >> (64 - PARTITION_BITS)) as usize;
+                                let buf = &mut local[part];
                                 buf.extend_from_slice(&h.to_le_bytes());
                                 buf.extend_from_slice(&(id as u32).to_le_bytes());
-                                buf.extend_from_slice(&(ply as u16).to_le_bytes());
+                                buf.extend_from_slice(&ply.to_le_bytes());
                                 count += 1;
                                 if buf.len() >= (1 << 16) - RAW_ENTRY {
-                                    partitions[(h >> (64 - PARTITION_BITS)) as usize].lock().unwrap().write_all(buf)?;
+                                    partitions[part].lock().unwrap().write_all(buf)?;
                                     buf.clear();
                                 }
-                            }
+                                Ok(())
+                            })?;
+                            ops.push(opening);
                         }
                         results.push((first, ops));
                         let d = done.fetch_add(last - first, Ordering::Relaxed) + (last - first);

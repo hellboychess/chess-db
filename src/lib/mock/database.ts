@@ -8,6 +8,7 @@ import type {
   DatabaseInfo,
   Game,
   GameHeader,
+  SavedGame,
   GameQuery,
   GamesPage,
   ImportProgress,
@@ -263,6 +264,7 @@ function run(path: string, q: GameQuery): GameHeader[] {
       (pname === null || g.white === pname || g.black === pname) &&
       (eid === null || (events.get(g.event) ?? 0) === eid) &&
       (!q.annotated || g.annotations > 0) &&
+      (!q.hideDeleted || !g.deleted) &&
       (!q.position || positionOk(g, q.position)) &&
       outcomeOk(g, q, player, pname) &&
       (!player || fold(g.white).includes(player) || fold(g.black).includes(player)) &&
@@ -545,10 +547,65 @@ export async function getPositionTree(path: string, fen: string): Promise<Positi
 
 export async function getGame(path: string, id: number): Promise<Game> {
   await delay();
+  const saved = savedGames.get(`${path}#${id}`);
+  if (saved) return { ...saved, header: { ...all(path)[id] } };
   const header = all(path)[id];
   if (!header) throw new Error(`Partie ${id + 1} introuvable`);
   // Les coups sont toujours ceux de la partie de démonstration.
   return { ...(demoGame as Game), header: { ...header, plycount: demoGame.header.plycount } };
+}
+
+// --- Enregistrement (en mémoire, le temps de l'aperçu) ---
+
+const savedGames = new Map<string, Game>();
+
+/** Colonne VCS d'un arbre de coups : symboles (1), variantes (2), commentaires (4). */
+function annotationFlags(nodes: Game["nodes"]): number {
+  let f = 0;
+  for (const n of nodes) {
+    if (n.nags?.length) f |= 1;
+    if (n.children.length > 1) f |= 2;
+    if (n.commentsAfter?.length || n.commentsBefore?.length) f |= 4;
+  }
+  return f;
+}
+
+export async function saveGame(path: string, id: number | null, game: Game): Promise<SavedGame> {
+  await delay();
+  const rows = all(path);
+  if (id !== null && !rows[id]) throw new Error(`Partie ${id + 1} introuvable`);
+  const n = id ?? rows.length;
+  let plycount = 0;
+  for (let k = game.nodes[0]?.children[0]; k !== undefined; k = game.nodes[k].children[0]) plycount++;
+  const nodes = game.nodes.map(({ provisional: _, ...node }) => node);
+  const header: GameHeader = {
+    ...game.header,
+    id: n,
+    plycount,
+    annotations: annotationFlags(nodes),
+    deleted: id === null ? false : !!rows[id].deleted,
+  };
+  rows[n] = header;
+  find(path).games = rows.length;
+  savedGames.set(`${path}#${n}`, { ...game, header, nodes });
+  cache.delete(path);
+  statsCache.delete(path);
+  return { id: n, header };
+}
+
+export async function setGamesDeleted(path: string, ids: number[], deleted: boolean): Promise<number> {
+  await delay();
+  const rows = all(path);
+  let changed = 0;
+  for (const id of ids) {
+    if (!rows[id]) throw new Error(`Partie ${id + 1} introuvable`);
+    if (!!rows[id].deleted !== deleted) {
+      rows[id] = { ...rows[id], deleted };
+      changed++;
+    }
+  }
+  cache.delete(path);
+  return changed;
 }
 
 // --- Joueurs ---

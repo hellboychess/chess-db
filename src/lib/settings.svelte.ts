@@ -39,6 +39,8 @@ export type Settings = {
   figurines: FigurineStyle;
   /** Construire l'index des positions sans demander (ouverture d'une base, import). */
   autoIndex: boolean;
+  /** Fenêtre Base : ne pas montrer les parties supprimées. */
+  hideDeleted: boolean;
   /**
    * Base de référence de l'arbre d'ouvertures et de la zone Référence (dossier) ;
    * vide : la base de la partie affichée.
@@ -71,6 +73,7 @@ export const defaults: Settings = {
   notation: "columns",
   figurines: "unicode",
   autoIndex: true,
+  hideDeleted: false,
   referenceBase: "",
   engine: "",
   engineLines: 3,
@@ -106,6 +109,7 @@ function load(): Settings {
     notation: oneOf(raw.notation, ["columns", "inline"], defaults.notation),
     figurines: oneOf(raw.figurines, ["unicode", "figurinecb"], defaults.figurines),
     autoIndex: typeof raw.autoIndex === "boolean" ? raw.autoIndex : defaults.autoIndex,
+    hideDeleted: typeof raw.hideDeleted === "boolean" ? raw.hideDeleted : defaults.hideDeleted,
     referenceBase: typeof raw.referenceBase === "string" ? raw.referenceBase : defaults.referenceBase,
     engine: typeof raw.engine === "string" ? raw.engine : defaults.engine,
     engineLines:

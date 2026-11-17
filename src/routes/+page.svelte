@@ -13,12 +13,15 @@
   import {
     addBase,
     createBase,
+    focusWindow,
     getLibrary,
     inTauri,
     onLibraryChanged,
+    onQuitBlocked,
     openBaseWindow,
     openGameWindow,
     pickFolder,
+    quitApp,
     removeBase,
     revealFolder,
     setMyBasesDir,
@@ -43,9 +46,23 @@
   onMount(() => {
     setWindowTitle("Chess DB");
     load();
-    const stop = onLibraryChanged(load);
-    return () => void stop.then((f) => f());
+    const stops = [
+      onLibraryChanged(load),
+      onQuitBlocked((windows) => {
+        unsavedWindows = windows;
+        quitOpen = true;
+      }),
+    ];
+    return () => stops.forEach((s) => void s.then((f) => f()));
   });
+
+  // Fermer l'accueil quitte le programme : s'il reste des parties modifiées, on demande.
+  let quitOpen = $state(false);
+  let unsavedWindows = $state<string[]>([]);
+  function showUnsaved() {
+    quitOpen = false;
+    if (unsavedWindows[0]) void focusWindow(unsavedWindows[0]);
+  }
 
   type Group = "all" | "mine" | "added" | "recent";
   let group = $state<Group>("all");
@@ -442,6 +459,19 @@
     <dt><kbd>Ctrl</kbd>+<kbd>,</kbd></dt><dd>Paramètres</dd>
     <dt><kbd>F10</kbd> · <kbd>Alt</kbd>+lettre</dt><dd>Menus</dd>
   </dl>
+</Dialog>
+
+<Dialog title="Quitter Chess DB" bind:open={quitOpen} width="30rem" closeLabel="Annuler" closeVariant="secondary">
+  <p>
+    {unsavedWindows.length === 1
+      ? "Une partie modifiée n'est pas enregistrée."
+      : `${unsavedWindows.length} parties modifiées ne sont pas enregistrées.`}
+    Quitter le programme maintenant perdrait ces modifications.
+  </p>
+  {#snippet actions()}
+    <Button variant="primary" onclick={showUnsaved}>Afficher la partie</Button>
+    <Button variant="danger" onclick={() => void quitApp()}>Quitter sans enregistrer</Button>
+  {/snippet}
 </Dialog>
 
 <Dialog title="À propos de Chess DB" bind:open={aboutOpen}>

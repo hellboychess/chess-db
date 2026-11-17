@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Database;
 use super::interner::Interner;
-use super::record::IndexRecord;
+use super::record::{FLAG_DELETED, IndexRecord};
 use crate::parser::fields::GameResult;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -91,6 +91,8 @@ pub struct GameQuery {
     pub event_id: Option<u32>,
     /// Parties annotées seulement (variantes, commentaires ou symboles).
     pub annotated: bool,
+    /// Ne pas montrer les parties supprimées (réglage de la fenêtre Base, pas un critère).
+    pub hide_deleted: bool,
     /// Résultat du point de vue du joueur cherché (`player` ou `player_id`) ;
     /// sans joueur, ce filtre est ignoré.
     pub outcome: Option<Outcome>,
@@ -280,10 +282,11 @@ impl QueryCache {
                 && (!q.annotated || annotations.as_ref().is_some_and(|a| a[id as usize] != 0))
                 && outcome_ok(r)
                 && position.as_ref().is_none_or(|m| m[id as usize])
+                && (!q.hide_deleted || r.flags & FLAG_DELETED == 0)
         };
         let records = || db.records();
 
-        let filtered = q.is_filtered();
+        let filtered = q.is_filtered() || q.hide_deleted;
         if q.sort == SortKey::Id {
             let mut ids: Vec<u32> = if filtered {
                 records().filter(|(id, r)| matches(*id, r)).map(|(id, _)| id).collect()

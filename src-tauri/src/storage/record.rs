@@ -23,6 +23,8 @@ pub const RECORD_SIZE: usize = 48;
 pub const FLAG_HAS_FEN: u8 = 1 << 0;
 /// Une anomalie a été rencontrée à l'import (ligne tronquée au dernier coup valide).
 pub const FLAG_PARSE_ERROR: u8 = 1 << 1;
+/// Partie supprimée par l'utilisateur : barrée dans la liste, retirée au compactage.
+pub const FLAG_DELETED: u8 = 1 << 2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IndexRecord {

@@ -16,6 +16,10 @@ use commands::AppState;
 use library::Library;
 use storage::Database;
 
+/// Évènement envoyé à l'accueil quand fermer le programme laisserait des parties non
+/// enregistrées : la liste des fenêtres concernées.
+const QUIT_BLOCKED_EVENT: &str = "quit-blocked";
+
 /// Première ouverture de la bibliothèque : la base utilisée jusqu'ici
 /// (`<données de l'app>/databases/default`, ou `CHESS_DB_DIR`) y est ajoutée
 /// sous le nom « Base principale ».
@@ -63,6 +67,7 @@ pub fn run() {
                 bases: Mutex::new(HashMap::new()),
                 windows: Mutex::new(windows),
                 engines: Arc::new(engine::Engines::load(data_dir.join("engines.json"))),
+                unsaved: Mutex::default(),
             });
             Ok(())
         })
@@ -72,19 +77,28 @@ pub fn run() {
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
                     state.windows.lock().unwrap_or_else(|p| p.into_inner()).remember(window);
                 }
-                WindowEvent::CloseRequested { .. } => {
+                WindowEvent::CloseRequested { api, .. } => {
                     let mut w = state.windows.lock().unwrap_or_else(|p| p.into_inner());
                     w.remember(window);
                     w.save();
-                    // Fermer l'accueil ferme le programme, comme dans les logiciels de bases de parties.
+                    // Fermer l'accueil ferme le programme, comme dans les logiciels de bases de parties,
+                    // sauf si des parties modifiées ne sont pas enregistrées : l'accueil le demande.
                     if window.label() == "main" {
                         drop(w);
-                        state.engines.stop_all();
-                        window.app_handle().exit(0);
+                        let unsaved: Vec<String> =
+                            state.unsaved.lock().unwrap_or_else(|p| p.into_inner()).iter().cloned().collect();
+                        if unsaved.is_empty() {
+                            state.engines.stop_all();
+                            window.app_handle().exit(0);
+                        } else {
+                            api.prevent_close();
+                            let _ = window.app_handle().emit_to("main", QUIT_BLOCKED_EVENT, unsaved);
+                        }
                     }
                 }
                 WindowEvent::Destroyed => {
                     state.engines.stop(window.label());
+                    state.unsaved.lock().unwrap_or_else(|p| p.into_inner()).remove(window.label());
                     state.windows.lock().unwrap_or_else(|p| p.into_inner()).forget(window.label());
                     let _ = window.app_handle().emit(windows::WINDOWS_CHANGED_EVENT, ());
                 }
@@ -108,6 +122,10 @@ pub fn run() {
             commands::get_games,
             commands::suggest_names,
             commands::get_game,
+            commands::set_unsaved,
+            commands::quit_app,
+            commands::save_game,
+            commands::set_games_deleted,
             commands::get_players,
             commands::get_player,
             commands::legal_moves,

@@ -29,8 +29,10 @@ import type {
   PositionMoves,
   PositionSearch,
   PositionTree,
+  SavedGame,
   VerifyReport,
 } from "$lib/chess/types";
+import { gamePgn } from "$lib/chess/pgn";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -159,6 +161,34 @@ export async function getGames(base: string, query: GameQuery, offset: number, l
 export async function getGame(base: string, id: number): Promise<Game> {
   if (inTauri) return invoke<Game>("get_game", { base, id });
   return (await mock()).getGame(base, id);
+}
+
+/**
+ * Enregistre la partie dans la base : remplace la partie `id` (même numéro) ou l'ajoute
+ * à la fin (`id` nul). La partie est transmise en PGN, relu par le lecteur de l'import.
+ */
+export async function saveGame(base: string, id: number | null, game: Game): Promise<SavedGame> {
+  if (inTauri) return invoke<SavedGame>("save_game", { base, id, pgn: gamePgn(game) });
+  return (await mock()).saveGame(base, id, game);
+}
+
+/** La fenêtre a (ou n'a plus) une partie modifiée non enregistrée (question en quittant). */
+export async function setUnsaved(unsaved: boolean): Promise<void> {
+  if (inTauri) await invoke("set_unsaved", { unsaved });
+}
+
+/** Quitte le programme sans enregistrer les parties modifiées des autres fenêtres. */
+export async function quitApp(): Promise<void> {
+  if (inTauri) await invoke("quit_app");
+}
+
+/** Fermer l'accueil quitterait le programme : fenêtres dont la partie n'est pas enregistrée. */
+export const onQuitBlocked = (handler: (windows: string[]) => void) => on<string[]>("quit-blocked", handler);
+
+/** Supprime des parties (ou annule leur suppression) ; renvoie le nombre de parties changées. */
+export async function setGamesDeleted(base: string, ids: number[], deleted: boolean): Promise<number> {
+  if (inTauri) return invoke<number>("set_games_deleted", { base, ids, deleted });
+  return (await mock()).setGamesDeleted(base, ids, deleted);
 }
 
 /** Autocomplétion : noms (joueurs, tournois ou lieux) qui contiennent `text`, les plus joués d'abord. */

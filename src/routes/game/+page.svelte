@@ -11,6 +11,11 @@
   // Maj+↑ Maj+↓ variante voisine, F retourner, Page↑ Page↓ partie précédente ou
   // suivante de la base. Menu des variantes : ↑ ↓ choisir, Entrée ou → jouer,
   // Échap ou ← fermer.
+  //
+  // Enregistrer (Ctrl+S) remplace la partie dans sa base ; Enregistrer sous… (Ctrl+Maj+S)
+  // l'ajoute à une base choisie (ou nouvelle) après la fenêtre En-tête. Une partie
+  // modifiée non enregistrée fait poser la question avant de fermer la fenêtre ou de
+  // passer à une autre partie.
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
   import BoardPanel from "$lib/components/game/BoardPanel.svelte";
@@ -25,13 +30,17 @@
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
   import SetupDialog from "$lib/components/shell/SetupDialog.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
+  import Button from "$lib/components/ui/Button.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
+  import HeaderDialog from "$lib/components/game/HeaderDialog.svelte";
   import {
     buildPositionIndex,
+    createBase,
     engineAnalyse,
     engineStop,
     getDatabaseInfo,
     getGame,
+    getLibrary,
     getPositionTree,
     inTauri,
     listEngines,
@@ -40,6 +49,8 @@
     onEnginesChanged,
     onIndexProgress,
     openGameWindow,
+    saveGame,
+    setUnsaved,
     setWindowTitle,
     showHome,
     windowParams,
@@ -48,7 +59,16 @@
   import { persistedLayout } from "$lib/layout.svelte";
   import { Zones, zoneIds, zoneTitles, type ZoneId } from "$lib/game/zones.svelte";
   import { MAX_ENGINE_LINES, settings } from "$lib/settings.svelte";
-  import type { AnalysisEvent, EngineConfig, Game, GameWindowParams, LegalMove, PositionTree } from "$lib/chess/types";
+  import type {
+    AnalysisEvent,
+    BaseSummary,
+    EngineConfig,
+    Game,
+    GameHeader,
+    GameWindowParams,
+    LegalMove,
+    PositionTree,
+  } from "$lib/chess/types";
   import { movesLabel, requestPositionSearch } from "$lib/positionSearch";
 
   const defaults = { boardWidth: 760 };
@@ -115,8 +135,144 @@
   const hasPrev = $derived(!!base && currentId !== null && currentId > 0);
   const hasNext = $derived(!!base && currentId !== null && currentId < baseGames - 1);
   const stepGame = (delta: number) => {
-    if (currentId !== null && (delta < 0 ? hasPrev : hasNext)) loadGame(currentId + delta);
+    const id = currentId;
+    if (id !== null && (delta < 0 ? hasPrev : hasNext)) confirmThen(() => loadGame(id + delta));
   };
+
+  // --- Enregistrement ---
+  let headerOpen = $state(false);
+  /** « edit » : seulement changer l'en-tête ; « save » : choisir aussi la base et enregistrer. */
+  let headerMode = $state<"edit" | "save">("edit");
+  let libraryBases = $state<BaseSummary[]>([]);
+  let guardOpen = $state(false);
+  let saveError = $state("");
+  let saveErrorOpen = $state(false);
+  let saving = $state(false);
+  /** Action retardée par la question « Enregistrer ? » (fermer, autre partie…). */
+  let pending: (() => void) | null = null;
+  /** Suite à donner une fois la partie enregistrée par la fenêtre En-tête. */
+  let afterSave: (() => void) | null = null;
+  /** La fenêtre se ferme pour de bon (modifications enregistrées ou abandonnées). */
+  let closing = false;
+
+  // Le backend sait quelles fenêtres ont des modifications (question en quittant le programme).
+  $effect(() => {
+    void setUnsaved(session.edited);
+  });
+
+  async function openHeader(mode: "edit" | "save") {
+    if (!session.game) return;
+    headerMode = mode;
+    if (mode === "save") {
+      try {
+        libraryBases = (await getLibrary()).bases;
+      } catch {
+        libraryBases = [];
+      }
+    }
+    headerOpen = true;
+  }
+
+  /** Écrit la partie dans `target` (remplace `id`, ou ajoute) puis l'affiche telle qu'enregistrée. */
+  async function write(target: string, id: number | null, game: Game) {
+    saving = true;
+    try {
+      const saved = await saveGame(target, id, game);
+      const fresh = await getGame(target, saved.id);
+      if (target !== base) {
+        base = target;
+        baseName = "";
+      }
+      session.reload(fresh);
+      say(id === null ? `Partie enregistrée (n° ${saved.id + 1})` : "Partie enregistrée");
+      getDatabaseInfo(target)
+        .then((info) => {
+          baseName = info.name;
+          baseGames = info.games;
+          if (session.game) setWindowTitle(titleOf(session.game));
+        })
+        .catch(() => {});
+    } finally {
+      saving = false;
+    }
+  }
+
+  /** Ctrl+S : remplace la partie dans sa base ; une partie hors base passe par la fenêtre En-tête. */
+  async function save(): Promise<boolean> {
+    const game = session.game;
+    if (!game || saving) return false;
+    if (!base || currentId === null) {
+      await openHeader("save");
+      return false;
+    }
+    try {
+      await write(base, currentId, game);
+      return true;
+    } catch (e) {
+      saveError = String(e);
+      saveErrorOpen = true;
+      return false;
+    }
+  }
+
+  /** Fenêtre En-tête validée : nouvel en-tête, et en mode « save » la partie est ajoutée à la base choisie. */
+  async function applyHeader(header: GameHeader, target?: { base: string; create: boolean }) {
+    if (headerMode === "edit" || !target || !session.game) {
+      session.setHeader(header);
+      return;
+    }
+    const dest = target.create ? (await createBase(target.base)).path : target.base;
+    await write(dest, null, { ...session.game, header });
+    const next = afterSave;
+    afterSave = null;
+    next?.();
+  }
+
+  /** `action` tout de suite, ou après la question « Enregistrer ? » si la partie a changé. */
+  function confirmThen(action: () => void) {
+    if (!session.edited) return action();
+    pending = action;
+    guardOpen = true;
+  }
+  async function guardSave() {
+    guardOpen = false;
+    const action = pending;
+    pending = null;
+    if (!base || currentId === null) {
+      afterSave = action;
+      await openHeader("save");
+    } else if (await save()) {
+      action?.();
+    }
+  }
+  function guardDiscard() {
+    guardOpen = false;
+    const action = pending;
+    pending = null;
+    action?.();
+  }
+
+  onMount(() => {
+    if (!inTauri) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) =>
+        getCurrentWindow().onCloseRequested((e) => {
+          if (closing || !session.edited) return;
+          e.preventDefault();
+          confirmThen(() => {
+            closing = true;
+            void closeWindow();
+          });
+        }),
+      )
+      .then((unlisten) => (gone ? unlisten() : (stop = unlisten)));
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  });
 
   // --- Arbre d'ouvertures et référence : base de référence, position affichée ---
   const refBase = $derived(settings.referenceBase || base);
@@ -324,6 +480,9 @@
         { label: "Nouvelle partie", shortcut: "Ctrl+N", run: () => openGameWindow({}) },
         { label: "Accueil", run: showHome },
         "separator",
+        { label: session.blank ? "Enregistrer…" : "Enregistrer", shortcut: "Ctrl+S", run: () => void save(), disabled: !hasGame || saving },
+        { label: "Enregistrer sous…", shortcut: "Ctrl+Maj+S", run: () => void openHeader("save"), disabled: !hasGame || saving },
+        "separator",
         { label: "Paramètres…", shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
         "separator",
         { label: "Fermer la fenêtre", shortcut: "Ctrl+W", run: closeWindow },
@@ -350,6 +509,7 @@
         { label: "Replier toutes les variantes", run: session.foldAll, disabled: !hasGame },
         { label: "Déplier toutes les variantes", run: session.unfoldAll, disabled: session.folded.size === 0 },
         "separator",
+        { label: "En-tête de la partie…", shortcut: "Ctrl+H", run: () => void openHeader("edit"), disabled: !hasGame },
         { label: "Saisir une position…", shortcut: "Ctrl+E", run: () => (setupOpen = true) },
         {
           label: "Rechercher cette position dans la base",
@@ -446,6 +606,10 @@
       "Ctrl+e": () => (setupOpen = true),
       "Ctrl+,": () => (settingsOpen = true),
       "Ctrl+Shift+C": copyFen,
+      "Ctrl+s": () => void save(),
+      "Ctrl+Shift+S": () => void openHeader("save"),
+      "Ctrl+Shift+s": () => void openHeader("save"),
+      "Ctrl+h": () => void openHeader("edit"),
       // Dans un champ de saisie, Ctrl+A garde son sens (tout sélectionner).
       ...(t?.closest("input, textarea, select, [contenteditable]") ? {} : { "Ctrl+a": () => notationPanel?.editComment() }),
       "Ctrl+Shift+F": searchInBase,
@@ -680,7 +844,36 @@
     engineVersion++;
   }}
 />
-<SetupDialog bind:open={setupOpen} initial={session.node?.fen} onapply={(fen) => session.load(blankGame(fen, "Position saisie"))} />
+<SetupDialog
+  bind:open={setupOpen}
+  initial={session.node?.fen}
+  onapply={(fen) => confirmThen(() => session.load(blankGame(fen, "Position saisie")))}
+/>
+
+{#if session.game}
+  <HeaderDialog
+    bind:open={headerOpen}
+    header={session.game.header}
+    {base}
+    chooseBase={headerMode === "save"}
+    bases={libraryBases}
+    title={headerMode === "save" ? "Enregistrer la partie dans une base" : "En-tête de la partie"}
+    applyLabel={headerMode === "save" ? "Enregistrer" : "OK"}
+    onapply={applyHeader}
+  />
+{/if}
+
+<Dialog title="Partie modifiée" bind:open={guardOpen} width="28rem" closeLabel="Annuler" closeVariant="secondary">
+  <p>Les modifications de cette partie ne sont pas enregistrées. Les enregistrer ?</p>
+  {#snippet actions()}
+    <Button variant="primary" onclick={guardSave}>Enregistrer</Button>
+    <Button onclick={guardDiscard}>Ne pas enregistrer</Button>
+  {/snippet}
+</Dialog>
+
+<Dialog title="Enregistrement impossible" bind:open={saveErrorOpen} width="30rem">
+  <p>{saveError}</p>
+</Dialog>
 
 <Dialog title="Raccourcis clavier" bind:open={helpOpen} width="34rem">
   <dl class="shortcuts">
@@ -698,6 +891,9 @@
     <dt><kbd>F</kbd></dt><dd>Retourner l'échiquier</dd>
     <dt><kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Partie précédente, suivante de la base</dd>
     <dt><kbd>Alt</kbd>+<kbd>F2</kbd></dt><dd>Zone Moteur : analyser la position, ou arrêter le moteur</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>Enregistrer la partie dans sa base (partie hors base : choisir la base)</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>S</kbd></dt><dd>Enregistrer sous : ajouter la partie à une base choisie ou nouvelle</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>H</kbd></dt><dd>En-tête de la partie (joueurs, tournoi, date, résultat…)</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>Saisir une position</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>Nouvelle partie (autre fenêtre)</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>C</kbd></dt><dd>Copier la position (FEN)</dd>

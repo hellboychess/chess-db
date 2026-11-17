@@ -22,8 +22,10 @@
     score?: ResultScore | null;
     /** Hauteur d'une ligne, en px (densité choisie dans les Paramètres). */
     rowHeight?: number;
-    /** Partie sélectionnée (clic, flèches) : son numéro et sa place dans la liste. */
-    onselect?: (id: number, index: number) => void;
+    /** Partie sélectionnée (clic, flèches) : son numéro, sa place dans la liste et son en-tête. */
+    onselect?: (id: number, index: number, header: GameHeader) => void;
+    /** Touche Suppr : supprimer la partie sélectionnée, ou la rétablir (`deleted` : état voulu). */
+    ondelete?: (id: number, deleted: boolean) => void;
     /** Entrée ou double-clic sur une partie. */
     onopen?: (id: number, index: number) => void;
     /** Colonnes réduites (zone Référence) : sans ouverture, nombre de coups ni annotations. */
@@ -37,6 +39,7 @@
     score = $bindable(null),
     rowHeight = 22,
     onselect,
+    ondelete,
     onopen,
     compact = false,
   }: Props = $props();
@@ -215,7 +218,7 @@
   // Signale la partie sélectionnée dès que sa ligne est chargée.
   $effect(() => {
     const g = selectedRow;
-    if (g) untrack(() => onselect?.(g.id, selected));
+    if (g) untrack(() => onselect?.(g.id, selected, g));
   });
 
   // Changement de densité : la ligne sélectionnée reste en vue.
@@ -272,6 +275,10 @@
       Home: () => select(0),
       End: () => select(count - 1),
       Enter: () => open(selected),
+      Delete: () => {
+        const g = row(selected);
+        if (g && ondelete) ondelete(g.id, !g.deleted);
+      },
     };
     const action = moves[e.key];
     if (action) {
@@ -384,6 +391,8 @@
             class="cols row"
             class:selected={i === selected}
             class:odd={i % 2 === 1}
+            class:deleted={!!g?.deleted}
+            title={g?.deleted ? "Partie supprimée : elle disparaîtra au compactage de la base (Suppr pour la rétablir)" : undefined}
             style:transform="translateY({i * ROW_H - offsetY}px)"
             onclick={() => (select(i), grid.focus({ preventScroll: true }))}
             ondblclick={() => open(i)}
@@ -599,6 +608,11 @@
   }
   .row.selected {
     background: var(--bg-selected);
+  }
+  /* Partie supprimée : barrée et estompée, comme dans ChessBase. */
+  .row.deleted .cell {
+    color: var(--text-muted);
+    text-decoration: line-through;
   }
   .secondary {
     color: var(--text-secondary);

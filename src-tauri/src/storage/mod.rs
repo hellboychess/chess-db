@@ -12,6 +12,13 @@
 //! le nombre de parties validé n'est enregistré dans SQLite qu'après écriture et
 //! synchronisation des fichiers binaires. À l'ouverture, tout octet au-delà de ce
 //! nombre (import interrompu) est tronqué : la base reste cohérente.
+//!
+//! Enregistrer une partie modifiée ([`Database::save_pgn`]) écrit sa nouvelle version
+//! à la fin de `games.bin` et `extras.bin`, puis réécrit son enregistrement de 48 octets
+//! sur place : son numéro ne change pas, l'ancienne version devient de la place perdue
+//! (récupérée au compactage). Les longueurs utiles des deux fichiers sont donc notées
+//! dans SQLite (`games_len`, `extras_len`) : la dernière partie n'est plus forcément
+//! la dernière écrite.
 
 pub mod explorer;
 pub mod interner;
@@ -23,7 +30,7 @@ pub mod record;
 pub mod verify;
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -37,10 +44,10 @@ use serde::Serialize;
 
 use crate::parser::annot::{self, read_varint, write_varint};
 use crate::parser::tree::{self, MoveNode};
-use crate::parser::{self, GameVisitor, fields};
+use crate::parser::{self, GameVisitor, ParsedGame, fields};
 use interner::Interner;
-use positions::{BuildInput, BuildReport, Hit, OpeningsIndex, PositionIndex};
-pub use record::{FLAG_HAS_FEN, FLAG_PARSE_ERROR, IndexRecord, RECORD_SIZE};
+use positions::{BuildInput, BuildReport, Hit, OpeningsIndex, PositionDelta, PositionIndex};
+pub use record::{FLAG_DELETED, FLAG_HAS_FEN, FLAG_PARSE_ERROR, IndexRecord, RECORD_SIZE};
 
 /// Version du format des fichiers. Une base d'une autre version est refusée
 /// ([`DbError::OldFormat`]) : il faut la réimporter.
@@ -58,6 +65,8 @@ CREATE TABLE IF NOT EXISTS sites    (id INTEGER PRIMARY KEY, name TEXT NOT NULL 
 CREATE TABLE IF NOT EXISTS game_fen (game_id INTEGER PRIMARY KEY, fen TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tag_names  (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS tag_values (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+-- Une ligne par partie enregistrée ou supprimée : la version du contenu qu'elle a produite.
+CREATE TABLE IF NOT EXISTS edits (version INTEGER PRIMARY KEY, game_id INTEGER NOT NULL);
 ";
 
 #[derive(Debug, thiserror::Error)]
@@ -72,6 +81,9 @@ pub enum DbError {
     NotFound(u64),
     #[error("base au format {0}, ancien : réimportez vos fichiers PGN dans une nouvelle base (format {FORMAT_VERSION})")]
     OldFormat(String),
+    /// Partie refusée à l'enregistrement (PGN illisible, coup illégal…).
+    #[error("{0}")]
+    Invalid(String),
 }
 
 pub type Result<T> = std::result::Result<T, DbError>;
@@ -103,6 +115,8 @@ pub struct GameHeader {
     pub has_error: bool,
     /// Colonne VCS : symboles (1), variantes (2), commentaires (4) ; voir [`annot::summary`].
     pub annotations: u8,
+    /// Partie supprimée (barrée dans la liste, retirée au compactage).
+    pub deleted: bool,
 }
 
 /// Partie complète : en-tête, position de départ et coups rejoués.
@@ -191,6 +205,8 @@ pub struct Database {
     /// Index des positions et ouvertures reconnues, s'ils couvrent toutes les parties.
     positions: Option<PositionIndex>,
     openings: Option<OpeningsIndex>,
+    /// Parties enregistrées depuis la construction de l'index, rejouées en mémoire.
+    delta: PositionDelta,
 }
 
 impl Database {
@@ -227,6 +243,7 @@ impl Database {
             content_version: 0,
             positions: None,
             openings: None,
+            delta: PositionDelta::default(),
         };
         db.reload()?;
         Ok(db)
@@ -279,15 +296,19 @@ impl Database {
         let index_len = self.count * RECORD_SIZE as u64;
         truncate_to(&index, index_len, "index.bin")?;
         let mut extras = open_rw(&self.extras_path())?;
-        (self.games_len, self.extras_len) = if self.count > 0 {
-            let mut buf = [0u8; RECORD_SIZE];
-            index.seek(SeekFrom::Start(index_len - RECORD_SIZE as u64))?;
-            index.read_exact(&mut buf)?;
-            let last = IndexRecord::from_bytes(&buf);
-            (last.moves_end(), entry_end(&mut extras, last.extras)?)
-        } else {
-            (0, 0)
-        };
+        (self.games_len, self.extras_len) =
+            match (meta_u64(&self.conn, "games_len")?, meta_u64(&self.conn, "extras_len")?) {
+                (Some(g), Some(e)) => (g, e),
+                // Base d'avant l'enregistrement des parties : les fichiers s'arrêtent à la dernière.
+                _ if self.count > 0 => {
+                    let mut buf = [0u8; RECORD_SIZE];
+                    index.seek(SeekFrom::Start(index_len - RECORD_SIZE as u64))?;
+                    index.read_exact(&mut buf)?;
+                    let last = IndexRecord::from_bytes(&buf);
+                    (last.moves_end(), entry_end(&mut extras, last.extras)?)
+                }
+                _ => (0, 0),
+            };
         truncate_to(&open_rw(&self.games_path())?, self.games_len, "games.bin")?;
         truncate_to(&extras, self.extras_len, "extras.bin")?;
         self.remap()
@@ -301,11 +322,55 @@ impl Database {
         Ok(())
     }
 
-    /// Projette l'index des positions et les ouvertures s'ils couvrent le contenu actuel.
+    /// Projette l'index des positions et les ouvertures s'ils couvrent le contenu actuel,
+    /// aux parties enregistrées près : celles-ci sont rejouées en mémoire ([`PositionDelta`]).
+    /// Après un import, l'index est périmé (il faut le reconstruire).
     fn load_indexes(&mut self) {
-        self.positions = PositionIndex::open(&self.dir, self.count, self.content_version);
-        // Construites avec l'index des positions : elles ne valent que s'il est à jour.
-        self.openings = self.positions.as_ref().and_then(|_| OpeningsIndex::open(&self.dir, self.count));
+        self.positions = None;
+        self.openings = None;
+        self.delta = PositionDelta::default();
+        let Some(index) = PositionIndex::open_any(&self.dir) else { return };
+        let (games, version) = (index.games(), index.version());
+        if games > self.count || version > self.content_version {
+            return;
+        }
+        let Ok(edited) = self.edits_since(version) else { return };
+        // Chaque changement depuis la construction doit être un enregistrement noté.
+        if edited.len() as u64 != self.content_version - version {
+            return;
+        }
+        let edited: HashSet<u32> = edited.into_iter().collect();
+        if (games..self.count).any(|id| !edited.contains(&(id as u32))) {
+            return;
+        }
+        // Construites avec l'index des positions : elles ne valent que s'il est utilisable.
+        let Some(openings) = OpeningsIndex::open(&self.dir, games) else { return };
+        let mut delta = PositionDelta::default();
+        for &id in &edited {
+            let Some(rec) = self.record(id as u64) else { continue };
+            let has_fen = rec.flags & FLAG_HAS_FEN != 0;
+            let start = if has_fen {
+                self.fen(id as u64).ok().flatten().and_then(|f| parser::position_from_fen(&f).ok())
+            } else {
+                Some(Default::default())
+            };
+            delta.add_game(id, start, has_fen, self.raw_moves(&rec).unwrap_or(&[]), index.depth());
+        }
+        self.positions = Some(index);
+        self.openings = Some(openings);
+        self.delta = delta;
+    }
+
+    /// Parties enregistrées ou supprimées après la version `version` (une par version).
+    fn edits_since(&self, version: u64) -> Result<Vec<u32>> {
+        let mut stmt = self.conn.prepare("SELECT game_id FROM edits WHERE version > ?1")?;
+        let rows = stmt.query_map([version as i64], |r| r.get::<_, u32>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// Parties enregistrées depuis la construction de l'index des positions.
+    pub fn edited_since_index(&self) -> &PositionDelta {
+        &self.delta
     }
 
     /// Tampon de version du contenu (voir le champ `content_version`).
@@ -405,29 +470,20 @@ impl Database {
                 };
 
                 // Entrée extras : tags supplémentaires puis flux d'annotations.
-                entry.clear();
                 let tags: Vec<(u32, u32)> = game
                     .tags
                     .iter()
                     .map(|(k, v)| (self.tag_names.intern(k), self.tag_values.intern(v)))
                     .filter(|&(k, v)| k != 0 && v != 0)
                     .collect();
-                write_varint(&mut entry, tags.len() as u64);
-                for (k, v) in tags {
-                    write_varint(&mut entry, k as u64);
-                    write_varint(&mut entry, v as u64);
-                }
-                entry.extend_from_slice(&game.annotations);
-                let mut len_prefix = Vec::with_capacity(5);
-                write_varint(&mut len_prefix, entry.len() as u64);
+                extras_entry(&tags, &game.annotations, &mut entry);
 
                 games_w.write_all(&game.moves)?;
-                extras_w.write_all(&len_prefix)?;
                 extras_w.write_all(&entry)?;
                 index_w.write_all(&rec.to_bytes())?;
                 self.count += 1;
                 self.games_len += plycount as u64;
-                self.extras_len += (len_prefix.len() + entry.len()) as u64;
+                self.extras_len += entry.len() as u64;
                 plies += plycount as u64;
 
                 if (self.count - first_id).is_multiple_of(PROGRESS_EVERY) {
@@ -463,17 +519,11 @@ impl Database {
         index_w.get_ref().sync_data()?;
         drop((games_w, extras_w, index_w));
 
-        tx.execute(
-            "INSERT INTO meta(key, value) VALUES ('game_count', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [self.count.to_string()],
-        )?;
         let version = if self.count > first_id { self.content_version + 1 } else { self.content_version };
-        tx.execute(
-            "INSERT INTO meta(key, value) VALUES ('content_version', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [version.to_string()],
-        )?;
+        set_meta(&tx, "game_count", self.count)?;
+        set_meta(&tx, "content_version", version)?;
+        set_meta(&tx, "games_len", self.games_len)?;
+        set_meta(&tx, "extras_len", self.extras_len)?;
         tx.commit()?;
         self.content_version = version;
         self.players.mark_persisted();
@@ -607,6 +657,7 @@ impl Database {
             plycount: r.plycount,
             has_error: r.flags & FLAG_PARSE_ERROR != 0,
             annotations: self.annotation_flags(r),
+            deleted: r.flags & FLAG_DELETED != 0,
         }
     }
 
@@ -629,6 +680,9 @@ impl Database {
 
     /// Ouvertures reconnues d'une partie (aucune tant que l'index n'est pas construit).
     pub fn game_opening(&self, id: u64) -> openings::GameOpening {
+        if let Some(o) = self.delta.opening(id as u32) {
+            return o;
+        }
         self.openings.as_ref().map(|o| o.get(id)).unwrap_or_default()
     }
 
@@ -653,7 +707,13 @@ impl Database {
         let fens = stmt
             .query_map([self.count as i64], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))?
             .collect::<rusqlite::Result<HashMap<_, _>>>()?;
-        Ok(BuildInput { dir: self.dir.clone(), games: self.count, version: self.content_version, fens })
+        Ok(BuildInput {
+            dir: self.dir.clone(),
+            games: self.count,
+            version: self.content_version,
+            games_len: self.games_len,
+            fens,
+        })
     }
 
     /// Met en place l'index construit par [`positions::build`] dans le dossier de la base.
@@ -662,6 +722,10 @@ impl Database {
         self.openings = None;
         positions::commit(&self.dir)?;
         self.load_indexes();
+        // Les enregistrements couverts par le nouvel index ne servent plus.
+        if let Some(index) = &self.positions {
+            self.conn.execute("DELETE FROM edits WHERE version <= ?1", [index.version() as i64])?;
+        }
         Ok(())
     }
 
@@ -684,6 +748,7 @@ impl Database {
             index,
             names: [self.players.len() as u32, self.events.len() as u32, self.sites.len() as u32],
             index_ready: self.position_index_ready(),
+            edited: self.delta.games().clone(),
         })
     }
 
@@ -707,7 +772,7 @@ impl Database {
         let pos = parser::position_from_fen(fen).map_err(|e| DbError::Corrupt(format!("position invalide : {e}")))?;
         let Some(index) = &self.positions else { return Ok(None) };
         let hash = openings::hash(&pos);
-        let mut hits = index.lookup(hash);
+        let mut hits = self.delta.apply(hash, index.lookup(hash));
         if hash == openings::hash(&Default::default()) {
             // La position initiale n'est pas notée : toutes les parties sans FEN y passent.
             let mut all: Vec<Hit> = self
@@ -788,6 +853,172 @@ impl Database {
         Ok(Game { header: self.header_from(id, &rec), fen, start_fen, nodes, tags })
     }
 
+    /// Enregistre une partie donnée en PGN (une seule) : remplace la partie `target`, qui
+    /// garde son numéro, ou l'ajoute à la fin de la base (`None`). Renvoie son numéro.
+    /// Une partie supprimée le reste. Sûreté : les nouveaux octets sont écrits et
+    /// synchronisés avant que l'enregistrement d'index ne pointe vers eux ; une coupure
+    /// laisse l'ancienne version intacte.
+    pub fn save_pgn(&mut self, target: Option<u64>, pgn: &str) -> Result<u64> {
+        let mut games = parser::parse_all(pgn.as_bytes())?;
+        if games.len() != 1 {
+            return Err(DbError::Invalid(format!("une partie attendue, {} trouvée(s)", games.len())));
+        }
+        let game = games.pop().expect("une partie");
+        if let Some(e) = game.error.as_ref().or(game.variation_error.as_ref()) {
+            return Err(DbError::Invalid(format!("partie illisible : {e}")));
+        }
+        if let Some(id) = target
+            && id >= self.count
+        {
+            return Err(DbError::NotFound(id));
+        }
+        let result = self.save_inner(target, &game);
+        if result.is_err() {
+            // Annule l'état en mémoire ; les octets écrits au-delà des longueurs validées
+            // seront tronqués.
+            let _ = self.reload();
+        }
+        result
+    }
+
+    fn save_inner(&mut self, target: Option<u64>, game: &ParsedGame) -> Result<u64> {
+        let id = target.unwrap_or(self.count);
+        let kept = target.and_then(|t| self.record(t)).map_or(0, |r| r.flags & FLAG_DELETED);
+        // Libère les projections mémoire avant d'écrire (requis sous Windows).
+        self.index_map = None;
+        self.games_map = None;
+        self.extras_map = None;
+        self.positions = None;
+        self.openings = None;
+
+        let mut flags = kept;
+        if game.fen.is_some() {
+            flags |= FLAG_HAS_FEN;
+        }
+        let rec = IndexRecord {
+            white_id: self.players.intern(&game.white),
+            black_id: self.players.intern(&game.black),
+            event_id: self.events.intern(&game.event),
+            site_id: self.sites.intern(&game.site),
+            date: game.date,
+            offset: self.games_len,
+            white_elo: game.white_elo,
+            black_elo: game.black_elo,
+            eco: game.eco,
+            plycount: game.moves.len() as u16,
+            result: game.result as u8,
+            flags,
+            round: game.round,
+            extras: self.extras_len,
+        };
+        let tags: Vec<(u32, u32)> = game
+            .tags
+            .iter()
+            .map(|(k, v)| (self.tag_names.intern(k), self.tag_values.intern(v)))
+            .filter(|&(k, v)| k != 0 && v != 0)
+            .collect();
+        let mut entry = Vec::new();
+        extras_entry(&tags, &game.annotations, &mut entry);
+
+        // 1. Coups, tags et annotations à la suite des octets utiles, synchronisés.
+        write_at(&self.games_path(), self.games_len, &game.moves)?;
+        write_at(&self.extras_path(), self.extras_len, &entry)?;
+        let games_len = self.games_len + game.moves.len() as u64;
+        let extras_len = self.extras_len + entry.len() as u64;
+        let version = self.content_version + 1;
+        let count = self.count.max(id + 1);
+
+        // 2. Noms, FEN, longueurs et version dans SQLite. Une partie ajoutée a son
+        //    enregistrement écrit avant (le compte validé la rend visible) ; une partie
+        //    remplacée, après (jusque-là, l'ancienne version reste en place).
+        let record_at = id * RECORD_SIZE as u64;
+        if target.is_none() {
+            write_at(&self.index_path(), record_at, &rec.to_bytes())?;
+        }
+        let tx = self.conn.transaction()?;
+        for (table, names) in [
+            ("players", &self.players),
+            ("events", &self.events),
+            ("sites", &self.sites),
+            ("tag_names", &self.tag_names),
+            ("tag_values", &self.tag_values),
+        ] {
+            let mut stmt = tx.prepare(&format!("INSERT INTO {table}(id, name) VALUES (?1, ?2)"))?;
+            for (nid, name) in names.pending() {
+                stmt.execute(params![nid, name])?;
+            }
+        }
+        match &game.fen {
+            Some(f) => tx.execute(
+                "INSERT INTO game_fen(game_id, fen) VALUES (?1, ?2)
+                 ON CONFLICT(game_id) DO UPDATE SET fen = excluded.fen",
+                params![id as i64, f],
+            )?,
+            None => tx.execute("DELETE FROM game_fen WHERE game_id = ?1", [id as i64])?,
+        };
+        tx.execute("INSERT INTO edits(version, game_id) VALUES (?1, ?2)", params![version as i64, id as i64])?;
+        set_meta(&tx, "game_count", count)?;
+        set_meta(&tx, "content_version", version)?;
+        set_meta(&tx, "games_len", games_len)?;
+        set_meta(&tx, "extras_len", extras_len)?;
+        tx.commit()?;
+        self.count = count;
+        self.games_len = games_len;
+        self.extras_len = extras_len;
+        self.content_version = version;
+        self.players.mark_persisted();
+        self.events.mark_persisted();
+        self.sites.mark_persisted();
+        self.tag_names.mark_persisted();
+        self.tag_values.mark_persisted();
+        if target.is_some() {
+            write_at(&self.index_path(), record_at, &rec.to_bytes())?;
+        }
+        self.remap()?;
+        Ok(id)
+    }
+
+    /// Marque des parties comme supprimées (ou annule leur suppression). Elles restent
+    /// dans la base jusqu'au compactage. Renvoie le nombre de parties changées.
+    pub fn set_deleted(&mut self, ids: &[u64], deleted: bool) -> Result<usize> {
+        let mut changed = Vec::new();
+        for &id in ids {
+            let rec = self.record(id).ok_or(DbError::NotFound(id))?;
+            if (rec.flags & FLAG_DELETED != 0) != deleted {
+                changed.push((id, rec));
+            }
+        }
+        if changed.is_empty() {
+            return Ok(0);
+        }
+        self.index_map = None;
+        self.games_map = None;
+        self.extras_map = None;
+        self.positions = None;
+        self.openings = None;
+        let mut version = self.content_version;
+        let tx = self.conn.transaction()?;
+        for (id, _) in &changed {
+            version += 1;
+            tx.execute("INSERT INTO edits(version, game_id) VALUES (?1, ?2)", params![version as i64, *id as i64])?;
+        }
+        set_meta(&tx, "content_version", version)?;
+        tx.commit()?;
+        self.content_version = version;
+        let written = (|| -> Result<()> {
+            let mut file = open_rw(&self.index_path())?;
+            for (id, rec) in &changed {
+                let rec = IndexRecord { flags: rec.flags ^ FLAG_DELETED, ..*rec };
+                file.seek(SeekFrom::Start(id * RECORD_SIZE as u64))?;
+                file.write_all(&rec.to_bytes())?;
+            }
+            file.sync_data()?;
+            Ok(())
+        })();
+        self.remap()?;
+        written.map(|_| changed.len())
+    }
+
     /// Partie au format PGN : tags, ligne principale, variantes, commentaires et NAG.
     pub fn export_pgn(&self, id: u64) -> Result<String> {
         let rec = self.record(id).ok_or(DbError::NotFound(id))?;
@@ -844,6 +1075,45 @@ fn load_interner(conn: &Connection, table: &str) -> Result<Interner> {
         .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Interner::load(rows).map_err(|e| DbError::Corrupt(format!("table {table} : {e}")))
+}
+
+/// Valeur numérique de `meta`, si elle existe.
+fn meta_u64(conn: &Connection, key: &str) -> Result<Option<u64>> {
+    conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get::<_, String>(0))
+        .optional()?
+        .map(|v| v.parse::<u64>().map_err(|e| DbError::Corrupt(format!("{key} : {e}"))))
+        .transpose()
+}
+
+fn set_meta(conn: &Connection, key: &str, value: u64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Entrée de `extras.bin`, longueur varint comprise : tags supplémentaires puis annotations.
+fn extras_entry(tags: &[(u32, u32)], annotations: &[u8], out: &mut Vec<u8>) {
+    let mut body = Vec::with_capacity(annotations.len() + 1 + tags.len() * 4);
+    write_varint(&mut body, tags.len() as u64);
+    for &(k, v) in tags {
+        write_varint(&mut body, k as u64);
+        write_varint(&mut body, v as u64);
+    }
+    body.extend_from_slice(annotations);
+    out.clear();
+    write_varint(out, body.len() as u64);
+    out.extend_from_slice(&body);
+}
+
+/// Écrit `bytes` à la position `at` du fichier (créé s'il manque), puis synchronise.
+fn write_at(path: &Path, at: u64, bytes: &[u8]) -> Result<()> {
+    let mut file = open_rw(path)?;
+    file.seek(SeekFrom::Start(at))?;
+    file.write_all(bytes)?;
+    file.sync_data()?;
+    Ok(())
 }
 
 /// Fin de l'entrée `extras.bin` qui commence à `offset` (après sa longueur varint).
@@ -1072,5 +1342,129 @@ mod tests {
         assert_eq!(fs::metadata(dir.path().join("extras.bin")).unwrap().len(), extras_len);
         db.import_pgn(PGN_B, |_| {}).unwrap();
         assert_eq!(db.game(3).unwrap().sans(), ["c4", "c5"]);
+    }
+
+    const EDITED: &str = r#"[Event "Open A"]
+[Site "Lyon"]
+[Date "2025.06.01"]
+[Round "1"]
+[White "Dupont, Jean"]
+[Black "Inédit, Joueur"]
+[Result "1/2-1/2"]
+[Annotator "Pierre"]
+
+{Partie revue.} 1. e4 e5 2. Nf3 $1 (2. Qh5 Nc6 {piège}) 2... Nc6 3. Bb5 a6 1/2-1/2
+"#;
+
+    #[test]
+    fn enregistrer_remplacer_ajouter_et_rouvrir() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let mut db = Database::open(dir.path()).unwrap();
+            db.import_pgn(PGN_A, |_| {}).unwrap();
+            let version = db.content_version();
+            // Remplacer la partie 0 : même numéro, nouveaux coups, noms et annotations.
+            assert_eq!(db.save_pgn(Some(0), EDITED).unwrap(), 0);
+            assert_eq!(db.len(), 3);
+            assert_eq!(db.content_version(), version + 1);
+            let g = db.game(0).unwrap();
+            assert_eq!(g.sans(), ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]);
+            assert_eq!((g.header.black.as_str(), g.header.site.as_str(), g.header.result.as_str()), ("Inédit, Joueur", "Lyon", "1/2-1/2"));
+            assert_eq!(g.tags, [("Annotator".to_owned(), "Pierre".to_owned())]);
+            let words = |t: &str| t.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+            assert_eq!(words(db.export_pgn(0).unwrap().split("\n\n").nth(1).unwrap()), words(EDITED.split("\n\n").nth(1).unwrap()));
+            // Les autres parties n'ont pas bougé.
+            assert_eq!(db.game(1).unwrap().sans(), ["d4", "d5"]);
+            // Ajouter une partie (position de départ donnée).
+            let study = "[White \"Etude\"]\n[FEN \"8/8/8/8/8/5k2/4p3/4K3 w - - 0 1\"]\n[SetUp \"1\"]\n[Result \"*\"]\n\n1. Kd2 *\n";
+            assert_eq!(db.save_pgn(None, study).unwrap(), 3);
+            assert_eq!(db.len(), 4);
+            assert_eq!(db.game(3).unwrap().fen.as_deref(), Some("8/8/8/8/8/5k2/4p3/4K3 w - - 0 1"));
+            // Remplacer une partie à FEN par une partie normale retire sa FEN.
+            db.save_pgn(Some(2), "[White \"X\"]\n[Result \"*\"]\n\n1. e4 *\n").unwrap();
+            assert_eq!(db.game(2).unwrap().fen, None);
+            // Refusés : coup illégal, numéro inconnu, plusieurs parties.
+            assert!(db.save_pgn(Some(1), "[White \"X\"]\n\n1. e5 *\n").is_err());
+            assert!(db.save_pgn(Some(9), EDITED).is_err());
+            assert!(db.save_pgn(None, &format!("{EDITED}\n{EDITED}")).is_err());
+            assert_eq!(db.game(1).unwrap().sans(), ["d4", "d5"]);
+            assert_eq!(db.len(), 4);
+        }
+        // Après réouverture : rien n'est tronqué, la partie remplacée est la nouvelle.
+        let mut db = Database::open(dir.path()).unwrap();
+        assert_eq!(db.len(), 4);
+        assert_eq!(db.game(0).unwrap().sans(), ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]);
+        assert_eq!(db.game(3).unwrap().sans(), ["Kd2"]);
+        // Un import après des enregistrements s'ajoute derrière les octets utiles.
+        db.import_pgn(PGN_B, |_| {}).unwrap();
+        assert_eq!(db.game(4).unwrap().sans(), ["c4", "c5"]);
+        assert_eq!(db.game(0).unwrap().sans(), ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]);
+        let report = verify::verify(&db.verify_input().unwrap(), 2, &|_, _| {}).unwrap();
+        assert_eq!(report.games_with_problems, 0, "{:?}", report.samples);
+    }
+
+    #[test]
+    fn supprimer_et_annuler() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        db.import_pgn(PGN_A, |_| {}).unwrap();
+        assert_eq!(db.set_deleted(&[0, 2], true).unwrap(), 2);
+        assert_eq!(db.set_deleted(&[0], true).unwrap(), 0);
+        assert!(db.header(0).unwrap().deleted && !db.header(1).unwrap().deleted && db.header(2).unwrap().deleted);
+        // Enregistrer une partie supprimée la laisse supprimée.
+        db.save_pgn(Some(2), EDITED).unwrap();
+        assert!(db.header(2).unwrap().deleted);
+        drop(db);
+        let mut db = Database::open(dir.path()).unwrap();
+        assert!(db.header(0).unwrap().deleted);
+        assert_eq!(db.set_deleted(&[0, 2], false).unwrap(), 2);
+        assert!(!db.header(0).unwrap().deleted && !db.header(2).unwrap().deleted);
+        assert!(db.set_deleted(&[7], true).is_err());
+    }
+
+    #[test]
+    fn index_des_positions_suit_les_enregistrements() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        db.import_pgn(PGN_A, |_| {}).unwrap();
+        db.build_position_index(positions::DEFAULT_DEPTH, 2, &|_, _| {}).unwrap();
+        let after = |sans: &[&str]| {
+            let mut pos = shakmaty::Chess::default();
+            for s in sans {
+                let m = s.parse::<shakmaty::san::San>().unwrap().to_move(&pos).unwrap();
+                shakmaty::Position::play_unchecked(&mut pos, m);
+            }
+            shakmaty::fen::Fen::from_position(&pos, shakmaty::EnPassantMode::Legal).to_string()
+        };
+        let games = |db: &Database, fen: &str| -> Vec<u32> {
+            db.position_hits(fen).unwrap().unwrap().iter().map(|h| h.game).collect()
+        };
+        let qh5 = after(&["e4", "e5", "Qh5"]);
+        let nf3 = after(&["e4", "e5", "Nf3", "Nc6"]);
+        assert_eq!(games(&db, &qh5), [0]);
+        assert!(games(&db, &nf3).is_empty());
+        // Partie 0 remplacée, partie 3 ajoutée : l'index reste utilisable, corrigé en mémoire.
+        db.save_pgn(Some(0), EDITED).unwrap();
+        db.save_pgn(None, "[White \"Y\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 *\n").unwrap();
+        assert!(db.position_index_ready());
+        assert_eq!(db.edited_since_index().len(), 2);
+        assert!(games(&db, &qh5).is_empty());
+        assert_eq!(games(&db, &nf3), [0, 3]);
+        assert!(!db.header(3).unwrap().opening.is_empty());
+        // Toujours vrai après réouverture.
+        drop(db);
+        let mut db = Database::open(dir.path()).unwrap();
+        assert!(db.position_index_ready());
+        assert_eq!(games(&db, &nf3), [0, 3]);
+        let report = verify::verify(&db.verify_input().unwrap(), 2, &|_, _| {}).unwrap();
+        assert_eq!(report.index_problems, 0);
+        // Un import rend l'index périmé ; la reconstruction efface les enregistrements notés.
+        db.import_pgn(PGN_B, |_| {}).unwrap();
+        assert!(!db.position_index_ready());
+        db.build_position_index(positions::DEFAULT_DEPTH, 2, &|_, _| {}).unwrap();
+        assert!(db.edited_since_index().is_empty());
+        assert_eq!(games(&db, &nf3), [0, 3]);
+        let left: i64 = db.conn.query_row("SELECT COUNT(*) FROM edits", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
     }
 }

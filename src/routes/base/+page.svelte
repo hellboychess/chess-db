@@ -31,13 +31,14 @@
     onBaseChanged,
     onIndexProgress,
     openGameWindow,
+    setGamesDeleted,
     setWindowTitle,
     showHome,
     windowParams,
   } from "$lib/api";
   import { persistedLayout } from "$lib/layout.svelte";
   import { rowHeight, settings } from "$lib/settings.svelte";
-  import type { DatabaseInfo, Game, GameQuery, PlayerRow, ResultScore } from "$lib/chess/types";
+  import type { DatabaseInfo, Game, GameHeader, GameQuery, PlayerRow, ResultScore } from "$lib/chess/types";
   import { onPositionSearch, takePositionSearch } from "$lib/positionSearch";
   import SearchDialog from "$lib/components/search/SearchDialog.svelte";
   import { describe, isFiltered, rememberSearch, withoutFilters, type SearchCriteria } from "$lib/search";
@@ -63,6 +64,11 @@
   });
   let total = $state<number | null>(null);
   const filtered = $derived(isFiltered(query));
+  // Parties supprimées montrées (barrées) ou masquées : réglage de l'affichage, pas un filtre.
+  $effect(() => {
+    const hide = settings.hideDeleted;
+    if (!!query.hideDeleted !== hide) query = { ...query, hideDeleted: hide };
+  });
 
   async function loadInfo() {
     if (!base) return;
@@ -235,9 +241,27 @@
   let list = $state<GameList>();
   let selections = $state<{ games: Selection | null; players: Selection | null }>({ games: null, players: null });
   const selection = $derived(playersTab ? selections.players : selections.games);
-  const onSelect = (tab: "games" | "players") => (id: number, index: number) => {
+  /** En-tête de la partie sélectionnée dans l'onglet Parties (supprimée ou non). */
+  let selectedHeader = $state.raw<GameHeader | null>(null);
+  const onSelect = (tab: "games" | "players") => (id: number, index: number, header?: GameHeader) => {
     selections[tab] = { id, index };
+    if (tab === "games") selectedHeader = header ?? null;
   };
+
+  // --- Suppression (Suppr) : la partie reste barrée jusqu'au compactage ---
+  let deleteError = $state("");
+  let deleteErrorOpen = $state(false);
+  async function setDeleted(id: number, deleted: boolean) {
+    if (!base) return;
+    try {
+      await setGamesDeleted(base, [id], deleted);
+      list?.refresh();
+      previewVersion++;
+    } catch (e) {
+      deleteError = String(e);
+      deleteErrorOpen = true;
+    }
+  }
   let preview = $state.raw<Game | null>(null);
   let previewError = $state("");
   // Augmenté quand la base change (import, index des positions construit) : la partie
@@ -350,6 +374,13 @@
       items: [
         { label: "Ouvrir la partie", shortcut: "Entrée", run: () => selection && openGame(selection.id), disabled: !selection },
         { label: "Nouvelle partie", shortcut: "Ctrl+N", run: () => openGameWindow({}) },
+        "separator",
+        {
+          label: selectedHeader?.deleted ? "Rétablir la partie" : "Supprimer la partie",
+          shortcut: "Suppr",
+          run: () => selectedHeader && void setDeleted(selectedHeader.id, !selectedHeader.deleted),
+          disabled: !selectedHeader || playersTab,
+        },
       ],
     },
     {
@@ -359,6 +390,7 @@
         { label: "Joueurs", shortcut: "Ctrl+2", run: () => showTab(true), checked: playersTab },
         "separator",
         { label: "Aperçu de la partie", run: () => (layout.value.showPreview = !layout.value.showPreview), checked: layout.value.showPreview },
+        { label: "Masquer les parties supprimées", run: () => (settings.hideDeleted = !settings.hideDeleted), checked: settings.hideDeleted },
         {
           label: "Liste aérée",
           run: () => (settings.listDensity = settings.listDensity === "compact" ? "comfortable" : "compact"),
@@ -555,6 +587,7 @@
           bind:score
           rowHeight={rowHeight(settings.listDensity)}
           onselect={onSelect("games")}
+          ondelete={(id, deleted) => void setDeleted(id, deleted)}
           onopen={(id) => openGame(id)}
         />
       {:else if infoError}
@@ -666,11 +699,16 @@
   onapply={(fen) => searchPosition(fen, "position saisie")}
 />
 
+<Dialog title="Suppression impossible" bind:open={deleteErrorOpen} width="30rem">
+  <p>{deleteError}</p>
+</Dialog>
+
 <Dialog title="Raccourcis clavier" bind:open={helpOpen} width="34rem">
   <dl class="shortcuts">
     <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Parcourir la liste</dd>
     <dt><kbd>Origine</kbd> <kbd>Fin</kbd></dt><dd>Première, dernière ligne</dd>
     <dt><kbd>Entrée</kbd> · double-clic</dt><dd>Ouvrir la partie dans une nouvelle fenêtre</dd>
+    <dt><kbd>Suppr</kbd></dt><dd>Supprimer la partie (barrée jusqu'au compactage), ou la rétablir</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>1</kbd> · <kbd>Ctrl</kbd>+<kbd>2</kbd></dt><dd>Onglet Parties, onglet Joueurs</dd>
     <dt>Onglet Joueurs</dt><dd><kbd>Entrée</kbd> sur un joueur : passer à ses parties ; un clic sur un tournoi n'en garde que les parties</dd>
     <dt>Molette</dt><dd>Sur l'aperçu : avancer ou reculer dans la partie</dd>

@@ -22,7 +22,12 @@ export type GameHeader = {
   hasError: boolean;
   /** Colonne VCS : symboles (1), variantes (2), commentaires (4). */
   annotations: number;
+  /** Partie supprimée : barrée dans la liste, retirée au compactage. */
+  deleted?: boolean;
 };
+
+/** Partie enregistrée : son numéro dans la base et son en-tête relu. */
+export type SavedGame = { id: number; header: GameHeader };
 
 /** Nœud de l'arbre des coups. Le nœud 0 est la position de départ (sans coup). */
 export type MoveNode = {
@@ -107,6 +112,8 @@ export type GameQuery = {
   eventId?: number | null;
   /** Parties annotées seulement (variantes, commentaires ou symboles). */
   annotated?: boolean;
+  /** Ne pas montrer les parties supprimées (réglage de la fenêtre Base). */
+  hideDeleted?: boolean;
   /** Résultat du point de vue du joueur cherché (`player` ou `playerId`) ; ignoré sans joueur. */
   outcome?: Outcome | null;
   /** Parties qui atteignent cette position (FEN), transpositions comprises. */

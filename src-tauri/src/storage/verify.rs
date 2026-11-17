@@ -2,16 +2,17 @@
 //!
 //! Relit toutes les parties directement dans les fichiers, en parallèle et hors du
 //! verrou de la base (comme la construction de l'index) :
-//! - chaque enregistrement de `index.bin` : coups et entrée `extras.bin` à leur place
-//!   (à la suite de ceux de la partie précédente) et dans les fichiers, numéros de
-//!   noms connus, résultat et code ECO valides, FEN de départ présente et lisible ;
+//! - chaque enregistrement de `index.bin` : coups et entrée `extras.bin` lisibles dans
+//!   les octets utiles des fichiers (une partie enregistrée n'est plus à la suite de la
+//!   précédente), numéros de noms connus, résultat et code ECO valides, FEN de départ
+//!   présente et lisible ;
 //! - chaque coup de la ligne principale, rejoué depuis la position de départ.
 //!
 //! Puis, si l'index des positions est à jour, un échantillon de parties réparties dans
 //! la base : chacune de leurs positions doit y figurer, et l'ouverture reconnue doit
 //! être celle que donne la table.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -41,6 +42,9 @@ pub struct VerifyInput {
     pub names: [u32; 3],
     /// L'index des positions est à jour (il est alors contrôlé).
     pub index_ready: bool,
+    /// Parties enregistrées depuis la construction de l'index : leurs entrées y sont
+    /// périmées (la base les rejoue en mémoire), elles ne sont pas contrôlées.
+    pub edited: HashSet<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -71,13 +75,6 @@ fn map_all(path: &Path) -> Result<Option<Mmap>> {
     Ok(Some(unsafe { Mmap::map(&file)? }))
 }
 
-/// Fin de l'entrée `extras.bin` qui commence à `offset`, si elle est lisible.
-fn entry_end(extras: &[u8], offset: u64) -> Option<u64> {
-    let mut p = offset as usize;
-    let len = read_varint(extras, &mut p)?;
-    Some(p as u64 + len)
-}
-
 struct Files<'a> {
     index: &'a [u8],
     games: &'a [u8],
@@ -94,21 +91,10 @@ impl Files<'_> {
 /// Problème de la partie `id`, ou `None` si elle est saine.
 fn check_game(id: u64, f: &Files, input: &VerifyInput) -> Option<String> {
     let rec = f.record(id);
-    let prev = (id > 0).then(|| f.record(id - 1));
-    let moves_at = prev.map_or(0, |p| p.moves_end());
-    if rec.offset != moves_at {
-        return Some("coups mal placés dans games.bin".into());
-    }
-    let Some(moves) = f.games.get(rec.offset as usize..rec.moves_end() as usize) else {
+    let useful = f.games.get(..input.index.games_len as usize).unwrap_or(f.games);
+    let Some(moves) = useful.get(rec.offset as usize..rec.moves_end() as usize) else {
         return Some("coups au-delà de la fin de games.bin".into());
     };
-    let extras_at = match prev {
-        Some(p) => entry_end(f.extras, p.extras),
-        None => Some(0),
-    };
-    if extras_at != Some(rec.extras) {
-        return Some("tags et annotations mal placés dans extras.bin".into());
-    }
     let mut p = rec.extras as usize;
     let entry = read_varint(f.extras, &mut p).and_then(|len| f.extras.get(p..p + len as usize));
     let Some(entry) = entry else {
@@ -211,10 +197,9 @@ pub fn verify(input: &VerifyInput, threads: usize, progress: &(dyn Fn(u64, u64) 
     report.index_note = if !input.index_ready {
         "Index des positions absent ou périmé : non contrôlé (il sera reconstruit).".into()
     } else {
-        match (
-            PositionIndex::open(dir, games, input.index.version),
-            OpeningsIndex::open(dir, games),
-        ) {
+        let idx = PositionIndex::open_any(dir);
+        let ops = idx.as_ref().and_then(|i| OpeningsIndex::open(dir, i.games()));
+        match (idx, ops) {
             (Some(idx), Some(ops)) => {
                 check_index(&idx, &ops, &files, input, &mut report);
                 format!(
@@ -244,6 +229,9 @@ fn check_index(idx: &PositionIndex, ops: &OpeningsIndex, f: &Files, input: &Veri
     let mut hashes = Vec::new();
     for i in 0..n {
         let id = i * games / n;
+        if id >= idx.games() || input.edited.contains(&(id as u32)) {
+            continue; // enregistrée depuis la construction : rejouée en mémoire par la base
+        }
         if check_game(id, f, input).is_some() {
             continue; // déjà signalée
         }

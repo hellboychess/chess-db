@@ -79,6 +79,30 @@ export class GameSession {
     this.folded = new Set();
   }
 
+  /**
+   * Partie relue après son enregistrement : plus de coups provisoires ni de changements
+   * en attente ; la position affichée est retrouvée en suivant les mêmes coups.
+   */
+  reload(game: Game) {
+    const path: string[] = [];
+    for (let n: number | null = this.current; n !== null && n > 0; n = this.nodes[n]?.parent ?? null) path.unshift(this.nodes[n].uci);
+    this.load(game);
+    let at = 0;
+    for (const uci of path) {
+      const next = game.nodes[at].children.find((c) => game.nodes[c].uci === uci);
+      if (next === undefined) break;
+      at = next;
+    }
+    this.current = at;
+  }
+
+  /** En-tête modifié (fenêtre En-tête) : à enregistrer. */
+  setHeader(header: Game["header"]) {
+    if (!this.game) return;
+    this.game = { ...this.game, header };
+    this.modified = true;
+  }
+
   go(n: number | null | undefined) {
     if (n !== null && n !== undefined && this.nodes[n]) {
       this.current = n;

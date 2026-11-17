@@ -6,7 +6,9 @@
   // gras, variantes entre parenthèses en maigre, sous-variantes en italique,
   // commentaires en couleur).
   import { tick } from "svelte";
-  import { figurine, splitNags } from "$lib/chess/notation";
+  import { commentParts, sanParts, splitNags } from "$lib/chess/notation";
+  import { figurineStyle } from "$lib/settings.svelte";
+  import Signs from "./Signs.svelte";
   import { lineItems, mainBlocks, visibleComments, type LineItem } from "$lib/chess/tree";
   import type { GameSession } from "$lib/game/session.svelte";
   import type { NotationStyle } from "$lib/settings.svelte";
@@ -46,7 +48,8 @@
     });
   });
 
-  const label = (n: number) => figurine(nodes[n].san);
+  const style = $derived(figurineStyle());
+  const label = (n: number) => sanParts(nodes[n].san, style);
   const items = (start: number): LineItem[] => lineItems(nodes, start);
 
   const elo = (n: number) => (n > 0 ? String(n) : "");
@@ -56,12 +59,13 @@
 
 <!-- Un coup cliquable : figurines, appréciation en couleur, autres symboles. -->
 {#snippet move(n: number, prefix: string, cls: string)}
-  {@const nags = splitNags(nodes[n].nags)}
+  {@const nags = splitNags(nodes[n].nags, style)}
   <button class={cls} class:provisional={nodes[n].provisional} data-n={n} onclick={() => session.go(n)}>
-    {#if prefix}<span class="mnum tabular">{prefix}</span>{/if}<span class="san">{label(n)}</span
+    {#if prefix}<span class="mnum tabular">{prefix}</span>{/if}<span class="san"><Signs parts={label(n)} /></span
     >{#if nags.move}<span class="nag nag-{nags.move.kind}">{nags.move.symbol}</span>{/if}{#each nags.others as o, i (i)}<span
         class="nag-other"
-        title={o.title}>{o.symbol}</span
+        class:cb={o.cb}
+        title={o.title}>{o.text}</span
       >{/each}
   </button>
 {/snippet}
@@ -72,7 +76,7 @@
     {#if it.kind === "move"}
       {@render move(it.node, it.prefix, "vmove")}
     {:else if it.kind === "comment"}
-      <span class="comment">{it.text}</span>
+      <span class="comment"><Signs parts={commentParts(it.text, style)} /></span>
     {:else}
       <span class="sub">({@render line(it.start)})</span>
     {/if}
@@ -85,7 +89,7 @@
     {#if it.kind === "move"}
       {@render move(it.node, it.prefix, depth === 0 ? "imove main" : "imove")}
     {:else if it.kind === "comment"}
-      <span class="icomment">{it.text}</span>
+      <span class="icomment"><Signs parts={commentParts(it.text, style)} /></span>
     {:else}
       <span class="ivar" class:deep={depth >= 1}>({@render inlineLine(it.start, depth + 1)})</span>
     {/if}
@@ -117,7 +121,7 @@
 
     <div class="moves" bind:this={moveList} role="region" aria-label="Coups de la partie">
       {#each intro as c, i (i)}
-        <p class="intro comment">{c}</p>
+        <p class="intro comment"><Signs parts={commentParts(c, style)} /></p>
       {/each}
       {#if inline && first !== undefined}
         <p class="inline">{@render inlineLine(first, 0)}</p>
@@ -137,7 +141,7 @@
         {:else}
           <div class="break">
             {#each b.comments as c, j (j)}
-              <p class="comment">{c}</p>
+              <p class="comment"><Signs parts={commentParts(c, style)} /></p>
             {/each}
             {#each b.variations as v (v)}
               <p class="variation">{@render line(v)}</p>
@@ -255,10 +259,13 @@
     font-family: var(--font-sans), "Segoe UI Symbol";
     white-space: nowrap;
   }
+  /* Ligne principale : en gras et un peu plus grande, comme dans la notation en ligne. */
   .move {
     height: 24px;
     padding: 0 var(--space-2);
     text-align: left;
+    font-size: 1.1em;
+    font-weight: var(--weight-bold);
   }
   .move:hover,
   .vmove:hover {

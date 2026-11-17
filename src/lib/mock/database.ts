@@ -108,6 +108,8 @@ function all(path: string): GameHeader[] {
       eco: `${pick([...ECO])}${pad(Math.floor(r() * 100))}`,
       plycount: 20 + Math.floor(r() * 140),
       hasError: r() < 0.002,
+      // Une partie sur douze environ est annotée (sans toucher au tirage des autres champs).
+      annotations: (Math.imul(id + 1, 2654435761) >>> 0) % 12 === 0 ? 1 + (id % 7) : 0,
     };
   });
   generated.set(path, games);
@@ -128,6 +130,7 @@ const keyOf: Record<SortKey, (g: GameHeader) => string | number> = {
   date: (g) => (g.date.startsWith("?") ? 0 : Number(g.date.replaceAll("?", "0").replaceAll(".", ""))),
   eco: (g) => g.eco,
   plycount: (g) => g.plycount,
+  annotations: (g) => g.annotations,
 };
 
 const cache = new Map<string, { key: string; rows: GameHeader[] }>();
@@ -145,6 +148,7 @@ function run(path: string, q: GameQuery): GameHeader[] {
     (g) =>
       (pname === null || g.white === pname || g.black === pname) &&
       (eid === null || (events.get(g.event) ?? 0) === eid) &&
+      (!q.annotated || g.annotations > 0) &&
       (!player || fold(g.white).includes(player) || fold(g.black).includes(player)) &&
       (!white || fold(g.white).includes(white)) &&
       (!black || fold(g.black).includes(black)) &&

@@ -5,9 +5,10 @@
   // Quand le coup suivant a des variantes, un menu les propose : la molette ou
   // ↑ ↓ choisissent, un clic, Entrée ou → jouent, ← ou Échap referment.
   import Board from "$lib/components/board/Board.svelte";
-  import { settings } from "$lib/settings.svelte";
+  import { figurineStyle, settings } from "$lib/settings.svelte";
+  import Signs from "./Signs.svelte";
   import { legalMoves } from "$lib/api";
-  import { commentShapes, figurine, givesCheck } from "$lib/chess/notation";
+  import { commentShapes, givesCheck, moveParts } from "$lib/chess/notation";
   import { STARTING_FEN } from "$lib/chess/board";
   import type { PositionMoves } from "$lib/chess/types";
   import type { GameSession } from "$lib/game/session.svelte";
@@ -21,9 +22,9 @@
   );
   const moveLabel = (n: number) => {
     const m = session.nodes[n];
-    return `${m.number}${m.white ? "." : "…"} ${figurine(m.san)}`;
+    return moveParts(m.number, m.white, m.san, figurineStyle());
   };
-  const ply = $derived(!node || session.current === 0 ? "Départ" : moveLabel(session.current));
+  const ply = $derived(!node || session.current === 0 ? [{ text: "Départ" }] : moveLabel(session.current));
 
   // --- Coups légaux de la position affichée (calculés côté Rust, gardés en cache) ---
   let position = $state<PositionMoves | null>(null);
@@ -108,7 +109,7 @@
               onclick={() => session.confirm(i)}
               onpointerenter={() => session.moveChoice(i - c.index)}
             >
-              <span class="san">{moveLabel(n)}</span>
+              <span class="san"><Signs parts={moveLabel(n)} /></span>
               {#if i === 0}<span class="tag">suite</span>{/if}
             </div>
           {/each}
@@ -125,7 +126,7 @@
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5 4.5 8l6 4.5z" /></svg>
     </button>
     <span class="ply tabular" aria-live="polite">
-      {ply}{#if position?.end && position.fen === fen}<span class="end">{" · "}{position.end}</span>{/if}
+      <Signs parts={ply} />{#if position?.end && position.fen === fen}<span class="end">{" · "}{position.end}</span>{/if}
     </span>
     <button class="nav" onclick={session.forward} disabled={session.atEnd} aria-label="Coup suivant" title="Coup suivant (→)">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 11.5 8l-6 4.5z" /></svg>

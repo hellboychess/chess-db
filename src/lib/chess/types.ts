@@ -14,6 +14,8 @@ export type GameHeader = {
   eco: string;
   plycount: number;
   hasError: boolean;
+  /** Colonne VCS : symboles (1), variantes (2), commentaires (4). */
+  annotations: number;
 };
 
 /** Nœud de l'arbre des coups. Le nœud 0 est la position de départ (sans coup). */
@@ -71,7 +73,8 @@ export type SortKey =
   | "event"
   | "date"
   | "eco"
-  | "plycount";
+  | "plycount"
+  | "annotations";
 
 /** Filtres (sous-chaînes, sans casse ni accents) et tri de la liste de parties. */
 export type GameQuery = {
@@ -84,6 +87,8 @@ export type GameQuery = {
   playerId?: number | null;
   /** Parties d'un tournoi précis (identifiant de la fiche d'un joueur). */
   eventId?: number | null;
+  /** Parties annotées seulement (variantes, commentaires ou symboles). */
+  annotated?: boolean;
   sort?: SortKey;
   descending?: boolean;
 };

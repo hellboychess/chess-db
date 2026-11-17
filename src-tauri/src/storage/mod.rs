@@ -30,7 +30,7 @@ use pgn_reader::Reader;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
-use crate::parser::annot::{read_varint, write_varint};
+use crate::parser::annot::{self, read_varint, write_varint};
 use crate::parser::tree::{self, MoveNode};
 use crate::parser::{self, GameVisitor, fields};
 use interner::Interner;
@@ -87,6 +87,8 @@ pub struct GameHeader {
     pub eco: String,
     pub plycount: u16,
     pub has_error: bool,
+    /// Colonne VCS : symboles (1), variantes (2), commentaires (4) ; voir [`annot::summary`].
+    pub annotations: u8,
 }
 
 /// Partie complète : en-tête, position de départ et coups rejoués.
@@ -542,7 +544,25 @@ impl Database {
             eco: fields::format_eco(r.eco),
             plycount: r.plycount,
             has_error: r.flags & FLAG_PARSE_ERROR != 0,
+            annotations: self.annotation_flags(r),
         }
+    }
+
+    /// Ce que contiennent les annotations d'une partie (colonne VCS), lu dans
+    /// `extras.bin` sans décoder les tags. 0 si l'entrée est illisible.
+    pub fn annotation_flags(&self, rec: &IndexRecord) -> u8 {
+        let map = self.extras_map.as_deref().unwrap_or(&[]);
+        let mut pos = rec.extras as usize;
+        let Some(len) = read_varint(map, &mut pos) else { return 0 };
+        let Some(entry) = map.get(pos..pos.saturating_add(len as usize)) else { return 0 };
+        let mut p = 0;
+        let Some(n) = read_varint(entry, &mut p) else { return 0 };
+        for _ in 0..n * 2 {
+            if read_varint(entry, &mut p).is_none() {
+                return 0;
+            }
+        }
+        annot::summary(&entry[p..])
     }
 
     pub fn header(&self, id: u64) -> Option<GameHeader> {

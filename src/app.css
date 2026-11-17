@@ -325,6 +325,13 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* Figurines et signes dessinés avec la police FigurineCB de ChessBase (option des
+   Paramètres, police installée par ChessBase, non fournie avec le programme). */
+.cb {
+  font-family: "FigurineCB AriesSP", "Segoe UI Symbol", sans-serif;
+  font-style: normal;
+}
+
 .muted {
   color: var(--text-muted);
 }

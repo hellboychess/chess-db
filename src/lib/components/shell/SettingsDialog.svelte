@@ -4,11 +4,21 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Board from "$lib/components/board/Board.svelte";
   import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
-  import { boardColorNames, defaults, pieceSpeeds, settings, type BoardColors } from "$lib/settings.svelte";
+  import {
+    boardColorNames,
+    defaults,
+    FIGURINE_CB_FONT,
+    figurineCbInstalled,
+    pieceSpeeds,
+    settings,
+    type BoardColors,
+  } from "$lib/settings.svelte";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
   const preview = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
+  const cbInstalled = figurineCbInstalled();
+
   // Curseur de vitesse : un cran par vitesse proposée.
   const speedIndex = $derived(Math.max(0, pieceSpeeds.findIndex((s) => s.ms === settings.pieceDuration)));
   const setSpeed = (i: number) => (settings.pieceDuration = pieceSpeeds[i]?.ms ?? defaults.pieceDuration);
@@ -78,6 +88,27 @@
           <label><input type="radio" bind:group={settings.notation} value="columns" /> En colonnes</label>
           <label><input type="radio" bind:group={settings.notation} value="inline" /> En ligne</label>
         </div>
+        <label class="row">
+          <span title="Figurines et signes de la notation">Police</span>
+          <select bind:value={settings.figurines}>
+            <option value="unicode">Standard (Unicode)</option>
+            <option value="figurinecb">{FIGURINE_CB_FONT} (ChessBase)</option>
+          </select>
+        </label>
+        <p class="sample" aria-hidden="true">
+          <span class="muted">Aperçu :</span>
+          {#if settings.figurines === "figurinecb" && cbInstalled}
+            <span><span class="cb">¤</span>f3 <span class="cb">¥</span>b5 <span class="cb">¦</span>e1 <span class="cb">£</span>d4 <span class="cb">¢</span>g1 <span class="cb">±</span> <span class="cb">ƒ</span> <span class="cb">…</span> <span class="cb">„</span></span>
+          {:else}
+            <span class="uni">♘f3 ♗b5 ♖e1 ♕d4 ♔g1 ± ↑ ∆ ⇆</span>
+          {/if}
+        </p>
+        {#if settings.figurines === "figurinecb" && !cbInstalled}
+          <p class="hint warn">
+            La police {FIGURINE_CB_FONT} n'est pas installée sur cet ordinateur : les figurines standard
+            sont employées. Installez-la (elle est fournie avec ChessBase), puis rouvrez la fenêtre.
+          </p>
+        {/if}
       </fieldset>
 
       <fieldset>
@@ -220,6 +251,18 @@
   .speed-name {
     min-width: 5.5rem;
     color: var(--text-secondary);
+  }
+  .sample {
+    display: flex;
+    gap: var(--space-2);
+    align-items: baseline;
+    font-size: var(--text-md);
+  }
+  .uni {
+    font-family: var(--font-sans), "Segoe UI Symbol";
+  }
+  .warn {
+    color: var(--warning);
   }
   .hint {
     font-size: var(--text-xs);

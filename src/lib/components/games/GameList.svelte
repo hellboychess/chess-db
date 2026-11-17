@@ -38,6 +38,8 @@
     title?: string;
     align?: "end" | "center";
     filter?: "white" | "black" | "event";
+    /** Case à cocher dans la ligne des filtres (parties annotées seulement). */
+    check?: boolean;
     /** Premier clic : ordre décroissant (le plus fort, le plus récent, le plus long). */
     descFirst?: boolean;
   };
@@ -51,6 +53,14 @@
     { key: "date", label: "Date", descFirst: true },
     { key: "eco", label: "ECO" },
     { key: "plycount", label: "Coups", align: "end", descFirst: true },
+    {
+      key: "annotations",
+      label: "VCS",
+      title: "Annotations : V variantes, C commentaires, S symboles (trier : parties commentées d'abord)",
+      align: "center",
+      descFirst: true,
+      check: true,
+    },
   ];
 
   // --- Requête appliquée (texte : après une pause de frappe ; tri : immédiat) ---
@@ -260,9 +270,9 @@
   const ariaSort = (c: Column) =>
     (query.sort ?? "id") === c.key ? (query.descending ? "descending" : "ascending") : "none";
 
-  const hasColumnFilters = $derived(!!(query.white || query.black || query.event || query.player));
+  const hasColumnFilters = $derived(!!(query.white || query.black || query.event || query.player || query.annotated));
   function clearFilters() {
-    query = { ...query, player: "", white: "", black: "", event: "" };
+    query = { ...query, player: "", white: "", black: "", event: "", annotated: false };
   }
 
   // --- Mise en forme ---
@@ -271,6 +281,13 @@
   const date = (d: string) => d.replace(/\.\?\?/g, "").replace(/^\?{4}.*/, "");
   const name = (s: string) => (s === "?" ? "" : s);
   const moves = (plies: number) => Math.ceil(plies / 2);
+  const VCS = [
+    { bit: 2, letter: "V", name: "variantes" },
+    { bit: 4, letter: "C", name: "commentaires" },
+    { bit: 1, letter: "S", name: "symboles" },
+  ];
+  const vcsTitle = (a: number) =>
+    a ? `Annotée : ${VCS.filter((x) => a & x.bit).map((x) => x.name).join(", ")}` : "";
 </script>
 
 <!-- Grille ARIA : le focus reste sur la grille, la ligne active est désignée par
@@ -301,7 +318,16 @@
     <div class="cols filters" role="row" aria-rowindex={2}>
       {#each columns as c (c.key)}
         <div role="gridcell" class="cell">
-          {#if c.filter}
+          {#if c.check}
+            <label class="check" title="N'afficher que les parties annotées (variantes, commentaires ou symboles)">
+              <input
+                type="checkbox"
+                checked={!!query.annotated}
+                onchange={(e) => (query = { ...query, annotated: e.currentTarget.checked })}
+                aria-label="Parties annotées seulement"
+              />
+            </label>
+          {:else if c.filter}
             {@const f = c.filter}
             <input
               class="filter"
@@ -354,6 +380,9 @@
                 {/if}
                 {moves(g.plycount)}
               </div>
+              <div role="gridcell" class="cell center vcs" title={vcsTitle(g.annotations)}>
+                {#each VCS as x (x.bit)}<span class:on={(g.annotations & x.bit) !== 0}>{x.letter}</span>{/each}
+              </div>
             {:else}
               {#each columns as c (c.key)}
                 <div role="gridcell" class="cell"><span class="placeholder"></span></div>
@@ -385,10 +414,10 @@
 
 <style>
   .list {
-    --cols: minmax(9rem, 1.3fr) 3.5rem minmax(9rem, 1.3fr) 3.5rem 4.5rem minmax(9rem, 1.6fr) 6.25rem 3.25rem 4rem;
+    --cols: minmax(9rem, 1.3fr) 3.5rem minmax(9rem, 1.3fr) 3.5rem 4.5rem minmax(9rem, 1.6fr) 6.25rem 3.25rem 4rem 3.75rem;
     display: flex;
     flex-direction: column;
-    min-width: 760px;
+    min-width: 820px;
     height: 100%;
     font-size: var(--text-sm);
   }
@@ -540,6 +569,34 @@
   }
   .secondary {
     color: var(--text-secondary);
+  }
+  /* Colonne VCS : lettres à place fixe, seules les présentes sont visibles. */
+  .vcs {
+    display: flex;
+    justify-content: center;
+    gap: 2px;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.02em;
+  }
+  .vcs span {
+    visibility: hidden;
+    color: var(--accent);
+  }
+  .vcs span.on {
+    visibility: visible;
+  }
+  .filters .check {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 22px;
+    cursor: pointer;
+  }
+  .filters .check input {
+    margin: 0;
+    accent-color: var(--accent-solid);
+    cursor: pointer;
   }
   .warn {
     margin-right: var(--space-1);

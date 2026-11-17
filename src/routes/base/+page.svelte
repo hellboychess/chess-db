@@ -38,9 +38,9 @@
   let base = $state("");
   let info = $state<DatabaseInfo | null>(null);
   let infoError = $state("");
-  let query = $state<GameQuery>({ player: "", white: "", black: "", event: "", sort: "id", descending: false });
+  let query = $state<GameQuery>({ player: "", white: "", black: "", event: "", annotated: false, sort: "id", descending: false });
   let total = $state<number | null>(null);
-  const filtered = $derived(!!(query.player || query.white || query.black || query.event));
+  const filtered = $derived(!!(query.player || query.white || query.black || query.event || query.annotated));
 
   async function loadInfo() {
     if (!base) return;
@@ -73,7 +73,7 @@
     return () => void stop.then((f) => f());
   });
 
-  const clearFilters = () => (query = { ...query, player: "", white: "", black: "", event: "" });
+  const clearFilters = () => (query = { ...query, player: "", white: "", black: "", event: "", annotated: false });
 
   // --- Import ---
   let importer: ImportDialog;

@@ -1,13 +1,139 @@
 // Mise en forme de la notation pour l'affichage : figurines, NAG, commentaires.
+//
+// Deux styles de figurines et de signes :
+// - « unicode » : symboles Unicode standard (♘, ⩲, ⇆…), dessinés par Segoe UI Symbol ;
+// - « figurinecb » : la police FigurineCB AriesSP de ChessBase, si elle est installée
+//   (jamais fournie avec le programme). Ses signes occupent des caractères ordinaires
+//   (¢ = roi, ƒ = initiative…) : ils sont marqués `cb` pour être affichés dans cette police.
+//
+// Les PGN exportés par ChessBase (Megabase…) écrivent leurs signes de commentaire avec
+// des caractères Unicode privés U+E000 à U+E02F, qu'aucune police ne dessine : ils
+// sont traduits ici (table reconstituée d'après les dessins de la police et le
+// contexte des commentaires de 131 216 parties de la Megabase).
 
-const FIGURINES: Record<string, string> = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘" };
+export type FigurineStyle = "unicode" | "figurinecb";
 
-/** SAN avec figurines à la place des initiales anglaises : `Nxe5` → `♘xe5`, `e8=Q` → `e8=♕`. */
+/** Morceau de texte affiché ; `cb` : à dessiner avec la police FigurineCB. */
+export type Part = { text: string; cb?: boolean; title?: string };
+
+/** Un signe : son équivalent Unicode, son caractère dans FigurineCB et son sens. */
+type Sign = { u: string; cb?: string; title: string };
+
+const PIECES: Record<string, Sign> = {
+  K: { u: "♔", cb: "¢", title: "Roi" },
+  Q: { u: "♕", cb: "£", title: "Dame" },
+  R: { u: "♖", cb: "¦", title: "Tour" },
+  B: { u: "♗", cb: "¥", title: "Fou" },
+  N: { u: "♘", cb: "¤", title: "Cavalier" },
+  P: { u: "♙", cb: "§", title: "Pion" },
+};
+
+/** SAN avec figurines (Unicode) à la place des initiales anglaises : `Nxe5` → `♘xe5`. */
 export const figurine = (san: string) =>
-  san.replace(/^[KQRBN]/, (p) => FIGURINES[p]).replace(/=([QRBN])/, (_, p) => `=${FIGURINES[p]}`);
+  san.replace(/^[KQRBN]/, (p) => PIECES[p].u).replace(/=([QRBN])/, (_, p) => `=${PIECES[p].u}`);
+
+const signPart = (sign: Sign, style: FigurineStyle): Part =>
+  style === "figurinecb" && sign.cb ? { text: sign.cb, cb: true, title: sign.title } : { text: sign.u, title: sign.title };
+
+/** SAN découpé pour l'affichage : figurine de la pièce (et de la promotion), puis le reste. */
+export function sanParts(san: string, style: FigurineStyle): Part[] {
+  const parts: Part[] = [];
+  let rest = san;
+  if (/^[KQRBN]/.test(rest)) {
+    parts.push(signPart(PIECES[rest[0]], style));
+    rest = rest.slice(1);
+  }
+  const promo = rest.match(/=([QRBN])/);
+  if (promo && promo.index !== undefined) {
+    parts.push(
+      { text: rest.slice(0, promo.index + 1) },
+      signPart(PIECES[promo[1]], style),
+      { text: rest.slice(promo.index + 2) },
+    );
+  } else {
+    parts.push({ text: rest });
+  }
+  return parts.filter((p) => p.text);
+}
+
+/** `12. ♘f3` ou `12… ♘f6`, découpé pour l'affichage. */
+export const moveParts = (number: number, white: boolean, san: string, style: FigurineStyle): Part[] => [
+  { text: `${number}${white ? "." : "…"} ` },
+  ...sanParts(san, style),
+];
 
 /** Le coup donne échec (ou mat). */
 export const givesCheck = (san: string) => /[+#]$/.test(san);
+
+// --- Signes ChessBase (caractères privés U+E000…) -------------------------------
+
+const CB_SIGNS: Record<number, Sign> = {
+  0xe000: { u: "=∞", cb: "©", title: "Compensation" },
+  // U+00AD (trait d'union conditionnel) porte le même dessin mais n'est jamais affiché.
+  0xe001: { u: "♗♗", cb: "−", title: "Paire de fous" },
+  0xe002: { u: "♗♝", cb: "®", title: "Fous de couleurs opposées" },
+  0xe003: { u: "♝♝", cb: "¯", title: "Fous de même couleur" },
+  0xe004: { u: "∟", cb: "ª", title: "Avec" },
+  0xe007: { u: "∘∘", cb: "Þ", title: "Pions doublés" },
+  0xe008: { u: "⇑", cb: "þ", title: "Pion passé" },
+  0xe009: { u: "=", title: "Égalité" },
+  0xe00a: { u: "±", cb: "±", title: "Les Blancs ont l'avantage" },
+  0xe00c: { u: "≤", cb: "‹", title: "Moins bon est" },
+  0xe00d: { u: "∆", cb: "…", title: "Avec l'idée" },
+  0xe00e: { u: "≪", cb: "«", title: "Aile dame" },
+  0xe00f: { u: "≫", cb: "»", title: "Aile roi" },
+  0xe010: { u: "∇", cb: "\u0081", title: "Dirigé contre" },
+  0xe012: { u: "↑", cb: "ƒ", title: "Initiative" },
+  0xe013: { u: "→", cb: "‚", title: "Attaque" },
+  0xe017: { u: "⇆", cb: "„", title: "Contre-jeu" },
+  0xe018: { u: "⇔", cb: "‘", title: "Colonne" },
+  0xe019: { u: "⇗", cb: "’", title: "Diagonale" },
+  0xe01a: { u: "∓", cb: "µ", title: "Les Noirs ont l'avantage" },
+  0xe01c: { u: "⊕", cb: "“", title: "Zeitnot" },
+  0xe01d: { u: "⨀", cb: "‡", title: "Zugzwang" },
+  0xe01e: { u: "⊞", cb: "”", title: "Centre" },
+  0xe01f: { u: "⊥", cb: "¬", title: "Finale" },
+  0xe020: { u: "⌓", cb: "¹", title: "Meilleur est" },
+  0xe021: { u: "□", cb: "™", title: "Seul coup" },
+  0xe023: { u: "○", cb: "†", title: "Espace" },
+  0xe024: PIECES.K,
+  0xe025: PIECES.Q,
+  0xe026: PIECES.R,
+  0xe027: PIECES.B,
+  0xe028: PIECES.N,
+  0xe029: PIECES.P,
+  0xe02a: { u: "◦", cb: "•", title: "Pion isolé" },
+  0xe02d: { u: "⟳", cb: "‰", title: "Avance de développement" },
+  0xe02e: { u: "⩱", cb: "³", title: "Les Noirs sont un peu mieux" },
+  0xe02f: { u: "⩲", cb: "²", title: "Les Blancs sont un peu mieux" },
+};
+/** Marqueurs sans dessin (début d'un second texte dans une autre langue). */
+const CB_HIDDEN = new Set([0xe022]);
+
+const PRIVATE = /[-]/;
+const PRIVATE_ALL = /[-]/g;
+
+/** Texte de commentaire découpé : signes ChessBase traduits, le reste tel quel. */
+export function commentParts(text: string, style: FigurineStyle): Part[] {
+  if (!PRIVATE.test(text)) return [{ text }];
+  const parts: Part[] = [];
+  let last = 0;
+  for (const m of text.matchAll(PRIVATE_ALL)) {
+    const i = m.index ?? 0;
+    if (i > last) parts.push({ text: text.slice(last, i) });
+    last = i + m[0].length;
+    const code = m[0].codePointAt(0) ?? 0;
+    if (CB_HIDDEN.has(code)) continue;
+    const sign = CB_SIGNS[code];
+    parts.push(
+      sign
+        ? signPart(sign, style)
+        : { text: "◇", title: `Signe ChessBase non reconnu (U+${code.toString(16).toUpperCase()})` },
+    );
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) });
+  return parts;
+}
 
 // --- NAG (Numeric Annotation Glyphs) -----------------------------------------
 
@@ -23,46 +149,56 @@ const MOVE_NAGS: Record<number, MoveNag> = {
 };
 
 /** Autres NAG courants (évaluation de la position, idées) : symboles usuels des livres. */
-const OTHER_NAGS: Record<number, { symbol: string; title: string }> = {
-  7: { symbol: "□", title: "Coup forcé" },
-  10: { symbol: "=", title: "Égalité" },
-  13: { symbol: "∞", title: "Position incertaine" },
-  14: { symbol: "⩲", title: "Léger avantage blanc" },
-  15: { symbol: "⩱", title: "Léger avantage noir" },
-  16: { symbol: "±", title: "Avantage blanc" },
-  17: { symbol: "∓", title: "Avantage noir" },
-  18: { symbol: "+−", title: "Avantage décisif blanc" },
-  19: { symbol: "−+", title: "Avantage décisif noir" },
-  22: { symbol: "⨀", title: "Zugzwang" },
-  23: { symbol: "⨀", title: "Zugzwang" },
-  32: { symbol: "⟳", title: "Avance de développement" },
-  33: { symbol: "⟳", title: "Avance de développement" },
-  36: { symbol: "↑", title: "Initiative" },
-  37: { symbol: "↑", title: "Initiative" },
-  40: { symbol: "→", title: "Attaque" },
-  41: { symbol: "→", title: "Attaque" },
-  44: { symbol: "=∞", title: "Compensation" },
-  45: { symbol: "=∞", title: "Compensation" },
-  132: { symbol: "⇆", title: "Contre-jeu" },
-  133: { symbol: "⇆", title: "Contre-jeu" },
-  138: { symbol: "⊕", title: "Zeitnot" },
-  139: { symbol: "⊕", title: "Zeitnot" },
-  140: { symbol: "∆", title: "Avec l'idée" },
-  142: { symbol: "⌓", title: "Meilleur est" },
-  145: { symbol: "RR", title: "Remarque de la rédaction" },
-  146: { symbol: "N", title: "Nouveauté" },
+const OTHER_NAGS: Record<number, Sign> = {
+  7: { u: "□", cb: "™", title: "Coup forcé" },
+  8: { u: "□", cb: "™", title: "Seul coup" },
+  10: { u: "=", title: "Égalité" },
+  11: { u: "=", title: "Égalité, position calme" },
+  12: { u: "=", title: "Égalité, position animée" },
+  13: { u: "∞", cb: "÷", title: "Position incertaine" },
+  14: { u: "⩲", cb: "²", title: "Léger avantage blanc" },
+  15: { u: "⩱", cb: "³", title: "Léger avantage noir" },
+  16: { u: "±", cb: "±", title: "Avantage blanc" },
+  17: { u: "∓", cb: "µ", title: "Avantage noir" },
+  18: { u: "+−", title: "Avantage décisif blanc" },
+  19: { u: "−+", title: "Avantage décisif noir" },
+  22: { u: "⨀", cb: "‡", title: "Zugzwang" },
+  23: { u: "⨀", cb: "‡", title: "Zugzwang" },
+  32: { u: "⟳", cb: "‰", title: "Avance de développement" },
+  33: { u: "⟳", cb: "‰", title: "Avance de développement" },
+  36: { u: "↑", cb: "ƒ", title: "Initiative" },
+  37: { u: "↑", cb: "ƒ", title: "Initiative" },
+  40: { u: "→", cb: "‚", title: "Attaque" },
+  41: { u: "→", cb: "‚", title: "Attaque" },
+  44: { u: "=∞", cb: "©", title: "Compensation" },
+  45: { u: "=∞", cb: "©", title: "Compensation" },
+  132: { u: "⇆", cb: "„", title: "Contre-jeu" },
+  133: { u: "⇆", cb: "„", title: "Contre-jeu" },
+  138: { u: "⊕", cb: "“", title: "Zeitnot" },
+  139: { u: "⊕", cb: "“", title: "Zeitnot" },
+  140: { u: "∆", cb: "…", title: "Avec l'idée" },
+  141: { u: "∇", cb: "\u0081", title: "Dirigé contre" },
+  142: { u: "⌓", cb: "¹", title: "Meilleur est" },
+  143: { u: "≤", cb: "‹", title: "Moins bon est" },
+  144: { u: "=", title: "Équivalent est" },
+  145: { u: "RR", title: "Remarque de la rédaction" },
+  146: { u: "N", title: "Nouveauté" },
 };
 
 /** Sépare les NAG d'un coup : appréciation (une seule, la première) et autres symboles. */
-export function splitNags(nags: number[] | undefined): {
+export function splitNags(
+  nags: number[] | undefined,
+  style: FigurineStyle = "unicode",
+): {
   move: MoveNag | null;
-  others: { symbol: string; title: string }[];
+  others: Part[];
 } {
   let move: MoveNag | null = null;
-  const others: { symbol: string; title: string }[] = [];
+  const others: Part[] = [];
   for (const n of nags ?? []) {
     if (MOVE_NAGS[n] && !move) move = MOVE_NAGS[n];
-    else others.push(OTHER_NAGS[n] ?? { symbol: `$${n}`, title: `Annotation ${n}` });
+    else if (OTHER_NAGS[n]) others.push(signPart(OTHER_NAGS[n], style));
+    else others.push({ text: `$${n}`, title: `Annotation ${n}` });
   }
   return { move, others };
 }

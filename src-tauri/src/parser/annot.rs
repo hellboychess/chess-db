@@ -156,9 +156,72 @@ impl AnnotWriter {
     }
 }
 
+// --- Résumé pour la colonne VCS de la liste des parties ---
+
+/// Symboles (NAG : `!`, `±`, `N`…).
+pub const HAS_SYMBOLS: u8 = 1;
+/// Variantes.
+pub const HAS_VARIATIONS: u8 = 2;
+/// Commentaires avec du texte (pas seulement `[%clk]`, `[%evp]`, flèches…).
+pub const HAS_COMMENTS: u8 = 4;
+
+/// Ce que contient un flux d'annotations. Les valeurs sont choisies pour qu'un tri
+/// décroissant mette d'abord les parties commentées, puis celles à variantes.
+pub fn summary(buf: &[u8]) -> u8 {
+    let mut flags = 0;
+    for tok in tokens(buf) {
+        match tok {
+            Ok(Token::VarStart) => flags |= HAS_VARIATIONS,
+            Ok(Token::Nag(_)) => flags |= HAS_SYMBOLS,
+            Ok(Token::Comment(c)) if visible_text(c) => flags |= HAS_COMMENTS,
+            Err(_) => break,
+            _ => {}
+        }
+        if flags == HAS_SYMBOLS | HAS_VARIATIONS | HAS_COMMENTS {
+            break;
+        }
+    }
+    flags
+}
+
+/// Le commentaire contient du texte en dehors des commandes `[%…]`.
+pub fn visible_text(comment: &str) -> bool {
+    let mut rest = comment;
+    loop {
+        let Some(i) = rest.find("[%") else {
+            return rest.chars().any(|c| !c.is_whitespace());
+        };
+        if rest[..i].chars().any(|c| !c.is_whitespace()) {
+            return true;
+        }
+        match rest[i..].find(']') {
+            Some(j) => rest = &rest[i + j + 1..],
+            None => return false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resume_vcs() {
+        assert!(!visible_text(" [%clk 0:01:02] [%evp 0,12] "));
+        assert!(visible_text("[%csl Gd5] Bien joué"));
+        assert!(visible_text("Fort [%clk 0:01:02]"));
+        let mut w = AnnotWriter::default();
+        w.comment("[%clk 1:00:00]");
+        assert_eq!(summary(&w.finish()), 0);
+        let mut w = AnnotWriter::default();
+        w.nag(1);
+        assert_eq!(summary(&w.finish()), HAS_SYMBOLS);
+        let mut w = AnnotWriter::default();
+        w.comment("Idée");
+        w.var_start();
+        w.var_end();
+        assert_eq!(summary(&w.finish()), HAS_COMMENTS | HAS_VARIATIONS);
+    }
 
     #[test]
     fn varint_aller_retour() {

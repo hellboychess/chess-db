@@ -3,6 +3,7 @@
 // L'enregistrement est automatique (voir src/routes/+layout.svelte).
 
 import { isPieceSetId, type PieceSetId } from "$lib/chess/pieces";
+import type { FigurineStyle } from "$lib/chess/notation";
 
 const KEY = "chess-db.settings";
 /** Ancienne clé du thème (avant l'étape 11), reprise une fois. */
@@ -34,6 +35,8 @@ export type Settings = {
   /** En avançant sur un coup qui a des variantes, proposer de choisir la suite. */
   variationMenu: boolean;
   notation: NotationStyle;
+  /** Figurines et signes de la notation : Unicode, ou la police FigurineCB de ChessBase. */
+  figurines: FigurineStyle;
 };
 
 export const boardColorNames: Record<BoardColors, string> = {
@@ -52,6 +55,7 @@ export const defaults: Settings = {
   listDensity: "compact",
   variationMenu: true,
   notation: "columns",
+  figurines: "unicode",
 };
 
 /** Hauteur d'une ligne de la liste de parties, en px. */
@@ -82,6 +86,7 @@ function load(): Settings {
     listDensity: oneOf(raw.listDensity, ["compact", "comfortable"], defaults.listDensity),
     variationMenu: typeof raw.variationMenu === "boolean" ? raw.variationMenu : defaults.variationMenu,
     notation: oneOf(raw.notation, ["columns", "inline"], defaults.notation),
+    figurines: oneOf(raw.figurines, ["unicode", "figurinecb"], defaults.figurines),
   };
 }
 
@@ -103,3 +108,34 @@ export function saveSettings() {
     /* stockage indisponible */
   }
 }
+
+// --- Police FigurineCB (ChessBase) ---
+
+/** Nom de famille de la police de figurines de ChessBase (non fournie avec le programme). */
+export const FIGURINE_CB_FONT = "FigurineCB AriesSP";
+
+let cbInstalled: boolean | null = null;
+
+/**
+ * La police FigurineCB est installée : ses figurines (¢ £ ¤…) n'ont pas la même
+ * largeur que dans les polices génériques. Mesuré une fois par fenêtre.
+ */
+export function figurineCbInstalled(): boolean {
+  if (cbInstalled !== null) return cbInstalled;
+  if (typeof document === "undefined") return false;
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) return (cbInstalled = false);
+  const sample = "¢£¤¥¦§±²‡";
+  cbInstalled = ["monospace", "serif"].some((generic) => {
+    ctx.font = `40px ${generic}`;
+    const fallback = ctx.measureText(sample).width;
+    ctx.font = `40px "${FIGURINE_CB_FONT}", ${generic}`;
+    return ctx.measureText(sample).width !== fallback;
+  });
+  return cbInstalled;
+}
+
+/** Style de figurines à employer : FigurineCB seulement si elle est choisie et installée. */
+export const figurineStyle = (): FigurineStyle =>
+  settings.figurines === "figurinecb" && figurineCbInstalled() ? "figurinecb" : "unicode";
+

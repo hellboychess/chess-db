@@ -34,6 +34,8 @@ pub enum SortKey {
     Date,
     Eco,
     Plycount,
+    /// Colonne VCS : commentaires, puis variantes, puis symboles (voir [`super::annotation_flags`]).
+    Annotations,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -48,6 +50,8 @@ pub struct GameQuery {
     pub player_id: Option<u32>,
     /// Parties d'un tournoi précis (identifiant de nom).
     pub event_id: Option<u32>,
+    /// Parties annotées seulement (variantes, commentaires ou symboles).
+    pub annotated: bool,
     pub sort: SortKey,
     pub descending: bool,
 }
@@ -62,6 +66,8 @@ pub struct QueryCache {
     recent: Vec<(GameQuery, u64, Arc<Vec<u32>>)>,
     player_rank: Option<(usize, Arc<Vec<u32>>)>,
     event_rank: Option<(usize, Arc<Vec<u32>>)>,
+    /// Annotations de chaque partie (colonne VCS), calculées au premier besoin.
+    annotations: Option<(u64, Arc<Vec<u8>>)>,
 }
 
 impl QueryCache {
@@ -86,7 +92,8 @@ impl QueryCache {
         let white = name_filter(&db.players, &q.white);
         let black = name_filter(&db.players, &q.black);
         let event = name_filter(&db.events, &q.event);
-        let matches = |r: &IndexRecord| {
+        let annotations = (q.annotated || q.sort == SortKey::Annotations).then(|| self.annotations(db));
+        let matches = |id: u32, r: &IndexRecord| {
             let has = |f: &Option<Vec<bool>>, id: u32| f.as_ref().is_none_or(|m| m[id as usize]);
             has(&white, r.white_id)
                 && has(&black, r.black_id)
@@ -94,15 +101,17 @@ impl QueryCache {
                 && player.as_ref().is_none_or(|m| m[r.white_id as usize] || m[r.black_id as usize])
                 && q.player_id.is_none_or(|p| r.white_id == p || r.black_id == p)
                 && q.event_id.is_none_or(|e| r.event_id == e)
+                && (!q.annotated || annotations.as_ref().is_some_and(|a| a[id as usize] != 0))
         };
         let records = || db.records();
 
         let filtered = q.player.trim().len() + q.white.trim().len() + q.black.trim().len() + q.event.trim().len() > 0
             || q.player_id.is_some()
-            || q.event_id.is_some();
+            || q.event_id.is_some()
+            || q.annotated;
         if q.sort == SortKey::Id {
             let mut ids: Vec<u32> = if filtered {
-                records().filter(|(_, r)| matches(r)).map(|(id, _)| id).collect()
+                records().filter(|(id, r)| matches(*id, r)).map(|(id, _)| id).collect()
             } else {
                 (0..db.len() as u32).collect()
             };
@@ -114,8 +123,9 @@ impl QueryCache {
 
         let players = matches!(q.sort, SortKey::White | SortKey::Black).then(|| self.player_rank(db));
         let events = (q.sort == SortKey::Event).then(|| self.event_rank(db));
-        let key = |r: &IndexRecord| -> u32 {
+        let key = |id: u32, r: &IndexRecord| -> u32 {
             match q.sort {
+                SortKey::Annotations => annotations.as_ref().map_or(0, |a| a[id as usize] as u32),
                 SortKey::Id => 0,
                 SortKey::White => players.as_ref().unwrap()[r.white_id as usize],
                 SortKey::Black => players.as_ref().unwrap()[r.black_id as usize],
@@ -130,7 +140,7 @@ impl QueryCache {
         };
 
         let mut keyed: Vec<(u32, u32)> =
-            records().filter(|(_, r)| !filtered || matches(r)).map(|(id, r)| (key(&r), id)).collect();
+            records().filter(|(id, r)| !filtered || matches(*id, r)).map(|(id, r)| (key(id, &r), id)).collect();
         // À clé égale, l'ordre d'import (le plus récent d'abord en ordre décroissant).
         if q.descending {
             keyed.sort_unstable_by(|a, b| b.cmp(a));
@@ -146,6 +156,18 @@ impl QueryCache {
 
     fn event_rank(&mut self, db: &Database) -> Arc<Vec<u32>> {
         cached_rank(&mut self.event_rank, &db.events)
+    }
+
+    /// Drapeaux d'annotations de toutes les parties (une passe sur `extras.bin`).
+    fn annotations(&mut self, db: &Database) -> Arc<Vec<u8>> {
+        if let Some((len, a)) = &self.annotations {
+            if *len == db.len() {
+                return a.clone();
+            }
+        }
+        let a: Arc<Vec<u8>> = Arc::new(db.records().map(|(_, r)| db.annotation_flags(&r)).collect());
+        self.annotations = Some((db.len(), a.clone()));
+        a
     }
 }
 
@@ -316,6 +338,23 @@ mod tests {
         assert_eq!(run(&db, s(SortKey::Plycount, false)), [3, 2, 0, 1]);
         // Tournoi : « ? » (inconnu) en dernier.
         assert_eq!(run(&db, s(SortKey::Event, false)), [1, 0, 2, 3]);
+    }
+
+    #[test]
+    fn colonne_vcs_filtre_et_tri() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        let pgn = "[White \"A\"]\n\n1. e4 {[%clk 0:10:00]} e5 *\n\n\
+                   [White \"B\"]\n\n1. e4 $1 e5 *\n\n\
+                   [White \"C\"]\n\n1. e4 (1. d4 d5) e5 {Solide.} *\n\n\
+                   [White \"D\"]\n\n1. e4 (1. c4) e5 *\n";
+        db.import_pgn(pgn.as_bytes(), |_| {}).unwrap();
+        let flags: Vec<u8> = (0..4).map(|id| db.header(id).unwrap().annotations).collect();
+        assert_eq!(flags, [0, 1, 6, 2]); // horloge seule : rien ; S ; C+V ; V
+        let annotated = GameQuery { annotated: true, ..Default::default() };
+        assert_eq!(run(&db, annotated), [1, 2, 3]);
+        let sorted = GameQuery { sort: SortKey::Annotations, descending: true, ..Default::default() };
+        assert_eq!(run(&db, sorted), [2, 3, 1, 0]);
     }
 
     #[test]

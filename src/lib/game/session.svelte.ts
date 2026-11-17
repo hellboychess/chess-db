@@ -31,6 +31,7 @@ export function blankGame(fen = STARTING_FEN, title = "Nouvelle partie"): Game {
       eco: "",
       plycount: 0,
       hasError: false,
+      annotations: 0,
     },
     fen: fen === STARTING_FEN ? null : fen,
     startFen: fen,

@@ -12,7 +12,8 @@
     "result": "1-0",
     "eco": "B07",
     "plycount": 87,
-    "hasError": false
+    "hasError": false,
+    "annotations": 7
   },
   "fen": null,
   "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",

@@ -3,8 +3,9 @@
   // la ligne principale (sans variantes), à la molette ou avec les petits boutons.
   // Le clavier reste à la liste ; Entrée y ouvre la partie dans sa fenêtre.
   import Board from "$lib/components/board/Board.svelte";
-  import { settings } from "$lib/settings.svelte";
-  import { figurine } from "$lib/chess/notation";
+  import { figurineStyle, settings } from "$lib/settings.svelte";
+  import { figurine, moveParts, sanParts, splitNags } from "$lib/chess/notation";
+  import Signs from "./Signs.svelte";
   import { STARTING_FEN } from "$lib/chess/board";
   import { lineFrom } from "$lib/chess/tree";
   import type { Game } from "$lib/chess/types";
@@ -47,6 +48,18 @@
   const label = $derived(
     !node || ply === 0 ? "Départ" : `${node.number}${node.white ? "." : "…"} ${figurine(node.san)}`,
   );
+  const labelParts = $derived(
+    !node || ply === 0 ? [{ text: "Départ" }] : moveParts(node.number, node.white, node.san, figurineStyle()),
+  );
+  // Coups de la ligne principale sous l'échiquier : le coup affiché reste visible.
+  const style = $derived(figurineStyle());
+  let movesEl = $state<HTMLElement>();
+  $effect(() => {
+    void ply;
+    void game;
+    movesEl?.querySelector(".current")?.scrollIntoView({ block: "nearest" });
+  });
+
   const known = (s: string) => (s && s !== "?" ? s : "");
   const elo = (n: number) => (n > 0 ? ` ${n}` : "");
   const result = (r: string) => (r === "*" ? "" : r.replace("1/2-1/2", "½-½"));
@@ -72,7 +85,7 @@
     <button onclick={() => go(ply - 1)} disabled={ply === 0} aria-label="Coup précédent" title="Coup précédent (molette vers le haut)">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5 4.5 8l6 4.5z" /></svg>
     </button>
-    <span class="ply tabular" aria-live="polite">{label}</span>
+    <span class="ply tabular" aria-live="polite"><Signs parts={labelParts} /></span>
     <button onclick={() => go(ply + 1)} disabled={ply >= line.length - 1} aria-label="Coup suivant" title="Coup suivant (molette vers le bas)">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 11.5 8l-6 4.5z" /></svg>
     </button>
@@ -94,6 +107,21 @@
     <p class="event muted">
       {[result(h.result), known(h.event), known(h.date.replace(/\.\?\?/g, "")), h.eco].filter(Boolean).join(" · ")}
     </p>
+    {#if line.length > 1}
+      <div class="moves" bind:this={movesEl} role="group" aria-label="Coups de la partie">
+        {#each line as n, i (n)}
+          {#if i > 0}
+            {@const m = game.nodes[n]}
+            {@const nag = splitNags(m.nags).move}
+            <button class="pm" class:current={i === ply} aria-current={i === ply ? "step" : undefined} onclick={() => go(i)}
+              >{#if m.white || i === 1}<span class="num tabular">{m.number}{m.white ? "." : "…"}</span>{/if}<Signs
+                parts={sanParts(m.san, style)}
+              />{#if nag}<span class="nag nag-{nag.kind}">{nag.symbol}</span>{/if}</button
+            >
+          {/if}
+        {/each}
+      </div>
+    {/if}
     <button class="open" onclick={onopen}>Ouvrir la partie <kbd>Entrée</kbd></button>
   {/if}
 </section>
@@ -187,7 +215,50 @@
   .event {
     font-size: var(--text-xs);
   }
+  .moves {
+    flex: 1 1 0;
+    min-height: 4.5rem;
+    overflow-y: auto;
+    padding: var(--space-1) 0;
+    border-top: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-subtle);
+    font-family: var(--font-sans), "Segoe UI Symbol";
+    font-size: var(--text-sm);
+    line-height: 1.7;
+  }
+  .pm {
+    padding: 0 2px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-primary);
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .pm:hover {
+    background: var(--bg-hover);
+  }
+  .pm.current {
+    background: var(--bg-selected);
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .num {
+    margin-right: 2px;
+    color: var(--text-muted);
+  }
+  .nag {
+    margin-left: 1px;
+    font-weight: var(--weight-bold);
+  }
+  .nag-good { color: var(--nag-good); }
+  .nag-mistake { color: var(--nag-mistake); }
+  .nag-brilliant { color: var(--nag-brilliant); }
+  .nag-blunder { color: var(--nag-blunder); }
+  .nag-interesting { color: var(--nag-interesting); }
+  .nag-dubious { color: var(--nag-dubious); }
   .open {
+    flex: none;
     align-self: flex-start;
     display: inline-flex;
     align-items: center;

@@ -37,6 +37,8 @@ export type Settings = {
   notation: NotationStyle;
   /** Figurines et signes de la notation : Unicode, ou la police FigurineCB de ChessBase. */
   figurines: FigurineStyle;
+  /** Construire l'index des positions sans demander (ouverture d'une base, import). */
+  autoIndex: boolean;
 };
 
 export const boardColorNames: Record<BoardColors, string> = {
@@ -56,6 +58,7 @@ export const defaults: Settings = {
   variationMenu: true,
   notation: "columns",
   figurines: "unicode",
+  autoIndex: true,
 };
 
 /** Hauteur d'une ligne de la liste de parties, en px. */
@@ -87,6 +90,7 @@ function load(): Settings {
     variationMenu: typeof raw.variationMenu === "boolean" ? raw.variationMenu : defaults.variationMenu,
     notation: oneOf(raw.notation, ["columns", "inline"], defaults.notation),
     figurines: oneOf(raw.figurines, ["unicode", "figurinecb"], defaults.figurines),
+    autoIndex: typeof raw.autoIndex === "boolean" ? raw.autoIndex : defaults.autoIndex,
   };
 }
 

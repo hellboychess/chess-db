@@ -13,7 +13,7 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::Database;
 use super::interner::Interner;
@@ -65,6 +65,8 @@ pub struct GameQuery {
     /// Résultat du point de vue du joueur cherché (`player` ou `player_id`) ;
     /// sans joueur, ce filtre est ignoré.
     pub outcome: Option<Outcome>,
+    /// Parties qui atteignent cette position (FEN), transpositions comprises (index des positions).
+    pub position: Option<String>,
     pub sort: SortKey,
     pub descending: bool,
 }
@@ -106,6 +108,16 @@ impl QueryCache {
         let black = name_filter(&db.players, &q.black);
         let event = name_filter(&db.events, &q.event);
         let annotations = (q.annotated || q.sort == SortKey::Annotations).then(|| self.annotations(db));
+        // Parties qui atteignent la position : masque par numéro de partie.
+        let position: Option<Vec<bool>> = q.position.as_ref().map(|fen| {
+            let mut mask = vec![false; db.len() as usize];
+            for h in db.position_hits(fen).ok().flatten().unwrap_or_default() {
+                if let Some(m) = mask.get_mut(h.game as usize) {
+                    *m = true;
+                }
+            }
+            mask
+        });
         // Résultat vu du joueur cherché : il peut avoir les Blancs ou les Noirs.
         let searched = player.is_some() || q.player_id.is_some();
         let is_player = |id: u32| player.as_ref().is_some_and(|m| m[id as usize]) || q.player_id == Some(id);
@@ -129,6 +141,7 @@ impl QueryCache {
                 && q.event_id.is_none_or(|e| r.event_id == e)
                 && (!q.annotated || annotations.as_ref().is_some_and(|a| a[id as usize] != 0))
                 && outcome_ok(r)
+                && position.as_ref().is_none_or(|m| m[id as usize])
         };
         let records = || db.records();
 
@@ -136,6 +149,7 @@ impl QueryCache {
             || q.player_id.is_some()
             || q.event_id.is_some()
             || q.annotated
+            || q.position.is_some()
             || (q.outcome.is_some() && searched);
         if q.sort == SortKey::Id {
             let mut ids: Vec<u32> = if filtered {
@@ -162,7 +176,7 @@ impl QueryCache {
                 SortKey::Result => result_rank(r.result),
                 SortKey::Event => events.as_ref().unwrap()[r.event_id as usize],
                 SortKey::Date => r.date,
-                SortKey::Eco => r.eco as u32,
+                SortKey::Eco => db.effective_eco(id as u64, r) as u32,
                 SortKey::Plycount => r.plycount as u32,
             }
         };
@@ -196,6 +210,32 @@ impl QueryCache {
         let a: Arc<Vec<u8>> = Arc::new(db.records().map(|(_, r)| db.annotation_flags(&r)).collect());
         self.annotations = Some((db.len(), a.clone()));
         a
+    }
+}
+
+/// Score d'une liste de parties.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Score {
+    pub white_wins: u64,
+    pub draws: u64,
+    pub black_wins: u64,
+    /// Parties sans résultat (`*`).
+    pub unknown: u64,
+}
+
+impl Score {
+    pub fn of(db: &Database, ids: &[u32]) -> Score {
+        let mut s = Score::default();
+        for &id in ids {
+            match db.record(id as u64).map(|r| GameResult::from_u8(r.result)) {
+                Some(GameResult::WhiteWins) => s.white_wins += 1,
+                Some(GameResult::BlackWins) => s.black_wins += 1,
+                Some(GameResult::Draw) => s.draws += 1,
+                _ => s.unknown += 1,
+            }
+        }
+        s
     }
 }
 
@@ -396,6 +436,23 @@ mod tests {
         assert_eq!(run(&db, annotated), [1, 2, 3]);
         let sorted = GameQuery { sort: SortKey::Annotations, descending: true, ..Default::default() };
         assert_eq!(run(&db, sorted), [2, 3, 1, 0]);
+    }
+
+    #[test]
+    fn filtre_par_position() {
+        let (_d, mut db) = db();
+        db.build_position_index(60, 2, &|_, _| {}).unwrap();
+        let q = |fen: &str| GameQuery { position: Some(fen.into()), ..Default::default() };
+        // Après 1. e4 e5 : partie 0 ; après 1. c4 : partie 2 ; position initiale : toutes.
+        assert_eq!(run(&db, q("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2")), [0]);
+        let c4 = "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1";
+        assert_eq!(run(&db, q(c4)), [2]);
+        assert_eq!(run(&db, q("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")), [0, 1, 2, 3]);
+        // Combiné avec un autre filtre, et score.
+        let carlsen = GameQuery { player: "carlsen".into(), ..q(c4) };
+        let ids = run(&db, carlsen);
+        assert_eq!(ids, [2]);
+        assert_eq!(Score::of(&db, &ids), Score { black_wins: 1, ..Default::default() });
     }
 
     #[test]

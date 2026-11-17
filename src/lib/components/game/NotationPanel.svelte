@@ -13,6 +13,7 @@
   import type { GameSession } from "$lib/game/session.svelte";
   import type { NotationStyle } from "$lib/settings.svelte";
   import type { GameHeader } from "$lib/chess/types";
+  import { openingLabel, openingTitle } from "$lib/chess/opening";
 
   type Props = {
     session: GameSession;
@@ -132,8 +133,10 @@
         {#if e.length}
           <p class="line event">{#each e as f, i (i)}<span title={f.title}>{f.text}</span>{/each}</p>
         {/if}
-        {#if h.eco}
-          <p class="line eco" title="Code ECO de l'ouverture">{h.eco}</p>
+        {#if h.eco || h.opening}
+          <p class="line eco" class:deduced={h.ecoDeduced} title={openingTitle(h) || "Ouverture et code ECO"}>
+            {openingLabel(h)}
+          </p>
         {/if}
       {/if}
     </header>
@@ -240,6 +243,9 @@
   .eco {
     font-size: var(--text-md);
     font-weight: var(--weight-bold);
+  }
+  .eco.deduced {
+    font-style: italic;
   }
   .edited {
     flex: none;

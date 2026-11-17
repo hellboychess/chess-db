@@ -23,6 +23,7 @@
   import { persistedLayout } from "$lib/layout.svelte";
   import { settings } from "$lib/settings.svelte";
   import type { Game, GameWindowParams } from "$lib/chess/types";
+  import { movesLabel, requestPositionSearch } from "$lib/positionSearch";
 
   const defaults = { boardWidth: 760, showNotation: true };
   const layout = persistedLayout("game", defaults);
@@ -153,6 +154,12 @@
         { label: "Reprendre le coup", shortcut: "Clic droit", run: session.undo, disabled: session.atStart },
         "separator",
         { label: "Saisir une position…", shortcut: "Ctrl+E", run: () => (setupOpen = true) },
+        {
+          label: "Rechercher cette position dans la base",
+          shortcut: "Ctrl+Maj+F",
+          run: searchInBase,
+          disabled: !base || !session.node,
+        },
         { label: "Retourner l'échiquier", shortcut: "F", run: session.flip },
       ],
     },
@@ -200,6 +207,13 @@
     }
   }
 
+  /** Ouvre (ou ramène) la fenêtre de la base, filtrée sur la position affichée. */
+  function searchInBase() {
+    const node = session.node;
+    if (!base || !node) return;
+    void requestPositionSearch(base, node.fen, movesLabel(session.nodes, session.current));
+  }
+
   function onKeydown(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
     const t = e.target instanceof Element ? e.target : null;
@@ -211,6 +225,8 @@
       "Ctrl+e": () => (setupOpen = true),
       "Ctrl+,": () => (settingsOpen = true),
       "Ctrl+Shift+C": copyFen,
+      "Ctrl+Shift+F": searchInBase,
+      "Ctrl+Shift+f": searchInBase,
       "Ctrl+w": closeWindow,
       F1: () => (helpOpen = true),
       F10: () => menubar.focusMenu(),

@@ -107,6 +107,12 @@ pub fn run() {
             commands::get_player,
             commands::legal_moves,
             commands::check_position,
+            commands::build_position_index,
+            commands::search_position,
+            commands::get_index_status,
+            commands::rebuild_position_index,
+            commands::delete_position_index,
+            commands::verify_base,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

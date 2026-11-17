@@ -5,6 +5,8 @@
   // affiché (ligne principale, à la molette ou aux petits boutons).
   // Le clavier reste aux listes (↑ ↓ Page↑ Page↓ Origine Fin) ; Entrée ou un
   // double-clic ouvrent la partie dans une nouvelle fenêtre.
+  // Recherche de position : la position de l'aperçu, une position saisie, ou celle
+  // d'une fenêtre Partie ; la liste ne garde que les parties qui l'atteignent.
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
   import GameList from "$lib/components/games/GameList.svelte";
@@ -15,13 +17,17 @@
   import MenuBar, { type Menu } from "$lib/components/shell/MenuBar.svelte";
   import { windowMenu } from "$lib/windowMenu.svelte";
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
+  import SetupDialog from "$lib/components/shell/SetupDialog.svelte";
+  import MaintenanceDialog from "$lib/components/shell/MaintenanceDialog.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
   import {
+    buildPositionIndex,
     getDatabaseInfo,
     getGame,
     inTauri,
     onBaseChanged,
+    onIndexProgress,
     openGameWindow,
     setWindowTitle,
     showHome,
@@ -29,7 +35,8 @@
   } from "$lib/api";
   import { persistedLayout } from "$lib/layout.svelte";
   import { rowHeight, settings } from "$lib/settings.svelte";
-  import type { DatabaseInfo, Game, GameQuery, PlayerRow } from "$lib/chess/types";
+  import type { DatabaseInfo, Game, GameQuery, PlayerRow, ResultScore } from "$lib/chess/types";
+  import { onPositionSearch, takePositionSearch } from "$lib/positionSearch";
 
   const fmt = (n: number) => n.toLocaleString("fr-FR");
   const defaults = { previewWidth: 340, showPreview: true, playersTab: false, playersWidth: 400, eventsHeight: 200 };
@@ -39,10 +46,28 @@
   let base = $state("");
   let info = $state<DatabaseInfo | null>(null);
   let infoError = $state("");
-  let query = $state<GameQuery>({ player: "", white: "", black: "", event: "", annotated: false, outcome: null, sort: "id", descending: false });
+  let query = $state<GameQuery>({
+    player: "",
+    white: "",
+    black: "",
+    event: "",
+    annotated: false,
+    outcome: null,
+    position: null,
+    sort: "id",
+    descending: false,
+  });
   let total = $state<number | null>(null);
   const filtered = $derived(
-    !!(query.player || query.white || query.black || query.event || query.annotated || (query.player?.trim() && query.outcome)),
+    !!(
+      query.player ||
+      query.white ||
+      query.black ||
+      query.event ||
+      query.annotated ||
+      query.position ||
+      (query.player?.trim() && query.outcome)
+    ),
   );
 
   async function loadInfo() {
@@ -63,20 +88,94 @@
         return;
       }
       base = p.base;
-      loadInfo();
+      loadInfo().then(() => {
+        // Index absent ou périmé : construction en arrière-plan (rattrapage), sauf si
+        // l'utilisateur l'a désactivée dans les Paramètres.
+        if (settings.autoIndex && info && info.games > 0 && !info.positionIndex) ensureIndex();
+        const req = takePositionSearch(base);
+        if (req) searchPosition(req.fen, req.label);
+      });
+    });
+    const stopRequests = onPositionSearch(
+      () => base,
+      (req) => searchPosition(req.fen, req.label),
+    );
+    const stopProgress = onIndexProgress((p) => {
+      if (p.base !== base) return;
+      indexStatus = p.finished ? "" : `Index des positions : ${Math.floor((p.done * 100) / Math.max(1, p.total))} %`;
     });
     const stop = onBaseChanged((changed) => {
       if (changed === base) {
         loadInfo();
+        previewVersion++;
         list?.refresh();
         playerList?.refresh();
         playerPanel?.refresh();
       }
     });
-    return () => void stop.then((f) => f());
+    return () => {
+      void stop.then((f) => f());
+      void stopProgress.then((f) => f());
+      stopRequests();
+    };
   });
 
-  const clearFilters = () => (query = { ...query, player: "", white: "", black: "", event: "", annotated: false, outcome: null });
+  const clearFilters = () =>
+    (query = { ...query, player: "", white: "", black: "", event: "", annotated: false, outcome: null, position: null });
+
+  // --- Recherche de position ---
+  let indexStatus = $state("");
+  let indexError = $state("");
+  let indexing: Promise<void> | null = null;
+  let positionLabel = $state("");
+  let score = $state<ResultScore | null>(null);
+  let previewPosition = $state<{ fen: string; label: string } | null>(null);
+  let setupOpen = $state(false);
+  let maintenanceOpen = $state(false);
+
+  /** Construit l'index des positions s'il manque (la liste reste consultable pendant ce temps). */
+  function ensureIndex(): Promise<void> {
+    indexing ??= (async () => {
+      indexError = "";
+      if (!indexStatus) indexStatus = "Index des positions : 0 %";
+      try {
+        await buildPositionIndex(base);
+        await loadInfo();
+        // L'aperçu relit sa partie (ouverture désormais reconnue).
+        previewVersion++;
+      } catch (e) {
+        indexError = String(e);
+      } finally {
+        indexStatus = "";
+        indexing = null;
+      }
+    })();
+    return indexing;
+  }
+
+  async function searchPosition(fen: string, label: string) {
+    showTab(false);
+    if (!info?.positionIndex) {
+      await ensureIndex();
+      if (!info?.positionIndex) return;
+    }
+    positionLabel = label;
+    query = { ...query, position: fen };
+    list?.focus();
+  }
+
+  const searchPreview = () => previewPosition && searchPosition(previewPosition.fen, previewPosition.label);
+  const clearPosition = () => (query = { ...query, position: null });
+
+  const pct = (n: number, s: ResultScore) => {
+    const all = s.whiteWins + s.draws + s.blackWins;
+    return all ? Math.round((n * 100) / all) : 0;
+  };
+  /** Score des Blancs, nulles comptées pour moitié (parties sans résultat exclues). */
+  const whiteScore = (s: ResultScore) => {
+    const all = s.whiteWins + s.draws + s.blackWins;
+    return all ? Math.round(((s.whiteWins + s.draws / 2) * 100) / all) : 0;
+  };
 
   // --- Import ---
   let importer: ImportDialog;
@@ -125,10 +224,15 @@
   };
   let preview = $state.raw<Game | null>(null);
   let previewError = $state("");
+  // Augmenté quand la base change (import, index des positions construit) : la partie
+  // affichée est relue, sinon elle garderait par exemple un en-tête sans ouverture.
+  let previewVersion = $state(0);
+  let loadedVersion = -1;
   let request = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     const sel = selection;
+    const version = previewVersion;
     clearTimeout(timer);
     const n = ++request;
     if (!sel) {
@@ -136,13 +240,14 @@
       previewError = "";
       return;
     }
-    if (preview?.header.id === sel.id) return;
+    if (preview?.header.id === sel.id && loadedVersion === version) return;
     // Petite attente : en maintenant ↓ dans la liste, seule la dernière partie est chargée.
     timer = setTimeout(async () => {
       try {
         const g = await getGame(base, sel.id);
         if (n === request) {
           preview = g;
+          loadedVersion = version;
           previewError = "";
         }
       } catch (e) {
@@ -199,6 +304,7 @@
       items: [
         { label: "Accueil", run: showHome },
         { label: "Importer un PGN dans cette base…", shortcut: "Ctrl+I", run: () => importer.start(base, info?.name), disabled: !!task || !base },
+        { label: "Maintenance de la base…", run: () => (maintenanceOpen = true), disabled: !base },
         "separator",
         { label: "Paramètres…", shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
         "separator",
@@ -209,6 +315,16 @@
       label: "Édition",
       items: [
         { label: "Rechercher un joueur", shortcut: "Ctrl+F", run: focusSearch },
+        "separator",
+        {
+          label: "Rechercher la position de l'aperçu",
+          shortcut: "Ctrl+Maj+F",
+          run: searchPreview,
+          disabled: !previewPosition || !layout.value.showPreview,
+        },
+        { label: "Saisir une position à rechercher…", shortcut: "Ctrl+E", run: () => (setupOpen = true) },
+        { label: "Retirer la recherche de position", run: clearPosition, disabled: !query.position },
+        "separator",
         { label: "Effacer les filtres", run: clearFilters, disabled: !filtered || playersTab },
       ],
     },
@@ -257,7 +373,10 @@
       "Ctrl+i": () => !task && base && importer.start(base, info?.name),
       "Ctrl+n": () => openGameWindow({}),
       "Ctrl+,": () => (settingsOpen = true),
-      "Ctrl+f": focusSearch,
+      "Ctrl+f": () => (e.shiftKey ? searchPreview() : focusSearch()),
+      // Ctrl+Maj+F (la lettre arrive en majuscule) ; Verr. Maj. seul garde Ctrl+F.
+      "Ctrl+F": () => (e.shiftKey ? searchPreview() : focusSearch()),
+      "Ctrl+e": () => (setupOpen = true),
       "Ctrl+1": () => showTab(false),
       "Ctrl+2": () => showTab(true),
       "Ctrl+w": closeWindow,
@@ -324,6 +443,19 @@
           <option value="loss">Défaites uniquement</option>
           <option value="draw">Parties nulles</option>
         </select>
+        <span class="tool-sep" aria-hidden="true"></span>
+        <button
+          class="tool labelled"
+          onclick={searchPreview}
+          disabled={!previewPosition || !layout.value.showPreview}
+          title="Parties qui atteignent la position affichée dans l'aperçu, transpositions comprises (Ctrl+Maj+F)"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 8h11M8 2.5v11" /></svg>
+          Position
+        </button>
+        <button class="tool labelled" onclick={() => (setupOpen = true)} title="Saisir une position à rechercher (Ctrl+E)">
+          Saisir…
+        </button>
         {#if filtered}
           <button class="tool labelled" onclick={clearFilters}>Effacer les filtres</button>
         {/if}
@@ -366,6 +498,29 @@
   {#if info?.notice}
     <p class="window-notice" role="status">{info.notice}</p>
   {/if}
+  {#if indexError}
+    <p class="window-notice" role="alert">{indexError}</p>
+  {/if}
+  {#if query.position && !playersTab}
+    <div class="position-bar" role="status" aria-live="polite">
+      <span class="pos-label" title="Parties dont la ligne principale atteint cette position (60 premiers demi-coups), transpositions comprises">
+        Position : <strong>{positionLabel || "saisie"}</strong>
+      </span>
+      {#if total !== null}
+        <span class="tabular">{fmt(total)} partie{total > 1 ? "s" : ""}</span>
+      {/if}
+      {#if score && total}
+        <span class="score tabular" title="Résultats des parties de la liste">
+          <span class="bar" aria-hidden="true">
+            <span class="w" style:width="{pct(score.whiteWins, score)}%"></span><span class="d" style:width="{pct(score.draws, score)}%"></span><span class="b" style:width="{pct(score.blackWins, score)}%"></span>
+          </span>
+          1-0 {pct(score.whiteWins, score)} % · ½-½ {pct(score.draws, score)} % · 0-1 {pct(score.blackWins, score)} %
+          <span class="muted">— Blancs {whiteScore(score)} %</span>
+        </span>
+      {/if}
+      <button class="tool labelled push" onclick={clearPosition} title="Retirer la recherche de position">Retirer</button>
+    </div>
+  {/if}
 
   <main class="window-body" bind:clientWidth={bodyW}>
     <div class="list" id="panel-games" role="tabpanel" aria-labelledby="tab-games" hidden={playersTab}>
@@ -375,6 +530,7 @@
           {base}
           bind:query
           bind:total
+          bind:score
           rowHeight={rowHeight(settings.listDensity)}
           onselect={onSelect("games")}
           onopen={(id) => openGame(id)}
@@ -427,7 +583,12 @@
         label="Largeur de l'aperçu"
       />
       <aside class="side" style:width="{previewW}px">
-        <PreviewPanel game={preview} message={previewMessage} onopen={() => selection && openGame(selection.id)} />
+        <PreviewPanel
+          game={preview}
+          message={previewMessage}
+          onopen={() => selection && openGame(selection.id)}
+          bind:position={previewPosition}
+        />
       </aside>
     {/if}
   </main>
@@ -449,13 +610,31 @@
     {/if}
     <span class="cell grow"></span>
     <span class="cell" aria-live="polite">
-      {#if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : base fictive</span>{:else}<span class="muted">Prêt</span>{/if}
+      {#if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : base fictive</span>{:else}<span class="muted">Prêt</span>{/if}
     </span>
   </footer>
 </div>
 
 <ImportDialog bind:this={importer} bind:status={task} onimported={() => (loadInfo(), list?.refresh(), playerList?.refresh(), playerPanel?.refresh())} />
 <SettingsDialog bind:open={settingsOpen} />
+<MaintenanceDialog
+  bind:open={maintenanceOpen}
+  {base}
+  name={info?.name}
+  onchanged={() => {
+    loadInfo();
+    previewVersion++;
+    list?.refresh();
+    if (query.position) query = { ...query, position: null };
+  }}
+/>
+<SetupDialog
+  bind:open={setupOpen}
+  initial={previewPosition?.fen}
+  title="Rechercher une position"
+  applyLabel="Rechercher"
+  onapply={(fen) => searchPosition(fen, "position saisie")}
+/>
 
 <Dialog title="Raccourcis clavier" bind:open={helpOpen} width="34rem">
   <dl class="shortcuts">
@@ -466,6 +645,8 @@
     <dt>Onglet Joueurs</dt><dd><kbd>Entrée</kbd> sur un joueur : passer à ses parties ; un clic sur un tournoi n'en garde que les parties</dd>
     <dt>Molette</dt><dd>Sur l'aperçu : avancer ou reculer dans la partie</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>F</kbd></dt><dd>Rechercher un joueur ; dans l'onglet Joueurs, filtrer par nom (<kbd>Échap</kbd> revient à la liste)</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>F</kbd></dt><dd>Parties qui atteignent la position de l'aperçu (transpositions comprises)</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>Saisir une position à rechercher</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>I</kbd></dt><dd>Importer un PGN dans cette base</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>Nouvelle partie</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>W</kbd></dt><dd>Fermer la fenêtre</dd>
@@ -508,6 +689,45 @@
     color: var(--danger);
   }
 
+  .position-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-1) var(--space-3);
+    border-bottom: 1px solid var(--border);
+    background: var(--accent-subtle);
+    font-size: var(--text-sm);
+  }
+  .pos-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .score {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    white-space: nowrap;
+  }
+  /* Barre des résultats : Blancs gagnent, nulles, Noirs gagnent. */
+  .bar {
+    display: inline-flex;
+    width: 90px;
+    height: 10px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+  }
+  .bar .w {
+    background: #f4f1ea;
+  }
+  .bar .d {
+    background: #9a9a9a;
+  }
+  .bar .b {
+    background: #2b2b2b;
+  }
   .outcome {
     height: var(--control-h-sm);
     padding: 0 var(--space-1-5);

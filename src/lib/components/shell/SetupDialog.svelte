@@ -18,8 +18,17 @@
     initial?: string;
     /** Position validée. */
     onapply?: (fen: string) => void;
+    /** Titre du dialogue et texte du bouton de validation (recherche de position…). */
+    title?: string;
+    applyLabel?: string;
   };
-  let { open = $bindable(false), initial = STARTING_FEN, onapply }: Props = $props();
+  let {
+    open = $bindable(false),
+    initial = STARTING_FEN,
+    onapply,
+    title = "Saisir une position",
+    applyLabel = "Afficher la position",
+  }: Props = $props();
 
   let placement = $state<Placement>(new Map());
   let turn = $state<"w" | "b">("w");
@@ -136,7 +145,7 @@
   const set = $derived(pieceSets[settings.pieceSet]);
 </script>
 
-<Dialog title="Saisir une position" bind:open width="50rem" closeLabel="Annuler" closeVariant="secondary">
+<Dialog {title} bind:open width="50rem" closeLabel="Annuler" closeVariant="secondary">
   <div class="setup">
     <div class="left">
       <Board
@@ -234,7 +243,7 @@
   </div>
 
   {#snippet actions()}
-    <Button variant="primary" onclick={apply} disabled={!checkedFen || !!error}>Afficher la position</Button>
+    <Button variant="primary" onclick={apply} disabled={!checkedFen || !!error}>{applyLabel}</Button>
   {/snippet}
 </Dialog>
 

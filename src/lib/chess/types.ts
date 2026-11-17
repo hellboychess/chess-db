@@ -11,7 +11,13 @@ export type GameHeader = {
   date: string;
   round: string;
   result: string;
+  /** Code ECO du tag, sinon déduit des coups (`ecoDeduced`) ; vide si inconnu. */
   eco: string;
+  ecoDeduced: boolean;
+  /** Ouverture reconnue par position (classification lichess), traduite si possible ; vide sinon. */
+  opening: string;
+  /** Nom lichess anglais d'origine quand `opening` est une traduction, sinon vide. */
+  openingDetail: string;
   plycount: number;
   hasError: boolean;
   /** Colonne VCS : symboles (1), variantes (2), commentaires (4). */
@@ -61,6 +67,8 @@ export type DatabaseInfo = {
   events: number;
   /** Message de démarrage (base d'un ancien format mise de côté). */
   notice: string | null;
+  /** L'index des positions (et les noms d'ouvertures) couvre toutes les parties. */
+  positionIndex: boolean;
 };
 
 export type SortKey =
@@ -93,11 +101,65 @@ export type GameQuery = {
   annotated?: boolean;
   /** Résultat du point de vue du joueur cherché (`player` ou `playerId`) ; ignoré sans joueur. */
   outcome?: Outcome | null;
+  /** Parties qui atteignent cette position (FEN), transpositions comprises. */
+  position?: string | null;
   sort?: SortKey;
   descending?: boolean;
 };
 
-export type GamesPage = { total: number; offset: number; games: GameHeader[] };
+/** Score d'une liste de parties, du point de vue des Blancs. */
+export type ResultScore = { whiteWins: number; draws: number; blackWins: number; unknown: number };
+
+export type GamesPage = {
+  total: number;
+  offset: number;
+  games: GameHeader[];
+  /** Score des parties de la liste, quand elle est filtrée par position. */
+  score: ResultScore | null;
+};
+
+/** Résultat de `search_position`. */
+export type PositionSearch = {
+  games: number;
+  score: ResultScore;
+  /** Profondeur de l'index (demi-coups) : une position atteinte plus tard n'est pas trouvée. */
+  depth: number;
+  elapsedMs: number;
+};
+
+/** Évènements `index-progress` (construction de l'index) et `verify-progress` (vérification). */
+export type IndexProgress = { base: string; done: number; total: number; finished: boolean };
+
+/** État de l'index des positions d'une base (fenêtre Maintenance). */
+export type IndexStatus = {
+  /** Les fichiers de l'index existent. */
+  present: boolean;
+  /** L'index couvre le contenu actuel de la base. */
+  upToDate: boolean;
+  /** Pourquoi il n'est pas à jour. */
+  reason: string | null;
+  /** Parties couvertes, profondeur (demi-coups), entrées, positions distinctes. */
+  games: number;
+  depth: number;
+  entries: number;
+  groups: number;
+  /** Taille des fichiers de l'index, en octets. */
+  size: number;
+  /** Date de construction (ms depuis 1970). */
+  builtAt: number | null;
+};
+
+/** Compte rendu de la vérification d'une base. */
+export type VerifyReport = {
+  games: number;
+  gamesWithProblems: number;
+  /** Premiers messages (« Partie 12 : coup illisible au demi-coup 37 »). */
+  samples: string[];
+  indexChecked: number;
+  indexProblems: number;
+  indexNote: string;
+  elapsedMs: number;
+};
 
 // --- Joueurs (onglet Joueurs de la fenêtre Base) ---
 

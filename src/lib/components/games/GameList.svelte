@@ -6,7 +6,8 @@
   // molette / le clavier déplacent la vue ligne par ligne.
   import { untrack } from "svelte";
   import { getGames } from "$lib/api";
-  import type { GameHeader, GameQuery, SortKey } from "$lib/chess/types";
+  import type { GameHeader, GameQuery, ResultScore, SortKey } from "$lib/chess/types";
+  import { openingLabel, openingTitle } from "$lib/chess/opening";
 
   type Props = {
     /** Dossier de la base dont la liste montre les parties. */
@@ -15,6 +16,8 @@
     query: GameQuery;
     /** Nombre de parties correspondant à la requête (null pendant le premier chargement). */
     total?: number | null;
+    /** Score des parties de la liste quand elle est filtrée par position (sinon null). */
+    score?: ResultScore | null;
     /** Hauteur d'une ligne, en px (densité choisie dans les Paramètres). */
     rowHeight?: number;
     /** Partie sélectionnée (clic, flèches) : son numéro et sa place dans la liste. */
@@ -23,7 +26,15 @@
     onopen?: (id: number, index: number) => void;
   };
 
-  let { base, query = $bindable(), total = $bindable(null), rowHeight = 22, onselect, onopen }: Props = $props();
+  let {
+    base,
+    query = $bindable(),
+    total = $bindable(null),
+    score = $bindable(null),
+    rowHeight = 22,
+    onselect,
+    onopen,
+  }: Props = $props();
   const ROW_H = $derived(rowHeight);
 
   const uid = $props.id();
@@ -51,7 +62,7 @@
     { key: "result", label: "Résultat", align: "center" },
     { key: "event", label: "Tournoi", filter: "event" },
     { key: "date", label: "Date", descFirst: true },
-    { key: "eco", label: "ECO" },
+    { key: "eco", label: "Ouverture", title: "Trier par code ECO" },
     { key: "plycount", label: "Coups", align: "end", descFirst: true },
     {
       key: "annotations",
@@ -88,6 +99,7 @@
     inflight.clear();
     error = "";
     total = null;
+    score = null;
     selected = 0;
     setOffset(0);
   }
@@ -108,6 +120,7 @@
       const page = await getGames(base, applied, b * BLOCK, BLOCK);
       if (gen !== generation) return;
       total = page.total;
+      score = page.score ?? null;
       const next = new Map(blocks).set(b, page.games);
       // On garde les blocs proches de la vue, on oublie les plus lointains.
       if (next.size > MAX_BLOCKS) {
@@ -270,9 +283,11 @@
   const ariaSort = (c: Column) =>
     (query.sort ?? "id") === c.key ? (query.descending ? "descending" : "ascending") : "none";
 
-  const hasColumnFilters = $derived(!!(query.white || query.black || query.event || query.player || query.annotated));
+  const hasColumnFilters = $derived(
+    !!(query.white || query.black || query.event || query.player || query.annotated || query.position),
+  );
   function clearFilters() {
-    query = { ...query, player: "", white: "", black: "", event: "", annotated: false };
+    query = { ...query, player: "", white: "", black: "", event: "", annotated: false, position: null };
   }
 
   // --- Mise en forme ---
@@ -373,7 +388,9 @@
               <div role="gridcell" class="cell center tabular">{result(g.result)}</div>
               <div role="gridcell" class="cell name secondary">{name(g.event)}</div>
               <div role="gridcell" class="cell tabular secondary">{date(g.date)}</div>
-              <div role="gridcell" class="cell tabular secondary">{g.eco}</div>
+              <div role="gridcell" class="cell secondary" class:deduced={g.ecoDeduced} title={openingTitle(g)}>
+                {openingLabel(g)}
+              </div>
               <div role="gridcell" class="cell end tabular secondary">
                 {#if g.hasError}
                   <span class="warn" title="Partie tronquée à l'import : un coup illégal a arrêté la lecture">!</span>
@@ -414,10 +431,11 @@
 
 <style>
   .list {
-    --cols: minmax(9rem, 1.3fr) 3.5rem minmax(9rem, 1.3fr) 3.5rem 4.5rem minmax(9rem, 1.6fr) 6.25rem 3.25rem 4rem 3.75rem;
+    --cols: minmax(9rem, 1.3fr) 3.5rem minmax(9rem, 1.3fr) 3.5rem 4.5rem minmax(9rem, 1.4fr) 6.25rem minmax(10rem, 1.6fr)
+      4rem 3.75rem;
     display: flex;
     flex-direction: column;
-    min-width: 820px;
+    min-width: 980px;
     height: 100%;
     font-size: var(--text-sm);
   }
@@ -569,6 +587,10 @@
   }
   .secondary {
     color: var(--text-secondary);
+  }
+  /* Code ECO déduit des coups (absent du PGN). */
+  .deduced {
+    font-style: italic;
   }
   /* Colonne VCS : lettres à place fixe, seules les présentes sont visibles. */
   .vcs {

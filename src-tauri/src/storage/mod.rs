@@ -14,11 +14,15 @@
 //! nombre (import interrompu) est tronqué : la base reste cohérente.
 
 pub mod interner;
+pub mod openings;
 pub mod players;
+pub mod positions;
 pub mod query;
 pub mod record;
+pub mod verify;
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -34,6 +38,7 @@ use crate::parser::annot::{self, read_varint, write_varint};
 use crate::parser::tree::{self, MoveNode};
 use crate::parser::{self, GameVisitor, fields};
 use interner::Interner;
+use positions::{BuildInput, BuildReport, Hit, OpeningsIndex, PositionIndex};
 pub use record::{FLAG_HAS_FEN, FLAG_PARSE_ERROR, IndexRecord, RECORD_SIZE};
 
 /// Version du format des fichiers. Une base d'une autre version est refusée
@@ -84,7 +89,15 @@ pub struct GameHeader {
     pub date: String,
     pub round: String,
     pub result: String,
+    /// Code ECO du tag, sinon déduit de la position (voir `eco_deduced`).
     pub eco: String,
+    /// Le code ECO ne vient pas du PGN : il est déduit des coups.
+    pub eco_deduced: bool,
+    /// Nom de l'ouverture reconnue par position (classification lichess), traduit
+    /// s'il existe une traduction ; vide si aucune ligne reconnue.
+    pub opening: String,
+    /// Nom lichess anglais d'origine quand `opening` est une traduction, sinon vide.
+    pub opening_detail: String,
     pub plycount: u16,
     pub has_error: bool,
     /// Colonne VCS : symboles (1), variantes (2), commentaires (4) ; voir [`annot::summary`].
@@ -169,6 +182,14 @@ pub struct Database {
     index_map: Option<Mmap>,
     games_map: Option<Mmap>,
     extras_map: Option<Mmap>,
+    /// Tampon de version du contenu (`meta.content_version`) : augmenté à chaque
+    /// modification des parties (import ; plus tard édition, suppression). L'index des
+    /// positions note la version qu'il couvre : une autre version le rend périmé, même
+    /// si le nombre de parties n'a pas changé.
+    content_version: u64,
+    /// Index des positions et ouvertures reconnues, s'ils couvrent toutes les parties.
+    positions: Option<PositionIndex>,
+    openings: Option<OpeningsIndex>,
 }
 
 impl Database {
@@ -202,6 +223,9 @@ impl Database {
             index_map: None,
             games_map: None,
             extras_map: None,
+            content_version: 0,
+            positions: None,
+            openings: None,
         };
         db.reload()?;
         Ok(db)
@@ -224,6 +248,8 @@ impl Database {
         self.index_map = None;
         self.games_map = None;
         self.extras_map = None;
+        self.positions = None;
+        self.openings = None;
         self.count = self
             .conn
             .query_row("SELECT value FROM meta WHERE key = 'game_count'", [], |r| {
@@ -233,6 +259,14 @@ impl Database {
             .map(|v| v.parse::<u64>())
             .transpose()
             .map_err(|e| DbError::Corrupt(format!("game_count : {e}")))?
+            .unwrap_or(0);
+        self.content_version = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'content_version'", [], |r| r.get::<_, String>(0))
+            .optional()?
+            .map(|v| v.parse::<u64>())
+            .transpose()
+            .map_err(|e| DbError::Corrupt(format!("content_version : {e}")))?
             .unwrap_or(0);
         self.players = load_interner(&self.conn, "players")?;
         self.events = load_interner(&self.conn, "events")?;
@@ -262,7 +296,20 @@ impl Database {
         self.index_map = map_file(&self.index_path(), self.count * RECORD_SIZE as u64)?;
         self.games_map = map_file(&self.games_path(), self.games_len)?;
         self.extras_map = map_file(&self.extras_path(), self.extras_len)?;
+        self.load_indexes();
         Ok(())
+    }
+
+    /// Projette l'index des positions et les ouvertures s'ils couvrent le contenu actuel.
+    fn load_indexes(&mut self) {
+        self.positions = PositionIndex::open(&self.dir, self.count, self.content_version);
+        // Construites avec l'index des positions : elles ne valent que s'il est à jour.
+        self.openings = self.positions.as_ref().and_then(|_| OpeningsIndex::open(&self.dir, self.count));
+    }
+
+    /// Tampon de version du contenu (voir le champ `content_version`).
+    pub fn content_version(&self) -> u64 {
+        self.content_version
     }
 
     /// Importe un flux PGN à la suite des parties existantes.
@@ -290,6 +337,8 @@ impl Database {
         self.index_map = None;
         self.games_map = None;
         self.extras_map = None;
+        self.positions = None;
+        self.openings = None;
 
         let bytes_read = Rc::new(Cell::new(0u64));
         let src = CountingReader { inner: src, count: bytes_read.clone() };
@@ -418,7 +467,14 @@ impl Database {
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             [self.count.to_string()],
         )?;
+        let version = if self.count > first_id { self.content_version + 1 } else { self.content_version };
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES ('content_version', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [version.to_string()],
+        )?;
         tx.commit()?;
+        self.content_version = version;
         self.players.mark_persisted();
         self.events.mark_persisted();
         self.sites.mark_persisted();
@@ -530,6 +586,8 @@ impl Database {
     }
 
     fn header_from(&self, id: u64, r: &IndexRecord) -> GameHeader {
+        let info = openings::table().info(self.game_opening(id));
+        let eco = self.effective_eco(id, r);
         GameHeader {
             id,
             white: self.players.name(r.white_id).to_owned(),
@@ -541,7 +599,10 @@ impl Database {
             date: fields::format_date(r.date),
             round: fields::format_round(r.round),
             result: fields::GameResult::from_u8(r.result).as_str().to_owned(),
-            eco: fields::format_eco(r.eco),
+            eco: fields::format_eco(eco),
+            eco_deduced: r.eco == 0 && eco != 0,
+            opening: info.name,
+            opening_detail: info.detail,
             plycount: r.plycount,
             has_error: r.flags & FLAG_PARSE_ERROR != 0,
             annotations: self.annotation_flags(r),
@@ -563,6 +624,110 @@ impl Database {
             }
         }
         annot::summary(&entry[p..])
+    }
+
+    /// Ouvertures reconnues d'une partie (aucune tant que l'index n'est pas construit).
+    pub fn game_opening(&self, id: u64) -> openings::GameOpening {
+        self.openings.as_ref().map(|o| o.get(id)).unwrap_or_default()
+    }
+
+    /// Code ECO du tag, sinon celui déduit des coups (0 si aucun).
+    pub fn effective_eco(&self, id: u64, r: &IndexRecord) -> u16 {
+        if r.eco != 0 { r.eco } else { openings::table().deduced_eco(self.game_opening(id)) }
+    }
+
+    /// Index des positions, s'il est construit et à jour.
+    pub fn position_index(&self) -> Option<&PositionIndex> {
+        self.positions.as_ref()
+    }
+
+    /// L'index des positions et les ouvertures couvrent toutes les parties.
+    pub fn position_index_ready(&self) -> bool {
+        self.positions.is_some() && self.openings.is_some()
+    }
+
+    /// Ce qu'il faut pour construire l'index hors du verrou de la base (voir [`positions::build`]).
+    pub fn index_input(&self) -> Result<BuildInput> {
+        let mut stmt = self.conn.prepare("SELECT game_id, fen FROM game_fen WHERE game_id < ?1")?;
+        let fens = stmt
+            .query_map([self.count as i64], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+        Ok(BuildInput { dir: self.dir.clone(), games: self.count, version: self.content_version, fens })
+    }
+
+    /// Met en place l'index construit par [`positions::build`] dans le dossier de la base.
+    pub fn install_position_index(&mut self) -> Result<()> {
+        self.positions = None;
+        self.openings = None;
+        positions::commit(&self.dir)?;
+        self.load_indexes();
+        Ok(())
+    }
+
+    /// Supprime l'index des positions et les ouvertures reconnues (fenêtre Maintenance).
+    pub fn delete_position_index(&mut self) -> Result<()> {
+        self.positions = None;
+        self.openings = None;
+        positions::remove(&self.dir)
+    }
+
+    /// État des fichiers de l'index, à jour ou non (fenêtre Maintenance).
+    pub fn index_status(&self) -> positions::IndexStatus {
+        positions::status(&self.dir, self.count, self.content_version, self.position_index_ready())
+    }
+
+    /// Ce qu'il faut pour vérifier la base hors de son verrou (voir [`verify::verify`]).
+    pub fn verify_input(&self) -> Result<verify::VerifyInput> {
+        let index = self.index_input()?;
+        Ok(verify::VerifyInput {
+            index,
+            names: [self.players.len() as u32, self.events.len() as u32, self.sites.len() as u32],
+            index_ready: self.position_index_ready(),
+        })
+    }
+
+    /// Construit l'index des positions et l'installe (tests, outils de mesure).
+    pub fn build_position_index(
+        &mut self,
+        depth: u16,
+        threads: usize,
+        progress: &(dyn Fn(u64, u64) + Sync),
+    ) -> Result<BuildReport> {
+        let input = self.index_input()?;
+        let report = positions::build(&input, &self.dir, depth, threads, progress)?;
+        self.install_position_index()?;
+        Ok(report)
+    }
+
+    /// Parties dont la ligne principale atteint la position `fen` (transpositions
+    /// comprises), croissantes. Erreur si la FEN est invalide ; `None` si l'index
+    /// n'est pas construit.
+    pub fn position_hits(&self, fen: &str) -> Result<Option<Vec<Hit>>> {
+        let pos = parser::position_from_fen(fen).map_err(|e| DbError::Corrupt(format!("position invalide : {e}")))?;
+        let Some(index) = &self.positions else { return Ok(None) };
+        let hash = openings::hash(&pos);
+        let mut hits = index.lookup(hash);
+        if hash == openings::hash(&Default::default()) {
+            // La position initiale n'est pas notée : toutes les parties sans FEN y passent.
+            let mut all: Vec<Hit> = self
+                .records()
+                .filter(|(_, r)| r.flags & FLAG_HAS_FEN == 0)
+                .map(|(id, _)| Hit { game: id, ply: 0 })
+                .collect();
+            all.extend(hits);
+            all.sort_unstable_by_key(|h| (h.game, h.ply));
+            all.dedup_by_key(|h| h.game);
+            return Ok(Some(all));
+        }
+        positions::verify(&mut hits, hash, |game, ply| {
+            let rec = self.record(game as u64)?;
+            let start = match rec.flags & FLAG_HAS_FEN {
+                0 => Default::default(),
+                _ => parser::position_from_fen(&self.fen(game as u64).ok()??).ok()?,
+            };
+            positions::hash_at(start, self.raw_moves(&rec).ok()?, ply)
+        });
+        Ok(Some(hits))
     }
 
     pub fn header(&self, id: u64) -> Option<GameHeader> {
@@ -847,6 +1012,33 @@ mod tests {
         // Réimport de l'export : même contenu.
         db.import_pgn(out.as_bytes(), |_| {}).unwrap();
         assert_eq!(db.export_pgn(1).unwrap(), out);
+    }
+
+    #[test]
+    fn tampon_de_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        assert_eq!(db.content_version(), 0);
+        db.import_pgn(PGN_A, |_| {}).unwrap();
+        assert_eq!(db.content_version(), 1);
+        db.import_pgn(&b""[..], |_| {}).unwrap(); // aucune partie : pas de changement
+        assert_eq!(db.content_version(), 1);
+        db.build_position_index(positions::DEFAULT_DEPTH, 1, &|_, _| {}).unwrap();
+        assert!(db.position_index_ready());
+        drop(db);
+        // Même nombre de parties mais contenu modifié (simulé) : l'index est périmé.
+        let db = Database::open(dir.path()).unwrap();
+        assert!(db.position_index_ready());
+        db.conn.execute("UPDATE meta SET value = '7' WHERE key = 'content_version'", []).unwrap();
+        drop(db);
+        let mut db = Database::open(dir.path()).unwrap();
+        assert!(!db.position_index_ready());
+        assert!(db.index_status().reason.unwrap().contains("modifiée"));
+        db.build_position_index(positions::DEFAULT_DEPTH, 1, &|_, _| {}).unwrap();
+        assert!(db.position_index_ready());
+        db.delete_position_index().unwrap();
+        assert!(!db.position_index_ready());
+        assert!(!db.index_status().present);
     }
 
     #[test]

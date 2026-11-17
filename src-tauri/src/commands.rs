@@ -15,8 +15,17 @@
 //! await invoke('open_game_window', { base, id: 42 });
 //! await invoke('legal_moves', { fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' });
 //! await invoke('check_position', { fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1' });
+//! await invoke('build_position_index', { base });
+//! await invoke('get_index_status', { base });
+//! await invoke('rebuild_position_index', { base });
+//! await invoke('delete_position_index', { base });
+//! await invoke('verify_base', { base });
+//! await invoke('search_position', { base, fen: 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2' });
+//! await invoke('get_games', { base, query: { position: fen }, offset: 0, limit: 200 });
 //! ```
-//! Évènements : `import-progress` (voir [`ImportProgressEvent`]), `library-changed`
+//! Évènements : `import-progress` (voir [`ImportProgressEvent`]), `index-progress`
+//! (construction de l'index des positions, voir [`IndexProgressEvent`]), `verify-progress`
+//! (vérification d'une base, même forme), `library-changed`
 //! (la liste des bases a changé) et `base-changed` (des parties ont été ajoutées
 //! à une base ; la charge utile est son chemin).
 //!
@@ -27,22 +36,26 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State, Window};
 
 use crate::library::{self, BaseSummary, Library, LibraryView, Location};
 use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow};
-use crate::storage::query::{GameQuery, QueryCache};
+use crate::storage::positions::{self, BuildReport, IndexStatus};
+use crate::storage::verify::{self, VerifyReport};
+use crate::storage::query::{GameQuery, QueryCache, Score};
 use crate::storage::{Database, DbError, Game, GameHeader, ImportProgress, ImportReport};
 use crate::windows::{self, Windows};
 
 pub const IMPORT_PROGRESS_EVENT: &str = "import-progress";
 pub const LIBRARY_CHANGED_EVENT: &str = "library-changed";
 pub const BASE_CHANGED_EVENT: &str = "base-changed";
+pub const INDEX_PROGRESS_EVENT: &str = "index-progress";
+pub const VERIFY_PROGRESS_EVENT: &str = "verify-progress";
 pub const MAX_PAGE_SIZE: usize = 1000;
 
 /// Une base ouverte : la base elle-même et le cache de sa liste de parties.
@@ -53,6 +66,9 @@ pub struct OpenBase {
     pub player_cache: Mutex<PlayerCache>,
     /// Un import est en cours : les lectures sont refusées au lieu d'attendre sa fin.
     pub importing: AtomicBool,
+    /// Construction de l'index des positions, vérification ou suppression : une seule à
+    /// la fois, et jamais pendant un import (qui agrandit les fichiers qu'elles lisent).
+    pub indexing: Mutex<()>,
     /// Message à afficher à l'ouverture (base d'un ancien format mise de côté).
     pub notice: Option<String>,
 }
@@ -141,6 +157,7 @@ fn base(state: &AppState, path: &str) -> CmdResult<Arc<OpenBase>> {
         query_cache: Mutex::default(),
         player_cache: Mutex::default(),
         importing: AtomicBool::new(false),
+        indexing: Mutex::default(),
         notice,
     });
     bases.insert(dir, open.clone());
@@ -271,6 +288,8 @@ pub struct DatabaseInfo {
     pub players: usize,
     pub events: usize,
     pub notice: Option<String>,
+    /// L'index des positions (et les ouvertures reconnues) couvre toutes les parties.
+    pub position_index: bool,
 }
 
 #[tauri::command]
@@ -284,6 +303,7 @@ pub async fn get_database_info(state: State<'_, AppState>, base: String) -> CmdR
         players: db.player_count(),
         events: db.event_count(),
         notice: open.notice.clone(),
+        position_index: db.position_index_ready(),
     })
 }
 
@@ -299,7 +319,13 @@ pub struct ImportProgressEvent {
 
 /// Importe un fichier PGN à la suite de la base `base`.
 #[tauri::command]
-pub async fn import_pgn(app: AppHandle, state: State<'_, AppState>, base: String, path: String) -> CmdResult<ImportReport> {
+pub async fn import_pgn(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base: String,
+    path: String,
+    index: Option<bool>,
+) -> CmdResult<ImportReport> {
     let open = self::base(&state, &base)?;
     let file = File::open(&path).map_err(|e| format!("Impossible d'ouvrir « {path} » : {e}"))?;
     let total_bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
@@ -310,16 +336,27 @@ pub async fn import_pgn(app: AppHandle, state: State<'_, AppState>, base: String
         if open.importing.swap(true, Ordering::AcqRel) {
             return Err(IMPORT_BUSY.to_owned());
         }
-        let _importing = Importing(&open.importing);
-        // Attend la fin des lectures en cours ; les suivantes seront refusées.
-        let mut db = lock(&open.db);
-        db.import_pgn(file, |progress| {
-            let _ = emitter.emit(
-                IMPORT_PROGRESS_EVENT,
-                ImportProgressEvent { base: base_path.clone(), progress: progress.clone(), total_bytes },
-            );
-        })
-        .map_err(|e| e.to_string())
+        let report = {
+            let _importing = Importing(&open.importing);
+            // Une construction d'index lit les fichiers que l'import agrandit : attendre sa fin.
+            let _indexing = lock(&open.indexing);
+            // Attend la fin des lectures en cours ; les suivantes seront refusées.
+            let mut db = lock(&open.db);
+            db.import_pgn(file, |progress| {
+                let _ = emitter.emit(
+                    IMPORT_PROGRESS_EVENT,
+                    ImportProgressEvent { base: base_path.clone(), progress: progress.clone(), total_bytes },
+                );
+            })
+            .map_err(|e| e.to_string())?
+        };
+        let _ = emitter.emit(BASE_CHANGED_EVENT, base_path.clone());
+        // Index des positions des nouvelles parties (sauf si l'utilisateur l'a désactivé
+        // dans les Paramètres) ; la liste reste consultable pendant ce temps.
+        if index.unwrap_or(true) {
+            ensure_position_index(&emitter, &open, &base_path, false)?;
+        }
+        Ok(report)
     })
     .await
     .map_err(|e| format!("Tâche d'import interrompue : {e}"))??;
@@ -335,7 +372,11 @@ pub struct GamesPage {
     pub total: u64,
     pub offset: u64,
     pub games: Vec<GameHeader>,
+    /// Score Blancs / nulle / Noirs des parties de la liste, quand elle est filtrée par position.
+    pub score: Option<Score>,
 }
+
+pub const INDEX_MISSING: &str = "L'index des positions de cette base n'est pas encore construit.";
 
 /// Tranche `[offset, offset + limit)` de la liste filtrée et triée (au plus 1000 lignes).
 /// La requête complète est mise en cache : faire défiler la liste ne relance ni
@@ -351,11 +392,19 @@ pub async fn get_games(
     let limit = limit.clamp(1, MAX_PAGE_SIZE);
     let open = self::base(&state, &base)?;
     let db = lock_db(&open)?;
-    let ids = lock(&open.query_cache).run(&db, &query.unwrap_or_default());
+    let query = query.unwrap_or_default();
+    if let Some(fen) = &query.position {
+        crate::parser::position_from_fen(fen).map_err(|e| format!("Position invalide : {e}"))?;
+        if db.position_index().is_none() {
+            return Err(INDEX_MISSING.into());
+        }
+    }
+    let ids = lock(&open.query_cache).run(&db, &query);
     let start = (offset as usize).min(ids.len());
     let end = start.saturating_add(limit).min(ids.len());
     let games = ids[start..end].iter().filter_map(|&id| db.header(id as u64)).collect();
-    Ok(GamesPage { total: ids.len() as u64, offset, games })
+    let score = query.position.is_some().then(|| Score::of(&db, &ids));
+    Ok(GamesPage { total: ids.len() as u64, offset, games, score })
 }
 
 /// Partie complète (en-tête, FEN de départ éventuelle, arbre des coups).
@@ -405,6 +454,163 @@ pub async fn get_player(state: State<'_, AppState>, base: String, id: u32) -> Cm
     detail.ok_or_else(|| format!("Joueur introuvable (n° {id})."))
 }
 
+// --- Index des positions ---
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexProgressEvent {
+    pub base: String,
+    /// Parties traitées et total ; `finished` à la fin (index en place ou abandonné).
+    pub done: u64,
+    pub total: u64,
+    pub finished: bool,
+}
+
+/// Construit l'index des positions de la base s'il manque ou n'est plus à jour (base
+/// d'avant l'étape 15, import). La base n'est verrouillée qu'au début et à la fin : la
+/// liste reste consultable pendant la construction. `None` si l'index était à jour.
+fn ensure_position_index(app: &AppHandle, open: &OpenBase, base: &str, force: bool) -> CmdResult<Option<BuildReport>> {
+    let _building = lock(&open.indexing);
+    let input = {
+        let db = lock_db(open)?;
+        if db.position_index_ready() && !force {
+            return Ok(None);
+        }
+        db.index_input().map_err(|e| e.to_string())?
+    };
+    let total = input.games;
+    let last = AtomicU64::new(u64::MAX);
+    let emit = |done: u64, finished: bool| {
+        let _ = app.emit(INDEX_PROGRESS_EVENT, IndexProgressEvent { base: base.to_owned(), done, total, finished });
+    };
+    emit(0, false);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let built = positions::build(&input, &input.dir, positions::DEFAULT_DEPTH, threads, &|done, total| {
+        // Un évènement par pour cent au plus.
+        let pct = done * 100 / total.max(1);
+        if last.swap(pct, Ordering::Relaxed) != pct {
+            emit(done, false);
+        }
+    });
+    let result = built.map_err(|e| format!("Construction de l'index des positions impossible : {e}")).and_then(|report| {
+        let mut db = lock_db(open)?;
+        db.install_position_index().map_err(|e| e.to_string())?;
+        // Les listes en cache ignoraient les codes ECO déduits (tri par ECO).
+        *lock(&open.query_cache) = QueryCache::default();
+        Ok(Some(report))
+    });
+    emit(total, true);
+    if result.is_ok() {
+        // Les noms d'ouvertures et les codes ECO déduits apparaissent dans les listes.
+        let _ = app.emit(BASE_CHANGED_EVENT, base.to_owned());
+    }
+    result
+}
+
+/// Construit l'index des positions de la base s'il le faut (évènements `index-progress`).
+#[tauri::command]
+pub async fn build_position_index(app: AppHandle, state: State<'_, AppState>, base: String) -> CmdResult<Option<BuildReport>> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || ensure_position_index(&app, &open, &base, false))
+        .await
+        .map_err(|e| format!("Construction de l'index interrompue : {e}"))?
+}
+
+/// État de l'index des positions de la base (fenêtre Maintenance).
+#[tauri::command]
+pub async fn get_index_status(state: State<'_, AppState>, base: String) -> CmdResult<IndexStatus> {
+    let open = self::base(&state, &base)?;
+    let db = lock_db(&open)?;
+    Ok(db.index_status())
+}
+
+/// Reconstruit l'index des positions même s'il est à jour (fenêtre Maintenance).
+#[tauri::command]
+pub async fn rebuild_position_index(app: AppHandle, state: State<'_, AppState>, base: String) -> CmdResult<Option<BuildReport>> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || ensure_position_index(&app, &open, &base, true))
+        .await
+        .map_err(|e| format!("Construction de l'index interrompue : {e}"))?
+}
+
+/// Supprime l'index des positions de la base pour libérer de la place ; il sera
+/// reconstruit à la prochaine ouverture de la base (si la construction automatique est
+/// activée) ou à la première recherche de position.
+#[tauri::command]
+pub async fn delete_position_index(app: AppHandle, state: State<'_, AppState>, base: String) -> CmdResult<()> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _building = lock(&open.indexing);
+        let mut db = lock_db(&open)?;
+        db.delete_position_index().map_err(|e| format!("Impossible de supprimer l'index : {e}"))?;
+        *lock(&open.query_cache) = QueryCache::default();
+        drop(db);
+        let _ = app.emit(BASE_CHANGED_EVENT, base);
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Suppression interrompue : {e}"))?
+}
+
+/// Vérifie toutes les parties de la base et, s'il est à jour, l'index des positions
+/// (évènements `verify-progress`). La liste reste consultable pendant ce temps.
+#[tauri::command]
+pub async fn verify_base(app: AppHandle, state: State<'_, AppState>, base: String) -> CmdResult<VerifyReport> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _busy = lock(&open.indexing);
+        let input = lock_db(&open)?.verify_input().map_err(|e| e.to_string())?;
+        let total = input.index.games;
+        let last = AtomicU64::new(u64::MAX);
+        let emit = |done: u64, finished: bool| {
+            let _ = app.emit(VERIFY_PROGRESS_EVENT, IndexProgressEvent { base: base.clone(), done, total, finished });
+        };
+        emit(0, false);
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let report = verify::verify(&input, threads, &|done, total| {
+            let pct = done * 100 / total.max(1);
+            if last.swap(pct, Ordering::Relaxed) != pct {
+                emit(done, false);
+            }
+        });
+        emit(total, true);
+        report.map_err(|e| format!("Vérification impossible : {e}"))
+    })
+    .await
+    .map_err(|e| format!("Vérification interrompue : {e}"))?
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionSearch {
+    /// Parties de la base qui atteignent la position (transpositions comprises).
+    pub games: u64,
+    pub score: Score,
+    /// Profondeur de l'index : une position atteinte plus tard n'est pas trouvée.
+    pub depth: u16,
+    pub elapsed_ms: f64,
+}
+
+/// Parties de la base qui atteignent la position `fen`, avec leur score. Construit
+/// l'index d'abord s'il manque. La liste filtrée se lit avec `get_games` et `query.position`.
+#[tauri::command]
+pub async fn search_position(app: AppHandle, state: State<'_, AppState>, base: String, fen: String) -> CmdResult<PositionSearch> {
+    crate::parser::position_from_fen(&fen).map_err(|e| format!("Position invalide : {e}"))?;
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        ensure_position_index(&app, &open, &base, false)?;
+        let db = lock_db(&open)?;
+        let t = Instant::now();
+        let hits = db.position_hits(&fen).map_err(|e| e.to_string())?.ok_or(INDEX_MISSING)?;
+        let ids: Vec<u32> = hits.iter().map(|h| h.game).collect();
+        let score = Score::of(&db, &ids);
+        let depth = db.position_index().map_or(0, |i| i.depth());
+        Ok(PositionSearch { games: ids.len() as u64, score, depth, elapsed_ms: t.elapsed().as_secs_f64() * 1000.0 })
+    })
+    .await
+    .map_err(|e| format!("Recherche interrompue : {e}"))?
+}
+
 // --- Échiquier ---
 
 /// Coups légaux d'une position, avec le SAN et la FEN atteinte (échiquier interactif).
@@ -430,6 +636,7 @@ mod tests {
             query_cache: Mutex::default(),
             player_cache: Mutex::default(),
             importing: AtomicBool::new(false),
+            indexing: Mutex::default(),
             notice: None,
         })
     }

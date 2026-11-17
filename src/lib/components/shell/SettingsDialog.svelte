@@ -127,6 +127,19 @@
         </div>
       </fieldset>
 
+      <fieldset>
+        <legend>Bases</legend>
+        <label class="check">
+          <input type="checkbox" bind:checked={settings.autoIndex} />
+          Construire l'index des positions automatiquement
+        </label>
+        <p class="muted hint">
+          À l'ouverture d'une base et après chaque import. L'index sert à la recherche de position et aux noms
+          d'ouvertures ; il occupe environ 400 Mo par million de parties. Désactivé, il se construit à la première
+          recherche de position ou depuis Fichier › Maintenance de la base.
+        </p>
+      </fieldset>
+
       <p class="muted hint">La taille de l'échiquier se règle en déplaçant les séparateurs entre les panneaux.</p>
     </div>
 

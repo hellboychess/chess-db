@@ -1,0 +1,261 @@
+//! Noms d'ouvertures, reconnus par position (insensibles aux transpositions).
+//!
+//! - `data/openings/lichess.tsv` : environ 3 900 lignes « ECO, nom, coups » du dépôt
+//!   lichess-org/chess-openings (domaine public). Chaque ligne est rejouée et la
+//!   position atteinte est indexée par son hash Zobrist.
+//! - `data/openings/lichess_fr.tsv` : traduction française des noms lichess
+//!   (« nom anglais, nom français ») ; un nom absent reste en anglais.
+//!
+//! L'ouverture d'une partie est la dernière position de sa ligne principale présente
+//! dans la table (calculée avec l'index des positions, voir [`super::positions`]).
+//! Les numéros d'ouvertures ne dépendent que des coups de la table : corriger un nom
+//! ou une traduction ne demande pas de reconstruire l'index.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use serde::Serialize;
+use shakmaty::san::San;
+use shakmaty::zobrist::Zobrist64;
+use shakmaty::{Chess, EnPassantMode, Position};
+
+use crate::parser::fields;
+
+const LICHESS: &str = include_str!("../../data/openings/lichess.tsv");
+const LICHESS_FR: &str = include_str!("../../data/openings/lichess_fr.tsv");
+
+/// Une ligne de la table lichess.
+#[derive(Debug)]
+pub struct Opening {
+    /// Code ECO 1..=500 (voir [`fields::parse_eco`]).
+    pub eco: u16,
+    /// Nom lichess, en anglais.
+    pub name: String,
+    /// Nombre de demi-coups de la ligne.
+    pub plies: u16,
+}
+
+/// Ouverture reconnue d'une partie : numéro de sa ligne dans la table (0 = aucune).
+/// 2 octets par partie dans `openings.bin`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GameOpening {
+    pub id: u16,
+}
+
+/// Ce que l'interface affiche : « nom (ECO) ».
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OpeningInfo {
+    /// Nom traduit, sinon nom lichess anglais ; vide si aucune ligne reconnue.
+    pub name: String,
+    /// Nom lichess d'origine quand `name` est une traduction, sinon vide.
+    pub detail: String,
+}
+
+pub struct OpeningTable {
+    /// `openings[id - 1]`.
+    openings: Vec<Opening>,
+    by_hash: HashMap<u64, u16>,
+    /// Nom anglais → nom français.
+    french: HashMap<String, String>,
+    /// Empreinte des coups de la table : un `openings.bin` construit avec d'autres
+    /// lignes doit être recalculé (les numéros d'ouvertures ont changé).
+    pub fingerprint: u64,
+    /// Ligne la plus longue, en demi-coups : inutile de chercher plus loin dans une partie.
+    pub max_plies: u16,
+}
+
+/// Hash Zobrist 64 bits d'une position (sans les compteurs de coups ; prise en
+/// passant seulement si elle est jouable, pour que les transpositions se rejoignent).
+#[inline]
+pub fn hash(pos: &Chess) -> u64 {
+    pos.zobrist_hash::<Zobrist64>(EnPassantMode::Legal).0
+}
+
+/// Empreinte FNV-1a, stable d'une version du programme à l'autre.
+pub fn fnv1a(parts: &[&[u8]]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for p in parts {
+        for &b in *p {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
+/// Retire d'un nom « A, B, C » une partie identique à celle qui la précède, sans
+/// compter les majuscules, les tirets et les espaces : « Gambit dame refusé,
+/// gambit-dame refusé, variante classique » → « Gambit dame refusé, variante classique ».
+pub fn without_repeats(name: &str) -> String {
+    let key = |s: &str| -> String {
+        s.to_lowercase().split(|c: char| c == '-' || c.is_whitespace()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in name.split(", ") {
+        if parts.last().is_none_or(|prev| key(prev) != key(part)) {
+            parts.push(part);
+        }
+    }
+    parts.join(", ")
+}
+
+impl OpeningTable {
+    fn load() -> OpeningTable {
+        let mut openings = Vec::new();
+        let mut by_hash = HashMap::new();
+        let mut max_plies = 0;
+        let mut moves_fp: u64 = fnv1a(&[]);
+        for line in LICHESS.lines().skip(1) {
+            let mut cols = line.split('\t');
+            let (Some(eco), Some(name), Some(moves)) = (cols.next(), cols.next(), cols.next()) else { continue };
+            let mut pos = Chess::default();
+            let mut plies = 0u16;
+            let mut ok = true;
+            for tok in moves.split_whitespace() {
+                if tok.ends_with('.') {
+                    continue; // numéro de coup
+                }
+                match tok.parse::<San>().ok().and_then(|s| s.to_move(&pos).ok()) {
+                    Some(m) => {
+                        pos.play_unchecked(m);
+                        plies += 1;
+                    }
+                    None => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if !ok || plies == 0 {
+                continue;
+            }
+            moves_fp = fnv1a(&[&moves_fp.to_le_bytes(), moves.as_bytes()]);
+            openings.push(Opening { eco: fields::parse_eco(eco), name: name.to_owned(), plies });
+            max_plies = max_plies.max(plies);
+            // Deux lignes qui transposent : la première (la plus générale) garde la position.
+            by_hash.entry(hash(&pos)).or_insert(openings.len() as u16);
+        }
+        let french = LICHESS_FR
+            .lines()
+            .skip(1)
+            .filter_map(|l| l.split_once('\t'))
+            .filter(|(_, fr)| !fr.trim().is_empty())
+            .map(|(en, fr)| (en.to_owned(), without_repeats(fr.trim())))
+            .collect();
+        OpeningTable { openings, by_hash, french, fingerprint: moves_fp, max_plies }
+    }
+
+    /// Ligne qui aboutit à cette position (hash de [`hash`]).
+    #[inline]
+    pub fn lookup(&self, hash: u64) -> Option<u16> {
+        self.by_hash.get(&hash).copied()
+    }
+
+    pub fn get(&self, id: u16) -> Option<&Opening> {
+        id.checked_sub(1).and_then(|i| self.openings.get(i as usize))
+    }
+
+    /// Code ECO déduit de la position, 0 si aucune ligne reconnue.
+    pub fn deduced_eco(&self, o: GameOpening) -> u16 {
+        self.get(o.id).map_or(0, |x| x.eco)
+    }
+
+    /// Noms à afficher : la traduction si elle existe, sinon le nom lichess.
+    pub fn info(&self, o: GameOpening) -> OpeningInfo {
+        let Some(x) = self.get(o.id) else { return OpeningInfo::default() };
+        match self.french.get(&x.name) {
+            Some(fr) => OpeningInfo { name: fr.clone(), detail: x.name.clone() },
+            None => OpeningInfo { name: x.name.clone(), detail: String::new() },
+        }
+    }
+
+    /// Lignes de la table, et noms traduits.
+    pub fn len(&self) -> (usize, usize) {
+        (self.openings.len(), self.french.len())
+    }
+}
+
+/// La table, chargée au premier usage (quelques millisecondes).
+pub fn table() -> &'static OpeningTable {
+    static TABLE: OnceLock<OpeningTable> = OnceLock::new();
+    TABLE.get_or_init(OpeningTable::load)
+}
+
+/// Ouverture reconnue le long d'une suite de positions (hash par demi-coup) : la
+/// dernière position présente dans la table.
+pub fn recognize(hashes: impl IntoIterator<Item = u64>) -> GameOpening {
+    let t = table();
+    let mut found = GameOpening::default();
+    for h in hashes.into_iter().take(t.max_plies as usize + 1) {
+        if let Some(id) = t.lookup(h) {
+            found.id = id;
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(sans: &[&str]) -> Vec<u64> {
+        let mut pos = Chess::default();
+        let mut out = vec![hash(&pos)];
+        for s in sans {
+            let m = s.parse::<San>().unwrap().to_move(&pos).unwrap();
+            pos.play_unchecked(m);
+            out.push(hash(&pos));
+        }
+        out
+    }
+
+    #[test]
+    fn table_chargee() {
+        let t = table();
+        assert!(t.len().0 > 3000, "{:?}", t.len());
+        assert!(t.max_plies >= 20 && t.max_plies < 60, "{}", t.max_plies);
+    }
+
+    #[test]
+    fn noms_sans_doublon() {
+        assert_eq!(
+            without_repeats("Gambit dame refusé, gambit-dame refusé, variante classique"),
+            "Gambit dame refusé, variante classique"
+        );
+        assert_eq!(without_repeats("Défense indienne, système de Londres"), "Défense indienne, système de Londres");
+        assert_eq!(without_repeats("Partie espagnole"), "Partie espagnole");
+    }
+
+    #[test]
+    fn variante_nommee_par_position() {
+        let t = table();
+        let trompo = recognize(line(&["d4", "Nf6", "Bg5"]));
+        assert_eq!(t.get(trompo.id).unwrap().name, "Trompowsky Attack");
+        assert_eq!(fields::format_eco(t.deduced_eco(trompo)), "A45");
+        let london = recognize(line(&["d4", "Nf6", "Bf4"]));
+        assert!(t.get(london.id).unwrap().name.contains("London System"), "{}", t.get(london.id).unwrap().name);
+    }
+
+    #[test]
+    fn transposition_reconnue() {
+        let t = table();
+        let a = recognize(line(&["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"]));
+        let b = recognize(line(&["e4", "c5", "Nf3", "d6", "Nc3", "a6", "d4", "cxd4", "Nxd4", "Nf6"]));
+        assert_eq!(a, b);
+        assert_eq!(t.get(a.id).unwrap().name, "Sicilian Defense: Najdorf Variation");
+        assert_eq!(fields::format_eco(t.deduced_eco(a)), "B90");
+    }
+
+    #[test]
+    fn traduction_si_presente() {
+        let t = table();
+        let najdorf = recognize(line(&["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"]));
+        let info = t.info(najdorf);
+        match t.french.get("Sicilian Defense: Najdorf Variation") {
+            Some(fr) => assert_eq!(info, OpeningInfo { name: fr.clone(), detail: "Sicilian Defense: Najdorf Variation".into() }),
+            None => assert_eq!(info, OpeningInfo { name: "Sicilian Defense: Najdorf Variation".into(), detail: String::new() }),
+        }
+        assert_eq!(t.info(GameOpening::default()), OpeningInfo::default());
+    }
+}

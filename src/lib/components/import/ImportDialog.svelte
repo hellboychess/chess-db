@@ -2,10 +2,11 @@
   // Import d'un fichier PGN : choix du fichier, progression, puis bilan.
   // La boîte est modale pendant l'import : le backend refuse les autres
   // commandes tant qu'il écrit dans la base.
-  import { importPgn, pickPgnFile } from "$lib/api";
+  import { importPgn, onIndexProgress, pickPgnFile } from "$lib/api";
+  import { settings } from "$lib/settings.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import ProgressBar from "$lib/components/ui/ProgressBar.svelte";
-  import type { ImportProgress, ImportReport } from "$lib/chess/types";
+  import type { ImportProgress, ImportReport, IndexProgress } from "$lib/chess/types";
 
   type Props = {
     /** Appelé dès que l'import est terminé (même partiellement) : la base a changé. */
@@ -33,6 +34,15 @@
 
   let target = $state({ base: "", name: "" });
 
+  // Après l'import, l'index des positions est reconstruit : son avancement s'affiche ici.
+  let indexing = $state<IndexProgress | null>(null);
+  $effect(() => {
+    const stop = onIndexProgress((p) => {
+      if (phase.kind === "running" && p.base === target.base) indexing = p.finished ? null : p;
+    });
+    return () => void stop.then((f) => f());
+  });
+
   /**
    * Demande un fichier puis l'importe dans la base `base` (nommée `name` dans
    * les messages). Sans effet si un import est déjà en cours.
@@ -51,11 +61,18 @@
     const file = fileName(path);
     target = { base, name };
     phase = { kind: "running", file, progress: null };
+    indexing = null;
     dialog.showModal();
     try {
-      const report = await importPgn(base, path, (progress) => {
-        if (phase.kind === "running") phase = { ...phase, progress };
-      });
+      const report = await importPgn(
+        base,
+        path,
+        (progress) => {
+          if (phase.kind === "running") phase = { ...phase, progress };
+        },
+        settings.autoIndex,
+      );
+      indexing = null;
       phase = { kind: "done", file, report };
       onimported?.(report);
     } catch (e) {
@@ -84,9 +101,13 @@
     return { share, rate, remaining };
   });
 
+  const indexPct = $derived(indexing ? Math.floor((indexing.done * 100) / Math.max(1, indexing.total)) : null);
+
   $effect(() => {
     status = running
-      ? `Import de ${running.file}${stats?.share != null ? ` : ${Math.floor(stats.share * 100)} %` : "…"}`
+      ? indexPct !== null
+        ? `Index des positions : ${indexPct} %`
+        : `Import de ${running.file}${stats?.share != null ? ` : ${Math.floor(stats.share * 100)} %` : "…"}`
       : "";
   });
 </script>
@@ -105,7 +126,11 @@
       <dt>Temps restant</dt>
       <dd>{stats?.remaining != null ? `environ ${duration(stats.remaining)}` : "estimation…"}</dd>
     </dl>
-    <p class="muted">La liste se met à jour à la fin de l'import.</p>
+    {#if indexPct !== null}
+      <p>Parties enregistrées. Construction de l'index des positions : {indexPct} %</p>
+    {:else}
+      <p class="muted">La liste se met à jour à la fin de l'import.</p>
+    {/if}
   {:else if phase.kind === "done"}
     {@const r = phase.report}
     <h2 id="import-title">{r.fatal ? "Import interrompu" : "Import terminé"}</h2>

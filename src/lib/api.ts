@@ -14,12 +14,16 @@ import type {
   GamesPage,
   GameWindowParams,
   ImportProgress,
+  IndexProgress,
+  IndexStatus,
   ImportReport,
   LibraryView,
   PlayerDetail,
   PlayerQuery,
   PlayersPage,
   PositionMoves,
+  PositionSearch,
+  VerifyReport,
 } from "$lib/chess/types";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -125,8 +129,14 @@ async function on<T>(event: string, handler: (payload: T) => void): Promise<() =
 export const onLibraryChanged = (handler: () => void) => on("library-changed", handler);
 /** Une fenêtre s'est ouverte, fermée ou a changé de titre. */
 export const onWindowsChanged = (handler: () => void) => on("windows-changed", handler);
-/** Des parties ont été ajoutées à une base (son chemin). */
+/** Des parties ont été ajoutées à une base (son chemin), ou son index des positions est prêt. */
 export const onBaseChanged = (handler: (base: string) => void) => on<string>("base-changed", handler);
+
+/** Avancement de la construction de l'index des positions d'une base (toutes les bases). */
+export async function onIndexProgress(handler: (p: IndexProgress) => void): Promise<() => void> {
+  if (inTauri) return on<IndexProgress>("index-progress", handler);
+  return (await mock()).onIndexProgress(handler);
+}
 
 // --- Contenu d'une base ---
 
@@ -155,6 +165,60 @@ export async function getPlayers(base: string, query: PlayerQuery, offset: numbe
 export async function getPlayer(base: string, id: number): Promise<PlayerDetail> {
   if (inTauri) return invoke<PlayerDetail>("get_player", { base, id });
   return (await mock()).getPlayer(base, id);
+}
+
+// --- Index des positions ---
+
+/**
+ * Construit l'index des positions de la base s'il manque ou n'est plus à jour
+ * (bases d'avant l'étape 15) ; l'avancement arrive par `onIndexProgress`.
+ */
+export async function buildPositionIndex(base: string): Promise<void> {
+  if (inTauri) {
+    await invoke("build_position_index", { base });
+    return;
+  }
+  return (await mock()).buildPositionIndex(base);
+}
+
+/** État de l'index des positions (fenêtre Maintenance). */
+export async function getIndexStatus(base: string): Promise<IndexStatus> {
+  if (inTauri) return invoke<IndexStatus>("get_index_status", { base });
+  return (await mock()).getIndexStatus(base);
+}
+
+/** Reconstruit l'index même s'il est à jour ; l'avancement arrive par `onIndexProgress`. */
+export async function rebuildPositionIndex(base: string): Promise<void> {
+  if (inTauri) {
+    await invoke("rebuild_position_index", { base });
+    return;
+  }
+  return (await mock()).buildPositionIndex(base, true);
+}
+
+/** Supprime l'index des positions (il sera reconstruit plus tard). */
+export async function deletePositionIndex(base: string): Promise<void> {
+  if (inTauri) return invoke("delete_position_index", { base });
+  return (await mock()).deletePositionIndex(base);
+}
+
+/** Vérifie toutes les parties de la base (et l'index s'il est à jour). */
+export async function verifyBase(base: string, onProgress: (p: IndexProgress) => void): Promise<VerifyReport> {
+  if (!inTauri) return (await mock()).verifyBase(base, onProgress);
+  const stop = await on<IndexProgress>("verify-progress", (p) => {
+    if (p.base === base) onProgress(p);
+  });
+  try {
+    return await invoke<VerifyReport>("verify_base", { base });
+  } finally {
+    stop();
+  }
+}
+
+/** Parties de la base qui atteignent la position, avec leur score (construit l'index au besoin). */
+export async function searchPosition(base: string, fen: string): Promise<PositionSearch> {
+  if (inTauri) return invoke<PositionSearch>("search_position", { base, fen });
+  return (await mock()).searchPosition(base, fen);
 }
 
 // --- Échiquier ---
@@ -204,11 +268,15 @@ export async function revealFolder(path: string): Promise<void> {
   await revealItemInDir(path);
 }
 
-/** Importe un fichier PGN à la suite de la base `base` ; `onProgress` suit l'avancement. */
+/**
+ * Importe un fichier PGN à la suite de la base `base` ; `onProgress` suit l'avancement.
+ * Avec `index`, l'index des positions est ensuite reconstruit (avancement : `onIndexProgress`).
+ */
 export async function importPgn(
   base: string,
   path: string,
   onProgress: (p: ImportProgress) => void,
+  index = true,
 ): Promise<ImportReport> {
   if (!inTauri) return (await mock()).importPgn(base, path, onProgress);
   const { listen } = await import("@tauri-apps/api/event");
@@ -216,7 +284,7 @@ export async function importPgn(
     if (e.payload.base === base) onProgress(e.payload);
   });
   try {
-    return await invoke<ImportReport>("import_pgn", { base, path });
+    return await invoke<ImportReport>("import_pgn", { base, path, index });
   } finally {
     stop();
   }

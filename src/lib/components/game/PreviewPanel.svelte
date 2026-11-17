@@ -9,14 +9,17 @@
   import { STARTING_FEN } from "$lib/chess/board";
   import { lineFrom } from "$lib/chess/tree";
   import type { Game } from "$lib/chess/types";
+  import { openingLabel, openingTitle } from "$lib/chess/opening";
 
   type Props = {
     game: Game | null;
     /** Message à la place de la partie (chargement, erreur, liste vide). */
     message?: string;
     onopen?: () => void;
+    /** Position affichée et coups qui y mènent (recherche de position), null sans partie. */
+    position?: { fen: string; label: string } | null;
   };
-  let { game, message = "", onopen }: Props = $props();
+  let { game, message = "", onopen, position = $bindable(null) }: Props = $props();
 
   /** Nœuds de la ligne principale, position de départ comprise. */
   const line = $derived(game ? [0, ...lineFrom(game.nodes, 0).filter((n) => n !== 0)] : [0]);
@@ -43,6 +46,20 @@
     };
     wrap.addEventListener("wheel", onWheel, { passive: false });
     return () => wrap.removeEventListener("wheel", onWheel);
+  });
+
+  // Position affichée, pour la recherche de position : « 1.e4 c5 2.Cf3 ».
+  $effect(() => {
+    if (!game || !node) {
+      position = null;
+      return;
+    }
+    const moves = line.slice(1, ply + 1).map((n, i) => {
+      const m = game.nodes[n];
+      const san = figurine(m.san);
+      return m.white ? `${m.number}.${san}` : i === 0 ? `${m.number}…${san}` : san;
+    });
+    position = { fen: node.fen, label: moves.length ? moves.join(" ") : "position de départ" };
   });
 
   const label = $derived(
@@ -105,8 +122,11 @@
       <dd>{known(h.black) || "Inconnu"}<span class="muted tabular">{elo(h.blackElo)}</span></dd>
     </dl>
     <p class="event muted">
-      {[result(h.result), known(h.event), known(h.date.replace(/\.\?\?/g, "")), h.eco].filter(Boolean).join(" · ")}
+      {[result(h.result), known(h.event), known(h.date.replace(/\.\?\?/g, ""))].filter(Boolean).join(" · ")}
     </p>
+    {#if h.eco || h.opening}
+      <p class="event muted" class:deduced={h.ecoDeduced} title={openingTitle(h)}>{openingLabel(h)}</p>
+    {/if}
     {#if line.length > 1}
       <div class="moves" bind:this={movesEl} role="group" aria-label="Coups de la partie">
         {#each line as n, i (n)}
@@ -214,6 +234,9 @@
   }
   .event {
     font-size: var(--text-xs);
+  }
+  .event.deduced {
+    font-style: italic;
   }
   .moves {
     flex: 1 1 0;

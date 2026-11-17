@@ -12,12 +12,17 @@ import type {
   GamesPage,
   ImportProgress,
   ImportReport,
+  IndexProgress,
   LibraryView,
   PlayerDetail,
   PlayerQuery,
   PlayerRow,
   PlayersPage,
   PlayerSortKey,
+  PositionSearch,
+  IndexStatus,
+  ResultScore,
+  VerifyReport,
   Score,
   SortKey,
 } from "$lib/chess/types";
@@ -58,7 +63,19 @@ const GIVEN = ["Anna", "Bruno", "Chloé", "Dmitri", "Elif", "Farid", "Greta", "H
   "Mateo", "Nora", "Oskar", "Priya", "Rafael", "Sofia", "Tomás", "Yara"];
 const EVENTS = ["Open de Valmont", "Festival de la Côte", "Mémorial Arden", "Coupe des Lacs", "Rapide de Saint-Lys",
   "Championnat du Nord", "Blitz des Remparts", "Tournoi des Tilleuls", "Open d'Hiver", "Masters de Belcourt"];
-const ECO = "ABCDE";
+/** Ouvertures fictives : noms lichess (une traduite, pour montrer l'infobulle du nom d'origine). */
+const OPENINGS = [
+  { eco: "B90", name: "Défense sicilienne : variante Najdorf", detail: "Sicilian Defense: Najdorf Variation" },
+  { eco: "C65", name: "Ruy Lopez: Berlin Defense", detail: "" },
+  { eco: "D37", name: "Queen's Gambit Declined: Three Knights Variation", detail: "" },
+  { eco: "E97", name: "King's Indian Defense: Orthodox Variation, Aronin-Taimanov Defense", detail: "" },
+  { eco: "A45", name: "Trompowsky Attack", detail: "" },
+  { eco: "D02", name: "Queen's Pawn Game: London System", detail: "" },
+  { eco: "C42", name: "Russian Game", detail: "" },
+  { eco: "B12", name: "Caro-Kann Defense: Advance Variation", detail: "" },
+  { eco: "A30", name: "English Opening: Symmetrical Variation", detail: "" },
+  { eco: "C18", name: "French Defense: Winawer Variation", detail: "" },
+];
 const RESULTS = ["1-0", "1/2-1/2", "0-1", "1-0", "1/2-1/2", "*"];
 
 const players = SURNAMES.flatMap((s) => GIVEN.map((g) => `${s}, ${g}`));
@@ -94,6 +111,8 @@ function all(path: string): GameHeader[] {
     let black = pick(players);
     if (black === white) black = players[(players.indexOf(white) + 1) % players.length];
     const elo = () => (r() < 0.04 ? 0 : 1800 + Math.floor(r() * 1000));
+    const opening = pick(OPENINGS);
+    const ecoDeduced = r() < 0.1;
     return {
       id,
       white,
@@ -105,7 +124,10 @@ function all(path: string): GameHeader[] {
       date: unknownDay ? `${year}.??.??` : `${year}.${pad(month)}.${pad(day)}`,
       round: String(1 + Math.floor(r() * 9)),
       result: pick(RESULTS),
-      eco: `${pick([...ECO])}${pad(Math.floor(r() * 100))}`,
+      eco: opening.eco,
+      ecoDeduced,
+      opening: opening.name,
+      openingDetail: opening.detail,
       plycount: 20 + Math.floor(r() * 140),
       hasError: r() < 0.002,
       // Une partie sur douze environ est annotée (sans toucher au tirage des autres champs).
@@ -146,6 +168,20 @@ function outcomeOk(g: GameHeader, q: GameQuery, player: string, pname: string | 
   return q.outcome === "win" ? won : lost;
 }
 
+/**
+ * Filtre de position fictif : les parties de démonstration ont toutes les mêmes coups,
+ * on garde donc une part des parties qui décroît avec le numéro du coup de la FEN.
+ */
+function positionOk(g: GameHeader, fen: string): boolean {
+  const fields = fen.trim().split(/\s+/);
+  const move = Number(fields[5]) || 1;
+  if (fields[0] === "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR") return true;
+  let h = 2166136261;
+  for (const c of fen) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const x = ((Math.imul(g.id + 1, 2654435761) ^ h) >>> 0) / 4294967296;
+  return x < 0.6 / 2 ** (move - 1);
+}
+
 const cache = new Map<string, { key: string; rows: GameHeader[] }>();
 function run(path: string, q: GameQuery): GameHeader[] {
   const key = JSON.stringify(q);
@@ -162,6 +198,7 @@ function run(path: string, q: GameQuery): GameHeader[] {
       (pname === null || g.white === pname || g.black === pname) &&
       (eid === null || (events.get(g.event) ?? 0) === eid) &&
       (!q.annotated || g.annotations > 0) &&
+      (!q.position || positionOk(g, q.position)) &&
       outcomeOk(g, q, player, pname) &&
       (!player || fold(g.white).includes(player) || fold(g.black).includes(player)) &&
       (!white || fold(g.white).includes(white)) &&
@@ -237,13 +274,137 @@ export async function pickFolder(): Promise<string | null> {
 export async function getDatabaseInfo(path: string): Promise<DatabaseInfo> {
   await delay();
   const b = find(path);
-  return { path, name: b.name, games: b.games, players: players.length, events: EVENTS.length * 36, notice: null };
+  return {
+    path,
+    name: b.name,
+    games: b.games,
+    players: players.length,
+    events: EVENTS.length * 36,
+    notice: null,
+    positionIndex: indexed.has(path) || b.games === 0,
+  };
+}
+
+function scoreOf(rows: GameHeader[]): ResultScore {
+  const s: ResultScore = { whiteWins: 0, draws: 0, blackWins: 0, unknown: 0 };
+  for (const g of rows) {
+    if (g.result === "1-0") s.whiteWins++;
+    else if (g.result === "0-1") s.blackWins++;
+    else if (g.result === "1/2-1/2") s.draws++;
+    else s.unknown++;
+  }
+  return s;
 }
 
 export async function getGames(path: string, q: GameQuery, offset: number, limit: number): Promise<GamesPage> {
   await delay();
+  if (q.position && !indexed.has(path)) throw new Error("L'index des positions de cette base n'est pas encore construit.");
   const rows = run(path, q);
-  return { total: rows.length, offset, games: rows.slice(offset, offset + Math.min(limit, 1000)) };
+  return {
+    total: rows.length,
+    offset,
+    games: rows.slice(offset, offset + Math.min(limit, 1000)),
+    score: q.position ? scoreOf(rows) : null,
+  };
+}
+
+// --- Index des positions ---
+
+/** Bases dont l'index fictif est « construit » ; la base principale ne l'est pas au départ (rattrapage). */
+const indexed = new Set(bases.filter((b) => b.seed !== 42).map((b) => b.path));
+const building = new Map<string, Promise<void>>();
+const indexListeners = new Set<(p: IndexProgress) => void>();
+
+export async function onIndexProgress(handler: (p: IndexProgress) => void): Promise<() => void> {
+  indexListeners.add(handler);
+  return () => indexListeners.delete(handler);
+}
+
+/** Simule la construction de l'index en 2 s (`force` : même s'il existe). */
+export function buildPositionIndex(path: string, force = false): Promise<void> {
+  if (indexed.has(path) && !force) return Promise.resolve();
+  const pending = building.get(path);
+  if (pending) return pending;
+  const total = find(path).games;
+  const emit = (done: number, finished: boolean) => indexListeners.forEach((f) => f({ base: path, done, total, finished }));
+  const promise = (async () => {
+    for (let i = 0; i <= 20; i++) {
+      emit(Math.round((total * i) / 20), false);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    indexed.add(path);
+    builtAt.set(path, Date.now());
+    building.delete(path);
+    emit(total, true);
+  })();
+  building.set(path, promise);
+  return promise;
+}
+
+const builtAt = new Map<string, number>();
+
+export async function getIndexStatus(path: string): Promise<IndexStatus> {
+  await delay();
+  const games = find(path).games;
+  if (!indexed.has(path)) {
+    return {
+      present: false,
+      upToDate: false,
+      reason: "L'index n'a pas encore été construit.",
+      games: 0,
+      depth: 0,
+      entries: 0,
+      groups: 0,
+      size: 0,
+      builtAt: null,
+    };
+  }
+  const entries = games * 56;
+  return {
+    present: true,
+    upToDate: true,
+    reason: null,
+    games,
+    depth: 60,
+    entries,
+    groups: Math.round(entries * 0.7),
+    size: Math.round(entries * 6.7 + games * 2),
+    builtAt: builtAt.get(path) ?? Date.now() - 86_400_000,
+  };
+}
+
+export async function deletePositionIndex(path: string): Promise<void> {
+  await delay();
+  indexed.delete(path);
+}
+
+/** Simule une vérification en 2 s, sans anomalie. */
+export async function verifyBase(path: string, onProgress: (p: IndexProgress) => void): Promise<VerifyReport> {
+  const total = find(path).games;
+  for (let i = 0; i <= 20; i++) {
+    onProgress({ base: path, done: Math.round((total * i) / 20), total, finished: false });
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  onProgress({ base: path, done: total, total, finished: true });
+  const ok = indexed.has(path);
+  return {
+    games: total,
+    gamesWithProblems: 0,
+    samples: [],
+    indexChecked: ok ? Math.min(total, 1000) : 0,
+    indexProblems: 0,
+    indexNote: ok
+      ? `Index des positions contrôlé sur ${Math.min(total, 1000).toLocaleString("fr-FR")} parties réparties dans la base : aucune anomalie.`
+      : "Index des positions absent ou périmé : non contrôlé (il sera reconstruit).",
+    elapsedMs: 2000,
+  };
+}
+
+export async function searchPosition(path: string, fen: string): Promise<PositionSearch> {
+  await buildPositionIndex(path);
+  await delay();
+  const rows = all(path).filter((g) => positionOk(g, fen));
+  return { games: rows.length, score: scoreOf(rows), depth: 60, elapsedMs: 1 };
 }
 
 export async function getGame(path: string, id: number): Promise<Game> {

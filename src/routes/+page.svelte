@@ -5,6 +5,7 @@
   import { onMount, tick } from "svelte";
   import { goto } from "$app/navigation";
   import MenuBar, { type Menu } from "$lib/components/shell/MenuBar.svelte";
+  import { windowMenu } from "$lib/windowMenu.svelte";
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
   import ImportDialog from "$lib/components/import/ImportDialog.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
@@ -220,6 +221,7 @@
         },
       ],
     },
+    windowMenu(),
     {
       label: "Aide",
       items: [

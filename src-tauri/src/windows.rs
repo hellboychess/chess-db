@@ -11,7 +11,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window};
+use tauri::{
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    Window,
+};
+
+/// Évènement : une fenêtre s'est ouverte ou fermée (menus « Fenêtre » à rafraîchir).
+pub const WINDOWS_CHANGED_EVENT: &str = "windows-changed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Geometry {
@@ -169,7 +175,59 @@ fn build<R: Runtime>(
     if windows.geometry.get(kind).is_some_and(|g| g.maximized) {
         let _ = window.maximize();
     }
+    let _ = app.emit(WINDOWS_CHANGED_EVENT, ());
     Ok(window)
+}
+
+/// Une fenêtre ouverte, pour le menu « Fenêtre ».
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowInfo {
+    pub label: String,
+    pub title: String,
+    /// `main` (accueil), `base` ou `game`.
+    pub kind: &'static str,
+    /// C'est la fenêtre qui demande la liste.
+    pub current: bool,
+}
+
+/// Fenêtres ouvertes : l'accueil, puis les bases par nom, puis les parties dans
+/// l'ordre d'ouverture.
+pub fn list<R: Runtime>(app: &AppHandle<R>, current: &str) -> Vec<WindowInfo> {
+    let mut list: Vec<WindowInfo> = app
+        .webview_windows()
+        .into_iter()
+        .map(|(label, w)| WindowInfo {
+            title: w.title().unwrap_or_default(),
+            kind: kind_of(&label),
+            current: label == current,
+            label,
+        })
+        .collect();
+    let rank = |k: &str| match k {
+        "main" => 0,
+        "base" => 1,
+        _ => 2,
+    };
+    let game_no = |l: &str| l.strip_prefix("game-").and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+    list.sort_by(|a, b| {
+        rank(a.kind).cmp(&rank(b.kind)).then_with(|| match a.kind {
+            "base" => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
+            _ => game_no(&a.label).cmp(&game_no(&b.label)),
+        })
+    });
+    list
+}
+
+/// Ramène une fenêtre devant ; `false` si elle n'existe plus.
+pub fn focus<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    match app.get_webview_window(label) {
+        Some(w) => {
+            bring_to_front(&w);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Ouvre la fenêtre d'une base, ou la ramène devant si elle est déjà ouverte.

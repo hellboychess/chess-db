@@ -10,7 +10,12 @@
         checked?: boolean;
       }
     | "separator";
-  export type Menu = { label: string; items: MenuItem[] };
+  export type Menu = {
+    label: string;
+    items: MenuItem[];
+    /** Appelé à l'ouverture du menu (pour en rafraîchir le contenu). */
+    onopen?: () => void;
+  };
 </script>
 
 <script lang="ts">
@@ -40,6 +45,7 @@
   async function openMenu(i: number, focus: "first" | "last" | "title" = "title") {
     remember();
     openIndex = (i + menus.length) % menus.length;
+    menus[openIndex].onopen?.();
     await tick();
     if (focus === "title") titles()[openIndex]?.focus();
     else {

@@ -93,6 +93,25 @@ export async function setWindowTitle(title: string): Promise<void> {
   if (!inTauri) return;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   await getCurrentWindow().setTitle(title);
+  // Les menus « Fenêtre » des autres fenêtres affichent ce titre.
+  const { emit } = await import("@tauri-apps/api/event");
+  await emit("windows-changed");
+}
+
+/** Une fenêtre ouverte du programme (menu « Fenêtre »). */
+export type WindowInfo = { label: string; title: string; kind: "main" | "base" | "game"; current: boolean };
+
+/** Fenêtres ouvertes ; dans l'aperçu, seulement la page affichée. */
+export async function listWindows(): Promise<WindowInfo[]> {
+  if (inTauri) return invoke<WindowInfo[]>("list_windows");
+  const path = location.pathname;
+  const kind = path.startsWith("/base") ? "base" : path.startsWith("/game") ? "game" : "main";
+  return [{ label: kind, title: document.title, kind, current: true }];
+}
+
+/** Ramène devant une autre fenêtre du programme. */
+export async function focusWindow(label: string): Promise<void> {
+  if (inTauri) return invoke("focus_window", { label });
 }
 
 /** Écoute un évènement du backend ; renvoie la fonction qui arrête l'écoute. */
@@ -104,6 +123,8 @@ async function on<T>(event: string, handler: (payload: T) => void): Promise<() =
 
 /** La liste des bases a changé (création, ajout, retrait, import, ouverture). */
 export const onLibraryChanged = (handler: () => void) => on("library-changed", handler);
+/** Une fenêtre s'est ouverte, fermée ou a changé de titre. */
+export const onWindowsChanged = (handler: () => void) => on("windows-changed", handler);
 /** Des parties ont été ajoutées à une base (son chemin). */
 export const onBaseChanged = (handler: (base: string) => void) => on<string>("base-changed", handler);
 

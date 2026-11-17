@@ -13,6 +13,7 @@
   import PlayerPanel from "$lib/components/players/PlayerPanel.svelte";
   import ImportDialog from "$lib/components/import/ImportDialog.svelte";
   import MenuBar, { type Menu } from "$lib/components/shell/MenuBar.svelte";
+  import { windowMenu } from "$lib/windowMenu.svelte";
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
@@ -239,6 +240,7 @@
         { label: "Réinitialiser la disposition", run: layout.reset },
       ],
     },
+    windowMenu(),
     {
       label: "Aide",
       items: [{ label: "Raccourcis clavier", shortcut: "F1", run: () => (helpOpen = true) }],
@@ -468,6 +470,7 @@
     <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>Nouvelle partie</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>W</kbd></dt><dd>Fermer la fenêtre</dd>
     <dt><kbd>F10</kbd> · <kbd>Alt</kbd>+lettre</dt><dd>Menus</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>Tab</kbd> · <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Tab</kbd></dt><dd>Fenêtre suivante, précédente du programme</dd>
   </dl>
 </Dialog>
 

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 
 use commands::AppState;
 use library::Library;
@@ -82,6 +82,7 @@ pub fn run() {
                 }
                 WindowEvent::Destroyed => {
                     state.windows.lock().unwrap_or_else(|p| p.into_inner()).forget(window.label());
+                    let _ = window.app_handle().emit(windows::WINDOWS_CHANGED_EVENT, ());
                 }
                 _ => {}
             }
@@ -96,6 +97,8 @@ pub fn run() {
             commands::open_base_window,
             commands::open_game_window,
             commands::show_home,
+            commands::list_windows,
+            commands::focus_window,
             commands::get_database_info,
             commands::import_pgn,
             commands::get_games,

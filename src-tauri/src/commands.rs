@@ -238,6 +238,22 @@ pub async fn open_game_window(
     windows::open_game(&app, &mut lock(&state.windows), base.as_deref(), id, fen.as_deref()).map_err(|e| e.to_string())
 }
 
+/// Fenêtres ouvertes du programme (menu « Fenêtre »), celle qui appelle marquée.
+#[tauri::command]
+pub async fn list_windows(app: AppHandle, window: Window) -> CmdResult<Vec<windows::WindowInfo>> {
+    Ok(windows::list(&app, window.label()))
+}
+
+/// Ramène devant une autre fenêtre du programme.
+#[tauri::command]
+pub async fn focus_window(app: AppHandle, label: String) -> CmdResult<()> {
+    if windows::focus(&app, &label) {
+        Ok(())
+    } else {
+        Err("Cette fenêtre a été fermée.".into())
+    }
+}
+
 #[tauri::command]
 pub async fn show_home(app: AppHandle) -> CmdResult<()> {
     windows::show_home(&app);

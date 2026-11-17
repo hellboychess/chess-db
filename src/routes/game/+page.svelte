@@ -1,8 +1,10 @@
 <script lang="ts">
-  // Fenêtre Partie : l'échiquier à gauche sur toute la hauteur, à droite la
-  // notation (zone redimensionnable, masquable dans Affichage), avec sous les
-  // joueurs le tournoi, le lieu, la date et le résultat. Une nouvelle fenêtre
-  // s'ouvre pour chaque partie.
+  // Fenêtre Partie : l'échiquier à gauche, et des zones à droite ou en bas
+  // (notation, arbre d'ouvertures, référence), groupées en onglets, déplaçables en
+  // faisant glisser leur onglet, redimensionnables et fermables (menu Affichage pour
+  // les rouvrir). L'arbre et la référence suivent la position affichée, dans la base
+  // de référence (Paramètres ; par défaut la base de la partie). Une nouvelle
+  // fenêtre s'ouvre pour chaque partie.
   //
   // Clavier : ← → coup par coup, ↑ / Origine début, ↓ / Fin fin de la ligne,
   // Maj+↑ Maj+↓ variante voisine, F retourner, Page↑ Page↓ partie précédente ou
@@ -12,21 +14,38 @@
   import { onMount } from "svelte";
   import BoardPanel from "$lib/components/game/BoardPanel.svelte";
   import NotationPanel from "$lib/components/game/NotationPanel.svelte";
+  import ReferencePanel from "$lib/components/game/ReferencePanel.svelte";
+  import TreePanel from "$lib/components/game/TreePanel.svelte";
+  import ZoneDock from "$lib/components/game/ZoneDock.svelte";
   import MenuBar, { type Menu } from "$lib/components/shell/MenuBar.svelte";
   import { windowMenu } from "$lib/windowMenu.svelte";
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
   import SetupDialog from "$lib/components/shell/SetupDialog.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
-  import { getDatabaseInfo, getGame, inTauri, openGameWindow, setWindowTitle, showHome, windowParams } from "$lib/api";
+  import {
+    buildPositionIndex,
+    getDatabaseInfo,
+    getGame,
+    getPositionTree,
+    inTauri,
+    onBaseChanged,
+    onIndexProgress,
+    openGameWindow,
+    setWindowTitle,
+    showHome,
+    windowParams,
+  } from "$lib/api";
   import { GameSession, blankGame } from "$lib/game/session.svelte";
   import { persistedLayout } from "$lib/layout.svelte";
+  import { Zones, zoneIds, zoneTitles, type ZoneId } from "$lib/game/zones.svelte";
   import { settings } from "$lib/settings.svelte";
-  import type { Game, GameWindowParams } from "$lib/chess/types";
+  import type { Game, GameWindowParams, PositionTree } from "$lib/chess/types";
   import { movesLabel, requestPositionSearch } from "$lib/positionSearch";
 
-  const defaults = { boardWidth: 760, showNotation: true };
+  const defaults = { boardWidth: 760 };
   const layout = persistedLayout("game", defaults);
+  const zones = new Zones();
   const session = new GameSession();
   $effect(() => {
     session.variationMenu = settings.variationMenu;
@@ -90,6 +109,111 @@
   const stepGame = (delta: number) => {
     if (currentId !== null && (delta < 0 ? hasPrev : hasNext)) loadGame(currentId + delta);
   };
+
+  // --- Arbre d'ouvertures et référence : base de référence, position affichée ---
+  const refBase = $derived(settings.referenceBase || base);
+  let refName = $state("");
+  $effect(() => {
+    const b = refBase;
+    if (!b) return void (refName = "");
+    if (b === base && baseName) return void (refName = baseName);
+    getDatabaseInfo(b)
+      .then((info) => (refName = info.name))
+      .catch(() => (refName = b));
+  });
+
+  const fen = $derived(session.node?.fen ?? "");
+  /** Demi-coups joués depuis le début de la partie jusqu'à la position affichée. */
+  const ply = $derived.by(() => {
+    let k = 0;
+    for (let n: number | null = session.current; n !== null && n > 0; n = session.nodes[n]?.parent ?? null) k++;
+    return k;
+  });
+  /** Suites de la partie depuis la position affichée (la première : ligne en cours). */
+  const gameMoves = $derived((session.node?.children ?? []).map((c) => session.nodes[c].uci));
+  const needTree = $derived(zones.shown("tree") || zones.shown("reference"));
+
+  let tree = $state.raw<PositionTree | null>(null);
+  let treeError = $state("");
+  let treeLoading = $state(false);
+  /** L'index des positions de la base de référence n'est pas construit. */
+  let indexMissing = $state(false);
+  /** Construction de l'index en cours : pourcentage, sinon `null`. */
+  let indexPct = $state<number | null>(null);
+  /** Augmenté quand la base de référence change (import, index construit) : l'arbre est relu. */
+  let treeVersion = $state(0);
+
+  // Une seule demande à la fois ; pendant qu'elle tourne, seule la dernière position
+  // demandée est gardée. Le résultat d'une position déjà quittée n'est pas affiché.
+  let wanted: { base: string; fen: string } | null = null;
+  let pumping = false;
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    while (wanted) {
+      const w: { base: string; fen: string } = wanted;
+      wanted = null;
+      treeLoading = true;
+      try {
+        const t = await getPositionTree(w.base, w.fen);
+        if (!wanted) {
+          tree = t;
+          indexMissing = t === null;
+          treeError = "";
+        }
+      } catch (e) {
+        if (!wanted) {
+          tree = null;
+          indexMissing = false;
+          treeError = String(e);
+        }
+      }
+    }
+    treeLoading = false;
+    pumping = false;
+  }
+  $effect(() => {
+    const [b, f] = [refBase, fen];
+    void treeVersion;
+    if (!needTree || !f || !b) return;
+    wanted = { base: b, fen: f };
+    void pump();
+  });
+
+  onMount(() => {
+    const stops = [
+      onBaseChanged((b) => {
+        if (b === refBase) treeVersion++;
+      }),
+      onIndexProgress((p) => {
+        if (p.base !== refBase) return;
+        indexPct = p.finished ? null : Math.floor((p.done * 100) / Math.max(1, p.total));
+        if (p.finished) treeVersion++;
+      }),
+    ];
+    return () => stops.forEach((s) => s.then((stop) => stop()));
+  });
+
+  async function buildIndex() {
+    if (!refBase) return;
+    indexPct = 0;
+    try {
+      await buildPositionIndex(refBase);
+    } catch (e) {
+      treeError = String(e);
+    } finally {
+      indexPct = null;
+      treeVersion++;
+    }
+  }
+
+  const treeMessage = $derived(
+    !refBase
+      ? "Pas de base de référence : choisissez-en une dans les Paramètres (Bases), ou ouvrez une partie d'une base."
+      : treeError
+        ? `Arbre indisponible : ${treeError}`
+        : "",
+  );
 
   // --- Presse-papiers ---
   let flash = $state("");
@@ -166,7 +290,7 @@
     {
       label: "Affichage",
       items: [
-        { label: "Notation", run: () => (layout.value.showNotation = !layout.value.showNotation), checked: layout.value.showNotation },
+        ...zoneIds.map((id) => ({ label: zoneTitles[id], run: () => zones.toggle(id), checked: zones.visible(id) })),
         "separator",
         { label: "Notation en colonnes", run: () => (settings.notation = "columns"), checked: settings.notation === "columns" },
         { label: "Notation en ligne", run: () => (settings.notation = "inline"), checked: settings.notation === "inline" },
@@ -177,7 +301,13 @@
           checked: settings.theme === "light",
         },
         "separator",
-        { label: "Réinitialiser la disposition", run: layout.reset },
+        {
+          label: "Réinitialiser la disposition",
+          run: () => {
+            layout.reset();
+            zones.reset();
+          },
+        },
       ],
     },
     windowMenu(),
@@ -268,9 +398,20 @@
   let bodyH = $state(0);
   const CONTROLS = 34; // boutons sous l'échiquier et marges
   const RIGHT_MIN = 300;
-  const right = $derived(layout.value.showNotation);
-  const boardMax = $derived(Math.max(280, Math.min(bodyW - (right ? RIGHT_MIN : 0), bodyH - CONTROLS + 16)));
+  const BOTTOM_MIN = 120;
+  const TOP_MIN = 240;
+  const right = $derived(zones.layout.right.length > 0);
+  const bottom = $derived(zones.layout.bottom.length > 0);
+  const bottomMax = $derived(Math.max(BOTTOM_MIN, bodyH - TOP_MIN));
+  const bottomH = $derived(bottom ? Math.max(BOTTOM_MIN, Math.min(zones.layout.bottomHeight, bottomMax)) : 0);
+  const topH = $derived(Math.max(0, bodyH - (bottom ? bottomH + 1 : 0)));
+  const boardMax = $derived(Math.max(280, Math.min(bodyW - (right ? RIGHT_MIN : 0), topH - CONTROLS + 16)));
   const boardW = $derived(Math.max(280, Math.min(layout.value.boardWidth, boardMax)));
+
+  const dropping = (dock: "right" | "bottom") => {
+    const t = zones.drag?.target;
+    return t?.kind === "place" && t.dock === dock;
+  };
 
   const message = $derived(error ? `Impossible d'ouvrir la partie : ${error}` : loading && !session.game ? "Ouverture de la partie…" : "");
 </script>
@@ -311,26 +452,54 @@
     </div>
   </header>
 
-  <main class="window-body" bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
-    <div class="board" class:alone={!right} style:width={right ? `${boardW}px` : null}>
-      <BoardPanel {session} />
-    </div>
-    {#if right}
-      <Splitter
-        orientation="vertical"
-        bind:size={layout.value.boardWidth}
-        min={280}
-        max={boardMax}
-        defaultSize={defaults.boardWidth}
-        label="Largeur de l'échiquier"
-      />
-      <div class="right">
-        <div class="zone notation">
-          <NotationPanel {session} {message} error={!!error} notation={settings.notation} />
+  <main class="window-body zones-body" bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
+    <div class="top" style:height={bottom ? `${topH}px` : null}>
+      <div class="board" class:alone={!right} style:width={right ? `${boardW}px` : null}>
+        <BoardPanel {session} />
+      </div>
+      {#if right}
+        <Splitter
+          orientation="vertical"
+          bind:size={layout.value.boardWidth}
+          min={280}
+          max={boardMax}
+          defaultSize={defaults.boardWidth}
+          label="Largeur de l'échiquier"
+        />
+        <div class="right">
+          <ZoneDock {zones} dock="right" length={topH} content={zone} />
         </div>
+      {/if}
+    </div>
+    {#if bottom}
+      <Splitter
+        orientation="horizontal"
+        after
+        bind:size={zones.layout.bottomHeight}
+        min={BOTTOM_MIN}
+        max={bottomMax}
+        defaultSize={260}
+        label="Hauteur des zones du bas"
+      />
+      <div class="bottom" style:height="{bottomH}px">
+        <ZoneDock {zones} dock="bottom" length={bodyW} content={zone} />
       </div>
     {/if}
+    {#if zones.drag}
+      {#if !right}
+        <div class="strip right" class:on={dropping("right")} data-drop="empty" data-dock="right">À droite</div>
+      {/if}
+      {#if !bottom}
+        <div class="strip bottom" class:on={dropping("bottom")} data-drop="empty" data-dock="bottom">En bas</div>
+      {/if}
+    {/if}
   </main>
+
+  {#if zones.drag}
+    <div class="ghost" style:left="{zones.drag.x + 12}px" style:top="{zones.drag.y + 10}px" aria-hidden="true">
+      {zoneTitles[zones.drag.id]}
+    </div>
+  {/if}
 
   <footer class="statusbar" aria-label="Barre d'état">
     <span class="cell">{baseName ? baseName : session.blank ? "Partie hors base" : ""}</span>
@@ -339,6 +508,44 @@
     <span class="cell grow" aria-live="polite">{flash}</span>
   </footer>
 </div>
+
+{#snippet missingIndex()}
+  <div class="missing">
+    <p>L'index des positions de « {refName || refBase} » n'est pas encore construit : il sert à l'arbre d'ouvertures et à la zone Référence.</p>
+    {#if indexPct !== null}
+      <p class="muted">Construction de l'index : {indexPct} %</p>
+    {:else}
+      <button class="link" onclick={buildIndex}>Construire l'index maintenant</button>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet zone(id: ZoneId)}
+  {#if id === "notation"}
+    <NotationPanel {session} {message} error={!!error} notation={settings.notation} />
+  {:else if indexMissing && !treeMessage}
+    {@render missingIndex()}
+  {:else if id === "tree"}
+    <TreePanel
+      {tree}
+      white={fen.split(" ")[1] !== "b"}
+      {gameMoves}
+      {ply}
+      message={treeMessage}
+      loading={treeLoading}
+      onplay={(m) => session.play(m)}
+    />
+  {:else}
+    <ReferencePanel
+      base={refBase}
+      baseName={refName}
+      {fen}
+      {tree}
+      message={treeMessage}
+      onopen={(id) => refBase && openGameWindow({ base: refBase, id })}
+    />
+  {/if}
+{/snippet}
 
 <SettingsDialog bind:open={settingsOpen} />
 <SetupDialog bind:open={setupOpen} initial={session.node?.fen} onapply={(fen) => session.load(blankGame(fen, "Position saisie"))} />
@@ -364,6 +571,20 @@
 </Dialog>
 
 <style>
+  .zones-body {
+    position: relative;
+    flex-direction: column;
+  }
+  .top {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .bottom {
+    flex: none;
+    min-height: 0;
+    border-top: 1px solid var(--border);
+  }
   .board {
     flex: none;
     min-width: 0;
@@ -378,11 +599,64 @@
     min-width: 0;
     border-left: 1px solid var(--border);
   }
-  .zone {
-    min-height: 0;
-    overflow: hidden;
+  .strip {
+    position: absolute;
+    z-index: 30;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    opacity: 0.92;
   }
-  .zone.notation {
-    flex: 1;
+  .strip.right {
+    top: var(--space-2);
+    right: var(--space-2);
+    bottom: var(--space-2);
+    width: 120px;
+  }
+  .strip.bottom {
+    right: var(--space-2);
+    bottom: var(--space-2);
+    left: var(--space-2);
+    height: 64px;
+  }
+  .strip.on {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+    color: var(--text-primary);
+  }
+  .ghost {
+    position: fixed;
+    z-index: 100;
+    padding: var(--space-0-5) var(--space-2);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-md);
+    color: var(--text-primary);
+    font-size: var(--text-xs);
+    pointer-events: none;
+  }
+  .missing {
+    margin: var(--space-3);
+    font-size: var(--text-sm);
+  }
+  .missing p {
+    margin: 0 0 var(--space-2);
+  }
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .muted {
+    color: var(--text-muted);
   }
 </style>

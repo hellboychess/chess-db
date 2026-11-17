@@ -13,6 +13,7 @@
 //! synchronisation des fichiers binaires. À l'ouverture, tout octet au-delà de ce
 //! nombre (import interrompu) est tronqué : la base reste cohérente.
 
+pub mod explorer;
 pub mod interner;
 pub mod openings;
 pub mod players;

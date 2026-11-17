@@ -22,6 +22,7 @@
 //! await invoke('verify_base', { base });
 //! await invoke('search_position', { base, fen: 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2' });
 //! await invoke('get_games', { base, query: { position: fen }, offset: 0, limit: 200 });
+//! await invoke('get_position_tree', { base, fen });
 //! ```
 //! Évènements : `import-progress` (voir [`ImportProgressEvent`]), `index-progress`
 //! (construction de l'index des positions, voir [`IndexProgressEvent`]), `verify-progress`
@@ -44,6 +45,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State, Window};
 
 use crate::library::{self, BaseSummary, Library, LibraryView, Location};
+use crate::storage::explorer::PositionTree;
 use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow};
 use crate::storage::positions::{self, BuildReport, IndexStatus};
 use crate::storage::verify::{self, VerifyReport};
@@ -64,6 +66,8 @@ pub struct OpenBase {
     pub query_cache: Mutex<QueryCache>,
     /// Statistiques par joueur et liste des joueurs (onglet Joueurs).
     pub player_cache: Mutex<PlayerCache>,
+    /// Arbres d'ouvertures récents (fenêtres Partie).
+    pub tree_cache: Mutex<TreeCache>,
     /// Un import est en cours : les lectures sont refusées au lieu d'attendre sa fin.
     pub importing: AtomicBool,
     /// Construction de l'index des positions, vérification ou suppression : une seule à
@@ -156,6 +160,7 @@ fn base(state: &AppState, path: &str) -> CmdResult<Arc<OpenBase>> {
         db: Mutex::new(db),
         query_cache: Mutex::default(),
         player_cache: Mutex::default(),
+        tree_cache: Mutex::default(),
         importing: AtomicBool::new(false),
         indexing: Mutex::default(),
         notice,
@@ -611,6 +616,72 @@ pub async fn search_position(app: AppHandle, state: State<'_, AppState>, base: S
     .map_err(|e| format!("Recherche interrompue : {e}"))?
 }
 
+/// Arbres d'ouvertures gardés par base : revenir sur une position (coup précédent,
+/// début de partie) ne relance pas le calcul, qui prend jusqu'à 0,1 s pour la position
+/// initiale de 2,4 M parties.
+const CACHED_TREES: usize = 64;
+
+#[derive(Default)]
+pub struct TreeCache {
+    /// Version du contenu de la base et nombre de parties pour lesquels les arbres valent.
+    key: (u64, u64),
+    /// Du plus ancien au plus récent : (FEN, arbre).
+    recent: Vec<(String, Arc<PositionTree>)>,
+}
+
+impl TreeCache {
+    fn get(&mut self, key: (u64, u64), fen: &str) -> Option<Arc<PositionTree>> {
+        if self.key != key {
+            self.key = key;
+            self.recent.clear();
+            return None;
+        }
+        let i = self.recent.iter().position(|(f, _)| f == fen)?;
+        let hit = self.recent.remove(i);
+        let tree = hit.1.clone();
+        self.recent.push(hit);
+        Some(tree)
+    }
+
+    fn put(&mut self, key: (u64, u64), fen: String, tree: Arc<PositionTree>) {
+        if self.key != key {
+            self.key = key;
+            self.recent.clear();
+        }
+        if self.recent.len() >= CACHED_TREES {
+            self.recent.remove(0);
+        }
+        self.recent.push((fen, tree));
+    }
+}
+
+/// Arbre d'ouvertures de la position `fen` dans la base : coups suivants (parties, score,
+/// Elo moyen, dernière année), score de la position et joueurs notables. `null` si
+/// l'index des positions n'est pas construit (il ne l'est pas ici : voir `build_position_index`).
+#[tauri::command]
+pub async fn get_position_tree(state: State<'_, AppState>, base: String, fen: String) -> CmdResult<Option<PositionTree>> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // Clé du cache : la FEN sans les compteurs de coups (même position, même arbre).
+        let key_fen: String = fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ");
+        let db = lock_db(&open)?;
+        if db.position_index().is_none() {
+            crate::parser::position_from_fen(&fen).map_err(|e| format!("Position invalide : {e}"))?;
+            return Ok(None);
+        }
+        let version = (db.content_version(), db.len());
+        if let Some(tree) = lock(&open.tree_cache).get(version, &key_fen) {
+            return Ok(Some(PositionTree { elapsed_ms: 0.0, ..(*tree).clone() }));
+        }
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let tree = db.position_tree(&fen, threads).map_err(|e| e.to_string())?.ok_or(INDEX_MISSING)?;
+        lock(&open.tree_cache).put(version, key_fen, Arc::new(tree.clone()));
+        Ok(Some(tree))
+    })
+    .await
+    .map_err(|e| format!("Calcul de l'arbre interrompu : {e}"))?
+}
+
 // --- Échiquier ---
 
 /// Coups légaux d'une position, avec le SAN et la FEN atteinte (échiquier interactif).
@@ -635,10 +706,35 @@ mod tests {
             db: Mutex::new(Database::open(dir).unwrap()),
             query_cache: Mutex::default(),
             player_cache: Mutex::default(),
+            tree_cache: Mutex::default(),
             importing: AtomicBool::new(false),
             indexing: Mutex::default(),
             notice: None,
         })
+    }
+
+    #[test]
+    fn cache_des_arbres_vide_quand_la_base_change() {
+        let tree = Arc::new(PositionTree {
+            games: 1,
+            score: Score::default(),
+            moves: vec![],
+            ended: 1,
+            players: vec![],
+            depth: 60,
+            elapsed_ms: 0.0,
+        });
+        let mut cache = TreeCache::default();
+        cache.put((1, 10), "fen a".into(), tree.clone());
+        assert!(cache.get((1, 10), "fen a").is_some());
+        assert!(cache.get((1, 10), "fen b").is_none());
+        // Import (nouvelle version du contenu) : les arbres gardés ne valent plus.
+        assert!(cache.get((2, 12), "fen a").is_none());
+        for i in 0..CACHED_TREES + 1 {
+            cache.put((2, 12), format!("fen {i}"), tree.clone());
+        }
+        assert_eq!(cache.recent.len(), CACHED_TREES);
+        assert!(cache.get((2, 12), "fen 0").is_none()); // le plus ancien est sorti
     }
 
     #[test]

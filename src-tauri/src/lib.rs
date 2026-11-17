@@ -109,6 +109,7 @@ pub fn run() {
             commands::check_position,
             commands::build_position_index,
             commands::search_position,
+            commands::get_position_tree,
             commands::get_index_status,
             commands::rebuild_position_index,
             commands::delete_position_index,

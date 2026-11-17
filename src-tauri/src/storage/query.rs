@@ -30,6 +30,8 @@ pub enum SortKey {
     Black,
     WhiteElo,
     BlackElo,
+    /// Moyenne des deux Elo (ou l'Elo connu s'il n'y en a qu'un) : zone Référence.
+    AverageElo,
     Result,
     Event,
     Date,
@@ -173,6 +175,7 @@ impl QueryCache {
                 SortKey::Black => players.as_ref().unwrap()[r.black_id as usize],
                 SortKey::WhiteElo => r.white_elo as u32,
                 SortKey::BlackElo => r.black_elo as u32,
+                SortKey::AverageElo => average_elo(r),
                 SortKey::Result => result_rank(r.result),
                 SortKey::Event => events.as_ref().unwrap()[r.event_id as usize],
                 SortKey::Date => r.date,
@@ -210,6 +213,15 @@ impl QueryCache {
         let a: Arc<Vec<u8>> = Arc::new(db.records().map(|(_, r)| db.annotation_flags(&r)).collect());
         self.annotations = Some((db.len(), a.clone()));
         a
+    }
+}
+
+/// Moyenne des Elo d'une partie ; l'Elo connu s'il n'y en a qu'un, 0 sinon.
+fn average_elo(r: &IndexRecord) -> u32 {
+    match (r.white_elo as u32, r.black_elo as u32) {
+        (0, b) => b,
+        (w, 0) => w,
+        (w, b) => (w + b) / 2,
     }
 }
 

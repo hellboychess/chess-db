@@ -25,6 +25,8 @@
     onselect?: (id: number, index: number) => void;
     /** Entrée ou double-clic sur une partie. */
     onopen?: (id: number, index: number) => void;
+    /** Colonnes réduites (zone Référence) : sans ouverture, nombre de coups ni annotations. */
+    compact?: boolean;
   };
 
   let {
@@ -35,6 +37,7 @@
     rowHeight = 22,
     onselect,
     onopen,
+    compact = false,
   }: Props = $props();
   const ROW_H = $derived(rowHeight);
 
@@ -297,6 +300,9 @@
   const date = (d: string) => d.replace(/\.\?\?/g, "").replace(/^\?{4}.*/, "");
   const name = (s: string) => (s === "?" ? "" : s);
   const moves = (plies: number) => Math.ceil(plies / 2);
+  /** Colonnes gardées en présentation réduite (les premières). */
+  const COMPACT_COLUMNS = 7;
+
   const VCS = [
     { bit: 2, letter: "V", name: "variantes" },
     { bit: 4, letter: "C", name: "commentaires" },
@@ -311,11 +317,12 @@
 <div
   bind:this={grid}
   class="list"
+  class:compact
   style:--row-h="{ROW_H}px"
   role="grid"
   aria-label="Parties"
   aria-rowcount={count + 2}
-  aria-colcount={columns.length}
+  aria-colcount={compact ? COMPACT_COLUMNS : columns.length}
   aria-activedescendant={selectedRow ? `${uid}-r${selected}` : undefined}
   tabindex="0"
   onkeydown={onKeydown}
@@ -441,6 +448,13 @@
     font-size: var(--text-sm);
   }
 
+  .list.compact {
+    --cols: minmax(7rem, 1.3fr) 3.25rem minmax(7rem, 1.3fr) 3.25rem 3.75rem minmax(7rem, 1.2fr) 5.75rem;
+    min-width: 560px;
+  }
+  .list.compact .cols > :nth-child(n + 8) {
+    display: none;
+  }
   .cols {
     display: grid;
     grid-template-columns: var(--cols);

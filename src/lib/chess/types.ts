@@ -77,6 +77,7 @@ export type SortKey =
   | "black"
   | "whiteElo"
   | "blackElo"
+  | "averageElo"
   | "result"
   | "event"
   | "date"
@@ -122,6 +123,46 @@ export type GamesPage = {
 export type PositionSearch = {
   games: number;
   score: ResultScore;
+  /** Profondeur de l'index (demi-coups) : une position atteinte plus tard n'est pas trouvée. */
+  depth: number;
+  elapsedMs: number;
+};
+
+/** Un coup de l'arbre d'ouvertures (commande `get_position_tree`). */
+export type TreeMove = {
+  /** Le coup, prêt à être joué sur l'échiquier. */
+  move: LegalMove;
+  games: number;
+  score: ResultScore;
+  /** Elo moyen du joueur qui joue le coup (0 si inconnu). */
+  averageElo: number;
+  ratedGames: number;
+  /** Dernière année où le coup a été joué (0 si aucune date). */
+  lastYear: number;
+};
+
+/** Un joueur des parties qui atteignent la position (zone Référence). */
+export type NotablePlayer = {
+  id: number;
+  name: string;
+  /** Elo le plus haut atteint dans ces parties. */
+  elo: number;
+  games: number;
+  /** Points marqués (nulle : ½) sur les `scored` parties qui ont un résultat. */
+  points: number;
+  scored: number;
+};
+
+/** Arbre d'ouvertures d'une position. */
+export type PositionTree = {
+  /** Parties qui atteignent la position, transpositions comprises. */
+  games: number;
+  score: ResultScore;
+  /** Coups suivants, du plus joué au moins joué. */
+  moves: TreeMove[];
+  /** Parties qui s'arrêtent dans cette position. */
+  ended: number;
+  players: NotablePlayer[];
   /** Profondeur de l'index (demi-coups) : une position atteinte plus tard n'est pas trouvée. */
   depth: number;
   elapsedMs: number;

@@ -39,6 +39,11 @@ export type Settings = {
   figurines: FigurineStyle;
   /** Construire l'index des positions sans demander (ouverture d'une base, import). */
   autoIndex: boolean;
+  /**
+   * Base de référence de l'arbre d'ouvertures et de la zone Référence (dossier) ;
+   * vide : la base de la partie affichée.
+   */
+  referenceBase: string;
 };
 
 export const boardColorNames: Record<BoardColors, string> = {
@@ -59,6 +64,7 @@ export const defaults: Settings = {
   notation: "columns",
   figurines: "unicode",
   autoIndex: true,
+  referenceBase: "",
 };
 
 /** Hauteur d'une ligne de la liste de parties, en px. */
@@ -91,6 +97,7 @@ function load(): Settings {
     notation: oneOf(raw.notation, ["columns", "inline"], defaults.notation),
     figurines: oneOf(raw.figurines, ["unicode", "figurinecb"], defaults.figurines),
     autoIndex: typeof raw.autoIndex === "boolean" ? raw.autoIndex : defaults.autoIndex,
+    referenceBase: typeof raw.referenceBase === "string" ? raw.referenceBase : defaults.referenceBase,
   };
 }
 

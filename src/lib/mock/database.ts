@@ -20,6 +20,7 @@ import type {
   PlayersPage,
   PlayerSortKey,
   PositionSearch,
+  PositionTree,
   IndexStatus,
   ResultScore,
   VerifyReport,
@@ -147,6 +148,7 @@ const keyOf: Record<SortKey, (g: GameHeader) => string | number> = {
   black: (g) => (g.black === "?" ? "￿" : fold(g.black)),
   whiteElo: (g) => g.whiteElo,
   blackElo: (g) => g.blackElo,
+  averageElo: (g) => (g.whiteElo && g.blackElo ? (g.whiteElo + g.blackElo) / 2 : g.whiteElo || g.blackElo),
   result: (g) => RESULT_RANK[g.result] ?? 3,
   event: (g) => (g.event === "?" ? "￿" : fold(g.event)),
   date: (g) => (g.date.startsWith("?") ? 0 : Number(g.date.replaceAll("?", "0").replaceAll(".", ""))),
@@ -405,6 +407,76 @@ export async function searchPosition(path: string, fen: string): Promise<Positio
   await delay();
   const rows = all(path).filter((g) => positionOk(g, fen));
   return { games: rows.length, score: scoreOf(rows), depth: 60, elapsedMs: 1 };
+}
+
+/**
+ * Arbre fictif : les parties qui « atteignent » la position (filtre fictif ci-dessus)
+ * sont réparties entre quelques coups légaux, de plus en plus rares.
+ */
+export async function getPositionTree(path: string, fen: string): Promise<PositionTree | null> {
+  await delay();
+  if (!indexed.has(path) && find(path).games > 0) return null;
+  const { legalMoves } = await import("./movegen");
+  const legal = (await legalMoves(fen)).moves;
+  const rows = all(path).filter((g) => positionOk(g, fen));
+  const white = fen.trim().split(/\s+/)[1] !== "b";
+  let h = 2166136261;
+  for (const c of fen) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  // Ordre des coups propre à la position, puis répartition géométrique (environ la moitié au premier).
+  const order = legal
+    .map((m, i) => ({ m, k: (Math.imul(i + 1, 2654435761) ^ h) >>> 0 }))
+    .sort((a, b) => a.k - b.k)
+    .map((x) => x.m)
+    .slice(0, 9);
+  type Acc = { games: GameHeader[] };
+  const accs: Acc[] = order.map(() => ({ games: [] }));
+  let ended = 0;
+  for (const g of rows) {
+    const x = ((Math.imul(g.id + 7, 2246822519) ^ h) >>> 0) / 4294967296;
+    if (x < 0.02 || order.length === 0) {
+      ended++;
+      continue;
+    }
+    const i = Math.min(order.length - 1, Math.floor(-Math.log2(1 - x) * 0.9));
+    accs[i].games.push(g);
+  }
+  const moves = order
+    .map((m, i) => {
+      const gs = accs[i].games;
+      const elos = gs.map((g) => (white ? g.whiteElo : g.blackElo)).filter((e) => e > 0);
+      const year = Math.max(0, ...gs.map((g) => Number(g.date.slice(0, 4)) || 0));
+      return {
+        move: m,
+        games: gs.length,
+        score: scoreOf(gs),
+        averageElo: elos.length ? Math.round(elos.reduce((a, b) => a + b, 0) / elos.length) : 0,
+        ratedGames: elos.length,
+        lastYear: year,
+      };
+    })
+    .filter((m) => m.games > 0)
+    .sort((a, b) => b.games - a.games || a.move.san.localeCompare(b.move.san));
+  const stats = new Map<string, { elo: number; games: number; points: number; scored: number }>();
+  for (const g of rows) {
+    for (const [name, elo, pts] of [
+      [g.white, g.whiteElo, g.result === "1-0" ? 1 : g.result === "0-1" ? 0 : 0.5],
+      [g.black, g.blackElo, g.result === "0-1" ? 1 : g.result === "1-0" ? 0 : 0.5],
+    ] as const) {
+      const s = stats.get(name) ?? { elo: 0, games: 0, points: 0, scored: 0 };
+      s.elo = Math.max(s.elo, elo);
+      s.games++;
+      if (g.result !== "*") {
+        s.points += pts;
+        s.scored++;
+      }
+      stats.set(name, s);
+    }
+  }
+  const notable = [...stats.entries()]
+    .sort(([, a], [, b]) => b.elo - a.elo || b.games - a.games)
+    .slice(0, 12)
+    .map(([name, s]) => ({ id: playerIds.get(name) ?? 0, name, ...s }));
+  return { games: rows.length, score: scoreOf(rows), moves, ended, players: notable, depth: 60, elapsedMs: 1 };
 }
 
 export async function getGame(path: string, id: number): Promise<Game> {

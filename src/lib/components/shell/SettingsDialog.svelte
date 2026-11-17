@@ -4,6 +4,8 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Board from "$lib/components/board/Board.svelte";
   import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
+  import { getLibrary } from "$lib/api";
+  import type { BaseSummary } from "$lib/chess/types";
   import {
     boardColorNames,
     defaults,
@@ -15,6 +17,15 @@
   } from "$lib/settings.svelte";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
+
+  // Bases proposées comme base de référence (relues à chaque ouverture de la fenêtre).
+  let bases = $state<BaseSummary[]>([]);
+  $effect(() => {
+    if (open)
+      getLibrary()
+        .then((lib) => (bases = lib.bases))
+        .catch(() => {});
+  });
 
   const preview = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
   const cbInstalled = figurineCbInstalled();
@@ -133,10 +144,23 @@
           <input type="checkbox" bind:checked={settings.autoIndex} />
           Construire l'index des positions automatiquement
         </label>
+        <label class="row">
+          <span>Base de référence</span>
+          <select bind:value={settings.referenceBase}>
+            <option value="">Base de la partie affichée</option>
+            {#each bases as b (b.path)}
+              <option value={b.path}>{b.name}</option>
+            {/each}
+            {#if settings.referenceBase && !bases.some((b) => b.path === settings.referenceBase)}
+              <option value={settings.referenceBase}>{settings.referenceBase}</option>
+            {/if}
+          </select>
+        </label>
         <p class="muted hint">
           À l'ouverture d'une base et après chaque import. L'index sert à la recherche de position et aux noms
           d'ouvertures ; il occupe environ 400 Mo par million de parties. Désactivé, il se construit à la première
-          recherche de position ou depuis Fichier › Maintenance de la base.
+          recherche de position ou depuis Fichier › Maintenance de la base. La base de référence alimente l'arbre
+          d'ouvertures et la zone Référence de la fenêtre Partie.
         </p>
       </fieldset>
 

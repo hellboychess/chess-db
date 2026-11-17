@@ -23,6 +23,7 @@ import type {
   PlayersPage,
   PositionMoves,
   PositionSearch,
+  PositionTree,
   VerifyReport,
 } from "$lib/chess/types";
 
@@ -219,6 +220,15 @@ export async function verifyBase(base: string, onProgress: (p: IndexProgress) =>
 export async function searchPosition(base: string, fen: string): Promise<PositionSearch> {
   if (inTauri) return invoke<PositionSearch>("search_position", { base, fen });
   return (await mock()).searchPosition(base, fen);
+}
+
+/**
+ * Arbre d'ouvertures de la position dans la base (coups suivants, score, joueurs
+ * notables) ; `null` si l'index des positions de la base n'est pas construit.
+ */
+export async function getPositionTree(base: string, fen: string): Promise<PositionTree | null> {
+  if (inTauri) return invoke<PositionTree | null>("get_position_tree", { base, fen });
+  return (await mock()).getPositionTree(base, fen);
 }
 
 // --- Échiquier ---

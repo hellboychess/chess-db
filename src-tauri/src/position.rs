@@ -40,31 +40,22 @@ pub struct PositionMoves {
     pub end: Option<String>,
 }
 
+/// Le coup `mv`, légal dans `pos`, avec sa notation et la position qu'il donne.
+pub fn legal_move(pos: &Chess, mv: shakmaty::Move) -> LegalMove {
+    let uci = UciMove::from_move(mv, pos.castles().mode());
+    let (from, to) = match &uci {
+        UciMove::Normal { from, to, .. } => (from.to_string(), to.to_string()),
+        _ => (String::new(), String::new()),
+    };
+    let mut after = pos.clone();
+    let san = SanPlus::from_move_and_play_unchecked(&mut after, mv).to_string();
+    LegalMove { uci: uci.to_string(), san, from, to, promotion: mv.promotion().map(Role::char), fen: fen_of(&after) }
+}
+
 /// Coups légaux de la position `fen`.
 pub fn legal_moves(fen: &str) -> Result<PositionMoves, String> {
     let pos = position_from_fen(fen)?;
-    let mode = pos.castles().mode();
-    let moves = pos
-        .legal_moves()
-        .into_iter()
-        .map(|mv| {
-            let uci = UciMove::from_move(mv, mode);
-            let (from, to) = match &uci {
-                UciMove::Normal { from, to, .. } => (from.to_string(), to.to_string()),
-                _ => (String::new(), String::new()),
-            };
-            let mut after = pos.clone();
-            let san = SanPlus::from_move_and_play_unchecked(&mut after, mv).to_string();
-            LegalMove {
-                uci: uci.to_string(),
-                san,
-                from,
-                to,
-                promotion: mv.promotion().map(Role::char),
-                fen: fen_of(&after),
-            }
-        })
-        .collect();
+    let moves = pos.legal_moves().into_iter().map(|mv| legal_move(&pos, mv)).collect();
     let end = if pos.is_checkmate() {
         Some("mat")
     } else if pos.is_stalemate() {

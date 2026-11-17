@@ -1,22 +1,31 @@
 <script lang="ts">
   // Panneau Notation : joueurs en tête, puis les coups de la partie avec variantes,
   // commentaires et appréciations (NAG). Un clic sur un coup l'affiche.
+  // Deux présentations : « en colonnes » (feuille de partie, variantes et
+  // commentaires en encart) ou « en ligne » (texte continu : ligne principale en
+  // gras, variantes entre parenthèses en maigre, sous-variantes en italique,
+  // commentaires en couleur).
   import { tick } from "svelte";
   import { figurine, splitNags } from "$lib/chess/notation";
   import { lineItems, mainBlocks, visibleComments, type LineItem } from "$lib/chess/tree";
   import type { GameSession } from "$lib/game/session.svelte";
+  import type { NotationStyle } from "$lib/settings.svelte";
 
   type Props = {
     session: GameSession;
     /** Message à la place de la notation (chargement, erreur, aucune partie). */
     message?: string;
     error?: boolean;
+    /** Présentation des coups (réglage mémorisé, menu Affichage). */
+    notation?: NotationStyle;
   };
-  let { session, message = "", error = false }: Props = $props();
+  let { session, message = "", error = false, notation = "columns" }: Props = $props();
 
   const game = $derived(session.game);
   const nodes = $derived(session.nodes);
-  const blocks = $derived(nodes.length ? mainBlocks(nodes) : []);
+  const inline = $derived(notation === "inline");
+  const blocks = $derived(nodes.length && !inline ? mainBlocks(nodes) : []);
+  const first = $derived(nodes.length ? nodes[0].children[0] : undefined);
   const intro = $derived(nodes.length ? visibleComments(nodes[0].commentsAfter) : []);
   const empty = $derived(nodes.length > 0 && nodes[0].children.length === 0);
 
@@ -27,6 +36,7 @@
   $effect(() => {
     const n = session.current;
     void blocks;
+    void inline;
     const list = moveList;
     tick().then(() => {
       list?.querySelector(".current")?.classList.remove("current");
@@ -69,6 +79,19 @@
   {/each}
 {/snippet}
 
+<!-- Texte continu : profondeur 0 = ligne principale, 1 = variante, 2 et plus = sous-variante. -->
+{#snippet inlineLine(start: number, depth: number)}
+  {#each lineItems(nodes, start, depth === 0) as it, i (i)}
+    {#if it.kind === "move"}
+      {@render move(it.node, it.prefix, depth === 0 ? "imove main" : "imove")}
+    {:else if it.kind === "comment"}
+      <span class="icomment">{it.text}</span>
+    {:else}
+      <span class="ivar" class:deep={depth >= 1}>({@render inlineLine(it.start, depth + 1)})</span>
+    {/if}
+  {/each}
+{/snippet}
+
 <section class="notation" aria-label="Notation">
   {#if game}
     {@const h = game.header}
@@ -96,6 +119,9 @@
       {#each intro as c, i (i)}
         <p class="intro comment">{c}</p>
       {/each}
+      {#if inline && first !== undefined}
+        <p class="inline">{@render inlineLine(first, 0)}</p>
+      {/if}
       {#each blocks as b, i (i)}
         {#if b.kind === "row"}
           <div class="row">
@@ -296,6 +322,44 @@
     padding: var(--space-2) var(--space-3);
     font-size: var(--text-sm);
     line-height: 1.6;
+  }
+
+  /* --- Notation en ligne --- */
+  .inline {
+    padding: var(--space-2) var(--space-3);
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+  }
+  .imove {
+    padding: 0 2px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-primary);
+    font: inherit;
+    font-family: var(--font-sans), "Segoe UI Symbol";
+    font-weight: var(--weight-regular);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  /* Coups de la ligne principale un peu plus grands : repérables d'un coup d'œil. */
+  .imove.main {
+    font-size: 1.1em;
+    font-weight: var(--weight-bold);
+  }
+  .imove:hover {
+    background: var(--bg-hover);
+  }
+  .imove:global(.current) {
+    background: var(--bg-selected);
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .ivar.deep {
+    font-style: italic;
+  }
+  .icomment {
+    margin: 0 var(--space-0-5);
+    color: var(--comment);
   }
 
   .nag {

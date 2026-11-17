@@ -80,7 +80,7 @@
         {fen}
         pieceSet={settings.pieceSet}
         coordinates={settings.coordinates}
-        animate={settings.animate}
+        animate={settings.pieceDuration > 0}
         orientation={session.orientation}
         lastMove={!node || session.current === 0 ? null : node.uci}
         check={!!node && givesCheck(node.san)}

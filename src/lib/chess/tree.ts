@@ -67,8 +67,10 @@ export type LineItem =
  * Éléments d'une variante dans l'ordre de lecture : coups (avec numéro quand il le
  * faut), commentaires et sous-variantes. Un coup noir reprend son numéro (`7...`)
  * en tête de ligne et après un commentaire ou une sous-variante.
+ * `firstAlternatives` : donner aussi les variantes du premier coup (ligne
+ * principale en texte continu, où elles ne sont pas listées à part).
  */
-export function lineItems(nodes: MoveNode[], start: number): LineItem[] {
+export function lineItems(nodes: MoveNode[], start: number, firstAlternatives = false): LineItem[] {
   const items: LineItem[] = [];
   let needNumber = true;
   lineFrom(nodes, start).forEach((n, i) => {
@@ -85,7 +87,7 @@ export function lineItems(nodes: MoveNode[], start: number): LineItem[] {
       needNumber = true;
     }
     // Les alternatives au premier coup sont les variantes sœurs, déjà listées à part.
-    if (i > 0) {
+    if (i > 0 || firstAlternatives) {
       for (const s of alternatives(nodes, n)) {
         items.push({ kind: "variation", start: s });
         needNumber = true;

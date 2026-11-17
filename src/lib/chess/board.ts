@@ -121,5 +121,9 @@ export function trackPieces(prev: TrackedPiece[], next: Placement): TrackedPiece
     if (best) left.delete(best.id);
     out.push({ id: best ? best.id : nextId++, code, square });
   }
-  return out;
+  // Ordre d'avant conservé (nouvelles pièces à la fin) : une pièce déplacée garde sa
+  // place dans le DOM. Si son élément était déplacé, le navigateur annulerait la
+  // transition CSS et la pièce sauterait au lieu de glisser.
+  const rank = new Map(prev.map((p, i) => [p.id, i]));
+  return out.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || a.id - b.id);
 }

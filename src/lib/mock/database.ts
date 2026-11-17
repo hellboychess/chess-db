@@ -13,6 +13,12 @@ import type {
   ImportProgress,
   ImportReport,
   LibraryView,
+  PlayerDetail,
+  PlayerQuery,
+  PlayerRow,
+  PlayersPage,
+  PlayerSortKey,
+  Score,
   SortKey,
 } from "$lib/chess/types";
 import demoGame from "$lib/chess/demo-game.json";
@@ -56,6 +62,20 @@ const ECO = "ABCDE";
 const RESULTS = ["1-0", "1/2-1/2", "0-1", "1-0", "1/2-1/2", "*"];
 
 const players = SURNAMES.flatMap((s) => GIVEN.map((g) => `${s}, ${g}`));
+/** Identifiant d'un joueur : sa place dans `players`, à partir de 1 (0 : inconnu). */
+const playerIds = new Map(players.map((p, i) => [p, i + 1]));
+
+/** Identifiants des tournois d'une base (dans l'ordre d'apparition, à partir de 1). */
+const eventIdCache = new Map<string, Map<string, number>>();
+function eventIds(path: string): Map<string, number> {
+  let ids = eventIdCache.get(path);
+  if (!ids) {
+    ids = new Map();
+    for (const g of all(path)) if (g.event !== "?" && !ids.has(g.event)) ids.set(g.event, ids.size + 1);
+    eventIdCache.set(path, ids);
+  }
+  return ids;
+}
 
 const generated = new Map<string, GameHeader[]>();
 function all(path: string): GameHeader[] {
@@ -117,8 +137,14 @@ function run(path: string, q: GameQuery): GameHeader[] {
   if (hit?.key === key) return hit.rows;
   const f = (s?: string) => fold(s?.trim() ?? "");
   const [player, white, black, event] = [f(q.player), f(q.white), f(q.black), f(q.event)];
+  const pid = q.playerId ?? null;
+  const pname = pid === null ? null : (players[pid - 1] ?? "");
+  const events = eventIds(path);
+  const eid = q.eventId ?? null;
   let rows = all(path).filter(
     (g) =>
+      (pname === null || g.white === pname || g.black === pname) &&
+      (eid === null || (events.get(g.event) ?? 0) === eid) &&
       (!player || fold(g.white).includes(player) || fold(g.black).includes(player)) &&
       (!white || fold(g.white).includes(white)) &&
       (!black || fold(g.black).includes(black)) &&
@@ -208,6 +234,91 @@ export async function getGame(path: string, id: number): Promise<Game> {
   if (!header) throw new Error(`Partie ${id + 1} introuvable`);
   // Les coups sont toujours ceux de la partie de démonstration.
   return { ...(demoGame as Game), header: { ...header, plycount: demoGame.header.plycount } };
+}
+
+// --- Joueurs ---
+
+type MockStats = { games: number; maxElo: number; firstYear: number; lastYear: number };
+const statsCache = new Map<string, MockStats[]>();
+function playerStats(path: string): MockStats[] {
+  const cached = statsCache.get(path);
+  if (cached) return cached;
+  const stats = Array.from({ length: players.length + 1 }, () => ({ games: 0, maxElo: 0, firstYear: 0, lastYear: 0 }));
+  for (const g of all(path)) {
+    const year = Number(g.date.slice(0, 4)) || 0;
+    for (const [name, elo] of [[g.white, g.whiteElo], [g.black, g.blackElo]] as const) {
+      const s = stats[playerIds.get(name) ?? 0];
+      s.games++;
+      s.maxElo = Math.max(s.maxElo, elo);
+      if (year) {
+        s.firstYear = s.firstYear ? Math.min(s.firstYear, year) : year;
+        s.lastYear = Math.max(s.lastYear, year);
+      }
+    }
+  }
+  stats[0].games = 0;
+  statsCache.set(path, stats);
+  return stats;
+}
+
+const row = (path: string, id: number): PlayerRow => ({ id, name: players[id - 1], ...playerStats(path)[id] });
+
+const playerKey: Record<PlayerSortKey, (r: PlayerRow) => number> = {
+  name: () => 0,
+  games: (r) => r.games,
+  maxElo: (r) => r.maxElo,
+  firstYear: (r) => r.firstYear,
+  lastYear: (r) => r.lastYear,
+};
+
+export async function getPlayers(path: string, q: PlayerQuery, offset: number, limit: number): Promise<PlayersPage> {
+  await delay();
+  const needle = fold(q.name?.trim() ?? "");
+  const dir = q.descending ? -1 : 1;
+  const k = playerKey[q.sort ?? "name"];
+  const rows = players
+    .map((_, i) => row(path, i + 1))
+    .filter((r) => r.games > 0 && (!needle || fold(r.name).includes(needle)))
+    .sort((a, b) => {
+      const byName = fold(a.name).localeCompare(fold(b.name));
+      return (k(a) - k(b)) * dir || (q.sort === "name" || !q.sort ? byName * dir : byName);
+    });
+  return { total: rows.length, offset, players: rows.slice(offset, offset + Math.min(limit, 1000)) };
+}
+
+export async function getPlayer(path: string, id: number): Promise<PlayerDetail> {
+  await delay();
+  const name = players[id - 1];
+  if (!name) throw new Error(`Joueur introuvable (n° ${id}).`);
+  const score = (): Score => ({ wins: 0, draws: 0, losses: 0, unknown: 0 });
+  const white = score();
+  const black = score();
+  const events = new Map<string, { games: number; score: Score; first: string; last: string }>();
+  for (const g of all(path)) {
+    const asWhite = g.white === name;
+    if (!asWhite && g.black !== name) continue;
+    const s = asWhite ? white : black;
+    const e = events.get(g.event) ?? { games: 0, score: score(), first: "", last: "" };
+    events.set(g.event, e);
+    e.games++;
+    for (const t of [s, e.score]) {
+      if (g.result === "1/2-1/2") t.draws++;
+      else if (g.result === "*") t.unknown++;
+      else if ((g.result === "1-0") === asWhite) t.wins++;
+      else t.losses++;
+    }
+    if (!e.first || g.date < e.first) e.first = g.date;
+    if (g.date > e.last) e.last = g.date;
+  }
+  const ids = eventIds(path);
+  return {
+    player: row(path, id),
+    white,
+    black,
+    events: [...events]
+      .map(([ev, e]) => ({ id: ids.get(ev) ?? 0, name: ev, games: e.games, score: e.score, firstDate: e.first, lastDate: e.last }))
+      .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.name.localeCompare(b.name)),
+  };
 }
 
 export async function pickPgnFile(): Promise<string | null> {

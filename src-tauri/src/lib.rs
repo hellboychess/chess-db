@@ -100,6 +100,8 @@ pub fn run() {
             commands::import_pgn,
             commands::get_games,
             commands::get_game,
+            commands::get_players,
+            commands::get_player,
             commands::legal_moves,
             commands::check_position,
         ])

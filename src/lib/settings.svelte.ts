@@ -11,17 +11,29 @@ const OLD_THEME_KEY = "chess-db.theme";
 export type Theme = "dark" | "light";
 export type BoardColors = "brown" | "blue" | "green" | "grey";
 export type ListDensity = "compact" | "comfortable";
+/** Notation de la fenêtre Partie : feuille de partie en colonnes, ou texte continu. */
+export type NotationStyle = "columns" | "inline";
+
+/** Vitesses de glissement des pièces, de instantané à lent (durée en ms). */
+export const pieceSpeeds = [
+  { ms: 0, name: "Instantané" },
+  { ms: 100, name: "Rapide" },
+  { ms: 180, name: "Normal" },
+  { ms: 280, name: "Assez lent" },
+  { ms: 420, name: "Lent" },
+] as const;
 
 export type Settings = {
   theme: Theme;
   pieceSet: PieceSetId;
   boardColors: BoardColors;
   coordinates: boolean;
-  /** Glissement des pièces d'une case à l'autre. */
-  animate: boolean;
+  /** Durée du glissement des pièces d'une case à l'autre, en ms (0 : instantané). */
+  pieceDuration: number;
   listDensity: ListDensity;
   /** En avançant sur un coup qui a des variantes, proposer de choisir la suite. */
   variationMenu: boolean;
+  notation: NotationStyle;
 };
 
 export const boardColorNames: Record<BoardColors, string> = {
@@ -36,9 +48,10 @@ export const defaults: Settings = {
   pieceSet: "alpha",
   boardColors: "brown",
   coordinates: true,
-  animate: true,
+  pieceDuration: 180,
   listDensity: "compact",
   variationMenu: true,
+  notation: "columns",
 };
 
 /** Hauteur d'une ligne de la liste de parties, en px. */
@@ -61,9 +74,14 @@ function load(): Settings {
     pieceSet: isPieceSetId(raw.pieceSet) ? raw.pieceSet : defaults.pieceSet,
     boardColors: oneOf(raw.boardColors, ["brown", "blue", "green", "grey"], defaults.boardColors),
     coordinates: typeof raw.coordinates === "boolean" ? raw.coordinates : defaults.coordinates,
-    animate: typeof raw.animate === "boolean" ? raw.animate : defaults.animate,
+    pieceDuration: pieceSpeeds.some((s) => s.ms === raw.pieceDuration)
+      ? (raw.pieceDuration as number)
+      : raw.animate === false // réglage d'avant l'étape 14 : glissement oui / non
+        ? 0
+        : defaults.pieceDuration,
     listDensity: oneOf(raw.listDensity, ["compact", "comfortable"], defaults.listDensity),
     variationMenu: typeof raw.variationMenu === "boolean" ? raw.variationMenu : defaults.variationMenu,
+    notation: oneOf(raw.notation, ["columns", "inline"], defaults.notation),
   };
 }
 

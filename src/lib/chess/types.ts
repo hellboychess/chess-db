@@ -80,11 +80,57 @@ export type GameQuery = {
   white?: string;
   black?: string;
   event?: string;
+  /** Parties d'un joueur précis (identifiant de la liste des joueurs). */
+  playerId?: number | null;
+  /** Parties d'un tournoi précis (identifiant de la fiche d'un joueur). */
+  eventId?: number | null;
   sort?: SortKey;
   descending?: boolean;
 };
 
 export type GamesPage = { total: number; offset: number; games: GameHeader[] };
+
+// --- Joueurs (onglet Joueurs de la fenêtre Base) ---
+
+export type PlayerSortKey = "name" | "games" | "maxElo" | "firstYear" | "lastYear";
+
+/** Filtre (sous-chaîne du nom, sans casse ni accents) et tri de la liste des joueurs. */
+export type PlayerQuery = { name?: string; sort?: PlayerSortKey; descending?: boolean };
+
+export type PlayerRow = {
+  id: number;
+  name: string;
+  games: number;
+  /** 0 : aucun Elo connu. */
+  maxElo: number;
+  /** 0 : aucune partie datée. */
+  firstYear: number;
+  lastYear: number;
+};
+
+export type PlayersPage = { total: number; offset: number; players: PlayerRow[] };
+
+/** Résultats du point de vue du joueur. */
+export type Score = { wins: number; draws: number; losses: number; unknown: number };
+
+export type PlayerEvent = {
+  /** 0 : tournoi inconnu. */
+  id: number;
+  name: string;
+  games: number;
+  score: Score;
+  /** `AAAA.MM.JJ`, `????.??.??` si inconnue. */
+  firstDate: string;
+  lastDate: string;
+};
+
+export type PlayerDetail = {
+  player: PlayerRow;
+  white: Score;
+  black: Score;
+  /** Du plus récent au plus ancien. */
+  events: PlayerEvent[];
+};
 
 /** Évènement `import-progress` (toutes les 4096 parties et à la fin). */
 export type ImportProgress = {

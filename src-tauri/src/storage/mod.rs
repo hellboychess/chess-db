@@ -14,6 +14,7 @@
 //! nombre (import interrompu) est tronqué : la base reste cohérente.
 
 pub mod interner;
+pub mod players;
 pub mod query;
 pub mod record;
 
@@ -494,6 +495,17 @@ impl Database {
 
     pub fn event_count(&self) -> usize {
         self.events.len()
+    }
+
+    /// Tous les enregistrements de `index.bin`, avec leur numéro de partie.
+    pub fn records(&self) -> impl Iterator<Item = (u32, IndexRecord)> + '_ {
+        self.index_map
+            .as_deref()
+            .unwrap_or(&[])
+            .chunks_exact(RECORD_SIZE)
+            .take(self.count as usize)
+            .enumerate()
+            .map(|(id, b)| (id as u32, IndexRecord::from_bytes(b)))
     }
 
     pub fn record(&self, id: u64) -> Option<IndexRecord> {

@@ -10,6 +10,8 @@
 //! await invoke('import_pgn', { base: 'C:\\…\\Mes parties', path: 'C:\\chess\\twic.pgn' });
 //! await invoke('get_games', { base, query: { player: 'carlsen', sort: 'date', descending: true }, offset: 0, limit: 200 });
 //! await invoke('get_game', { base, id: 42 });
+//! await invoke('get_players', { base, query: { name: 'carl', sort: 'games', descending: true }, offset: 0, limit: 200 });
+//! await invoke('get_player', { base, id: 1234 });
 //! await invoke('open_game_window', { base, id: 42 });
 //! await invoke('legal_moves', { fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' });
 //! await invoke('check_position', { fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1' });
@@ -25,12 +27,15 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State, Window};
 
 use crate::library::{self, BaseSummary, Library, LibraryView, Location};
+use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow};
 use crate::storage::query::{GameQuery, QueryCache};
 use crate::storage::{Database, DbError, Game, GameHeader, ImportProgress, ImportReport};
 use crate::windows::{self, Windows};
@@ -44,6 +49,10 @@ pub const MAX_PAGE_SIZE: usize = 1000;
 pub struct OpenBase {
     pub db: Mutex<Database>,
     pub query_cache: Mutex<QueryCache>,
+    /// Statistiques par joueur et liste des joueurs (onglet Joueurs).
+    pub player_cache: Mutex<PlayerCache>,
+    /// Un import est en cours : les lectures sont refusées au lieu d'attendre sa fin.
+    pub importing: AtomicBool,
     /// Message à afficher à l'ouverture (base d'un ancien format mise de côté).
     pub notice: Option<String>,
 }
@@ -63,13 +72,31 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+pub const IMPORT_BUSY: &str = "Un import est en cours dans cette base, réessayez quand il sera terminé.";
+
+/// Accès à la base pour une lecture. Les commandes d'une fenêtre arrivent en même
+/// temps (informations, liste, aperçu…) : une lecture attend la fin d'une autre,
+/// qui ne dure que quelques millisecondes. Pendant un import seulement, elle est
+/// refusée aussitôt plutôt que d'attendre de longues minutes.
 fn lock_db(base: &OpenBase) -> CmdResult<MutexGuard<'_, Database>> {
-    match base.db.try_lock() {
-        Ok(guard) => Ok(guard),
-        Err(TryLockError::WouldBlock) => Err("Un import est en cours dans cette base, réessayez quand il sera terminé.".into()),
-        // Une commande a paniqué en tenant le verrou : la base reste utilisable,
-        // ses invariants sont garantis par les fichiers (voir storage::Database::reload).
-        Err(TryLockError::Poisoned(p)) => Ok(p.into_inner()),
+    loop {
+        match base.db.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::WouldBlock) if base.importing.load(Ordering::Acquire) => return Err(IMPORT_BUSY.into()),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(2)),
+            // Une commande a paniqué en tenant le verrou : la base reste utilisable,
+            // ses invariants sont garantis par les fichiers (voir storage::Database::reload).
+            Err(TryLockError::Poisoned(p)) => return Ok(p.into_inner()),
+        }
+    }
+}
+
+/// Marque l'import en cours pendant sa durée de vie.
+struct Importing<'a>(&'a AtomicBool);
+
+impl Drop for Importing<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
     }
 }
 
@@ -109,7 +136,13 @@ fn base(state: &AppState, path: &str) -> CmdResult<Arc<OpenBase>> {
         return Err(format!("La base « {} » est introuvable.", dir.display()));
     }
     let (db, notice) = open_database(&dir).map_err(|e| format!("Impossible d'ouvrir « {} » : {e}", dir.display()))?;
-    let open = Arc::new(OpenBase { db: Mutex::new(db), query_cache: Mutex::default(), notice });
+    let open = Arc::new(OpenBase {
+        db: Mutex::new(db),
+        query_cache: Mutex::default(),
+        player_cache: Mutex::default(),
+        importing: AtomicBool::new(false),
+        notice,
+    });
     bases.insert(dir, open.clone());
     Ok(open)
 }
@@ -258,7 +291,12 @@ pub async fn import_pgn(app: AppHandle, state: State<'_, AppState>, base: String
     let emitter = app.clone();
     let base_path = base.clone();
     let report = tauri::async_runtime::spawn_blocking(move || {
-        let mut db = lock_db(&open)?;
+        if open.importing.swap(true, Ordering::AcqRel) {
+            return Err(IMPORT_BUSY.to_owned());
+        }
+        let _importing = Importing(&open.importing);
+        // Attend la fin des lectures en cours ; les suivantes seront refusées.
+        let mut db = lock(&open.db);
         db.import_pgn(file, |progress| {
             let _ = emitter.emit(
                 IMPORT_PROGRESS_EVENT,
@@ -312,6 +350,45 @@ pub async fn get_game(state: State<'_, AppState>, base: String, id: u64) -> CmdR
     db.game(id).map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayersPage {
+    /// Nombre de joueurs satisfaisant la requête.
+    pub total: u64,
+    pub offset: u64,
+    pub players: Vec<PlayerRow>,
+}
+
+/// Tranche `[offset, offset + limit)` de la liste des joueurs filtrée et triée.
+#[tauri::command]
+pub async fn get_players(
+    state: State<'_, AppState>,
+    base: String,
+    query: Option<PlayerQuery>,
+    offset: u64,
+    limit: usize,
+) -> CmdResult<PlayersPage> {
+    let limit = limit.clamp(1, MAX_PAGE_SIZE);
+    let open = self::base(&state, &base)?;
+    let db = lock_db(&open)?;
+    let mut cache = lock(&open.player_cache);
+    let ids = cache.run(&db, &query.unwrap_or_default());
+    let start = (offset as usize).min(ids.len());
+    let end = start.saturating_add(limit).min(ids.len());
+    let players = ids[start..end].iter().filter_map(|&id| cache.row(&db, id)).collect();
+    Ok(PlayersPage { total: ids.len() as u64, offset, players })
+}
+
+/// Fiche d'un joueur : score avec les Blancs et les Noirs, tournois joués.
+/// Ses parties se lisent avec `get_games` et `query.playerId`.
+#[tauri::command]
+pub async fn get_player(state: State<'_, AppState>, base: String, id: u32) -> CmdResult<PlayerDetail> {
+    let open = self::base(&state, &base)?;
+    let db = lock_db(&open)?;
+    let detail = lock(&open.player_cache).detail(&db, id);
+    detail.ok_or_else(|| format!("Joueur introuvable (n° {id})."))
+}
+
 // --- Échiquier ---
 
 /// Coups légaux d'une position, avec le SAN et la FEN atteinte (échiquier interactif).
@@ -324,4 +401,56 @@ pub async fn legal_moves(fen: String) -> CmdResult<crate::position::PositionMove
 #[tauri::command]
 pub async fn check_position(fen: String) -> CmdResult<crate::position::CheckedPosition> {
     crate::position::check_position(&fen)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn open_base(dir: &Path) -> Arc<OpenBase> {
+        Arc::new(OpenBase {
+            db: Mutex::new(Database::open(dir).unwrap()),
+            query_cache: Mutex::default(),
+            player_cache: Mutex::default(),
+            importing: AtomicBool::new(false),
+            notice: None,
+        })
+    }
+
+    #[test]
+    fn lectures_simultanees_attendent_import_refuse() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = open_base(dir.path());
+
+        // Une lecture en cours (verrou tenu 80 ms) : la suivante attend au lieu d'échouer.
+        let b = base.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let _g = lock_db(&b).unwrap();
+            tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(80));
+        });
+        rx.recv().unwrap();
+        let t = Instant::now();
+        assert!(lock_db(&base).is_ok());
+        assert!(t.elapsed() >= Duration::from_millis(40));
+        reader.join().unwrap();
+
+        // Pendant un import, une lecture est refusée aussitôt.
+        let b = base.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let importer = std::thread::spawn(move || {
+            b.importing.store(true, Ordering::Release);
+            let _flag = Importing(&b.importing);
+            let _g = lock(&b.db);
+            tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+        });
+        rx.recv().unwrap();
+        assert_eq!(lock_db(&base).err().as_deref(), Some(IMPORT_BUSY));
+        importer.join().unwrap();
+        assert!(!base.importing.load(Ordering::Acquire));
+        assert!(lock_db(&base).is_ok());
+    }
 }

@@ -51,6 +51,7 @@
   --stat-border: #4b4f56;
 
   /* --- Symboles NAG dans la notation -------------------------------------- */
+  --comment: #9ccf8f;         /* commentaires de la notation en ligne */
   --nag-brilliant: #3fc9a8;   /* !! */
   --nag-good: #72c46f;        /* !  */
   --nag-interesting: #e27fd8; /* !? */
@@ -107,6 +108,7 @@
   --stat-black: #34363b;
   --stat-border: #aeaba3;
 
+  --comment: #2e6b2a;
   --nag-brilliant: #0a6e56;
   --nag-good: #276f25;
   --nag-interesting: #a2329a;
@@ -222,7 +224,7 @@
   :root {
     --duration-fast: 0ms;
     --duration: 0ms;
-    --duration-piece: 0ms;
+    --duration-piece: 0ms !important; /* l'emporte sur le réglage des Paramètres */
   }
 }
 

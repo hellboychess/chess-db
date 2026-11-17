@@ -161,6 +161,9 @@
         { label: "Notation", run: () => (layout.value.showNotation = !layout.value.showNotation), checked: layout.value.showNotation },
         { label: "Informations", run: () => (layout.value.showInfo = !layout.value.showInfo), checked: layout.value.showInfo },
         "separator",
+        { label: "Notation en colonnes", run: () => (settings.notation = "columns"), checked: settings.notation === "columns" },
+        { label: "Notation en ligne", run: () => (settings.notation = "inline"), checked: settings.notation === "inline" },
+        "separator",
         {
           label: "Thème clair",
           run: () => (settings.theme = settings.theme === "light" ? "dark" : "light"),
@@ -309,7 +312,7 @@
       <div class="right">
         {#if layout.value.showNotation}
           <div class="zone notation">
-            <NotationPanel {session} {message} error={!!error} />
+            <NotationPanel {session} {message} error={!!error} notation={settings.notation} />
           </div>
         {/if}
         {#if layout.value.showNotation && layout.value.showInfo}

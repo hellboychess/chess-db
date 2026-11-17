@@ -59,7 +59,7 @@
       lastMove={!node || ply === 0 ? null : node.uci}
       pieceSet={settings.pieceSet}
       coordinates={settings.coordinates}
-      animate={settings.animate}
+      animate={settings.pieceDuration > 0}
       drawable={false}
       label="Aperçu, {label}"
     />

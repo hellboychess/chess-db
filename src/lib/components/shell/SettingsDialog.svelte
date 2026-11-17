@@ -4,11 +4,15 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Board from "$lib/components/board/Board.svelte";
   import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
-  import { boardColorNames, defaults, settings, type BoardColors } from "$lib/settings.svelte";
+  import { boardColorNames, defaults, pieceSpeeds, settings, type BoardColors } from "$lib/settings.svelte";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
   const preview = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
+  // Curseur de vitesse : un cran par vitesse proposée.
+  const speedIndex = $derived(Math.max(0, pieceSpeeds.findIndex((s) => s.ms === settings.pieceDuration)));
+  const setSpeed = (i: number) => (settings.pieceDuration = pieceSpeeds[i]?.ms ?? defaults.pieceDuration);
+
   const swatches: Record<BoardColors, [string, string]> = {
     brown: ["#ecdab9", "#ae8a68"],
     blue: ["#dee3e6", "#8ca2ad"],
@@ -51,7 +55,29 @@
           </div>
         </div>
         <label class="check"><input type="checkbox" bind:checked={settings.coordinates} /> Coordonnées sur les bords</label>
-        <label class="check"><input type="checkbox" bind:checked={settings.animate} /> Glissement des pièces</label>
+        <label class="row">
+          <span>Glissement</span>
+          <span class="speed">
+            <input
+              type="range"
+              min="0"
+              max={pieceSpeeds.length - 1}
+              step="1"
+              value={speedIndex}
+              oninput={(e) => setSpeed(Number(e.currentTarget.value))}
+              aria-valuetext={pieceSpeeds[speedIndex].name}
+            />
+            <span class="speed-name">{pieceSpeeds[speedIndex].name}</span>
+          </span>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Notation (fenêtre Partie)</legend>
+        <div class="segmented">
+          <label><input type="radio" bind:group={settings.notation} value="columns" /> En colonnes</label>
+          <label><input type="radio" bind:group={settings.notation} value="inline" /> En ligne</label>
+        </div>
       </fieldset>
 
       <fieldset>
@@ -180,6 +206,20 @@
   .swatch input:focus-visible + .chip {
     outline: 2px solid var(--focus-ring);
     outline-offset: 4px;
+  }
+  .speed {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .speed input {
+    width: 9rem;
+    margin: 0;
+    accent-color: var(--accent-solid);
+  }
+  .speed-name {
+    min-width: 5.5rem;
+    color: var(--text-secondary);
   }
   .hint {
     font-size: var(--text-xs);

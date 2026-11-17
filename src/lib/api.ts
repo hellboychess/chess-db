@@ -16,6 +16,9 @@ import type {
   ImportProgress,
   ImportReport,
   LibraryView,
+  PlayerDetail,
+  PlayerQuery,
+  PlayersPage,
   PositionMoves,
 } from "$lib/chess/types";
 
@@ -119,6 +122,18 @@ export async function getGames(base: string, query: GameQuery, offset: number, l
 export async function getGame(base: string, id: number): Promise<Game> {
   if (inTauri) return invoke<Game>("get_game", { base, id });
   return (await mock()).getGame(base, id);
+}
+
+/** Tranche de la liste des joueurs de la base, filtrée et triée. */
+export async function getPlayers(base: string, query: PlayerQuery, offset: number, limit: number): Promise<PlayersPage> {
+  if (inTauri) return invoke<PlayersPage>("get_players", { base, query, offset, limit });
+  return (await mock()).getPlayers(base, query, offset, limit);
+}
+
+/** Fiche d'un joueur : score par couleur et tournois (ses parties : `getGames` avec `playerId`). */
+export async function getPlayer(base: string, id: number): Promise<PlayerDetail> {
+  if (inTauri) return invoke<PlayerDetail>("get_player", { base, id });
+  return (await mock()).getPlayer(base, id);
 }
 
 // --- Échiquier ---

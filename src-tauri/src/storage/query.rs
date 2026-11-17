@@ -17,7 +17,7 @@ use serde::Deserialize;
 
 use super::Database;
 use super::interner::Interner;
-use super::record::{IndexRecord, RECORD_SIZE};
+use super::record::IndexRecord;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,14 +44,22 @@ pub struct GameQuery {
     pub white: String,
     pub black: String,
     pub event: String,
+    /// Parties d'un joueur précis (identifiant de nom), avec les Blancs ou les Noirs.
+    pub player_id: Option<u32>,
+    /// Parties d'un tournoi précis (identifiant de nom).
+    pub event_id: Option<u32>,
     pub sort: SortKey,
     pub descending: bool,
 }
 
-/// Résultat d'une requête et données dérivées réutilisables d'une requête à l'autre.
+/// Nombre de requêtes gardées en cache : plusieurs listes d'une même fenêtre
+/// (onglets Parties et Joueurs) ne se chassent pas l'une l'autre.
+const CACHED_QUERIES: usize = 4;
+
+/// Résultat des dernières requêtes et données dérivées réutilisables d'une requête à l'autre.
 #[derive(Default)]
 pub struct QueryCache {
-    last: Option<(GameQuery, u64, Arc<Vec<u32>>)>,
+    recent: Vec<(GameQuery, u64, Arc<Vec<u32>>)>,
     player_rank: Option<(usize, Arc<Vec<u32>>)>,
     event_rank: Option<(usize, Arc<Vec<u32>>)>,
 }
@@ -59,13 +67,17 @@ pub struct QueryCache {
 impl QueryCache {
     /// Numéros des parties satisfaisant `q`, dans l'ordre demandé.
     pub fn run(&mut self, db: &Database, q: &GameQuery) -> Arc<Vec<u32>> {
-        if let Some((lq, len, ids)) = &self.last {
-            if lq == q && *len == db.len() {
-                return ids.clone();
-            }
+        if let Some(i) = self.recent.iter().position(|(lq, len, _)| lq == q && *len == db.len()) {
+            let hit = self.recent.remove(i);
+            let ids = hit.2.clone();
+            self.recent.push(hit);
+            return ids;
         }
         let ids = Arc::new(self.compute(db, q));
-        self.last = Some((q.clone(), db.len(), ids.clone()));
+        if self.recent.len() >= CACHED_QUERIES {
+            self.recent.remove(0);
+        }
+        self.recent.push((q.clone(), db.len(), ids.clone()));
         ids
     }
 
@@ -80,19 +92,14 @@ impl QueryCache {
                 && has(&black, r.black_id)
                 && has(&event, r.event_id)
                 && player.as_ref().is_none_or(|m| m[r.white_id as usize] || m[r.black_id as usize])
+                && q.player_id.is_none_or(|p| r.white_id == p || r.black_id == p)
+                && q.event_id.is_none_or(|e| r.event_id == e)
         };
+        let records = || db.records();
 
-        let records = || {
-            db.index_map
-                .as_deref()
-                .unwrap_or(&[])
-                .chunks_exact(RECORD_SIZE)
-                .take(db.len() as usize)
-                .enumerate()
-                .map(|(id, b)| (id as u32, IndexRecord::from_bytes(b)))
-        };
-
-        let filtered = q.player.trim().len() + q.white.trim().len() + q.black.trim().len() + q.event.trim().len() > 0;
+        let filtered = q.player.trim().len() + q.white.trim().len() + q.black.trim().len() + q.event.trim().len() > 0
+            || q.player_id.is_some()
+            || q.event_id.is_some();
         if q.sort == SortKey::Id {
             let mut ids: Vec<u32> = if filtered {
                 records().filter(|(_, r)| matches(r)).map(|(id, _)| id).collect()
@@ -143,7 +150,7 @@ impl QueryCache {
 }
 
 /// Ordre alphabétique des noms : `rank[id]`. Les noms inconnus (id 0) passent en dernier.
-fn cached_rank(slot: &mut Option<(usize, Arc<Vec<u32>>)>, names: &Interner) -> Arc<Vec<u32>> {
+pub(super) fn cached_rank(slot: &mut Option<(usize, Arc<Vec<u32>>)>, names: &Interner) -> Arc<Vec<u32>> {
     if let Some((len, rank)) = slot {
         if *len == names.len() {
             return rank.clone();
@@ -172,9 +179,14 @@ const BASE: &str = "aaaaaaaaacccdeeeeeeeeiiiiiiinnnoooooooorrsssstuuuuuuuuyyzzzl
 
 /// Caractère en minuscule et sans accent (alphabets latins), pour la recherche et le tri.
 fn fold_char(c: char) -> impl Iterator<Item = char> {
-    c.to_lowercase().map(|l| match ACCENTED.chars().position(|a| a == l) {
-        Some(i) => BASE.as_bytes()[i] as char,
-        None => l,
+    c.to_lowercase().map(|l| {
+        if l.is_ascii() {
+            return l;
+        }
+        match ACCENTED.chars().position(|a| a == l) {
+            Some(i) => BASE.as_bytes()[i] as char,
+            None => l,
+        }
     })
 }
 
@@ -193,7 +205,7 @@ fn result_rank(r: u8) -> u32 {
 }
 
 /// Masque `id → le nom contient le motif`, ou `None` si le filtre est vide.
-fn name_filter(names: &Interner, pattern: &str) -> Option<Vec<bool>> {
+pub(super) fn name_filter(names: &Interner, pattern: &str) -> Option<Vec<bool>> {
     let needle: String = folded(pattern.trim()).collect();
     if needle.is_empty() {
         return None;

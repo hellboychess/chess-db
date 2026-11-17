@@ -314,6 +314,7 @@
   let setupOpen = $state(false);
   let helpOpen = $state(false);
   let menubar: MenuBar;
+  let notationPanel = $state<ReturnType<typeof NotationPanel>>();
   const hasGame = $derived(!!session.game);
 
   const menus: Menu[] = $derived([
@@ -345,6 +346,9 @@
         { label: "Variante précédente", shortcut: "Maj+↑", run: () => session.sibling(-1), disabled: !hasGame },
         { label: "Variante suivante", shortcut: "Maj+↓", run: () => session.sibling(1), disabled: !hasGame },
         { label: "Reprendre le coup", shortcut: "Clic droit", run: session.undo, disabled: session.atStart },
+        { label: "Commentaire après le coup…", shortcut: "Ctrl+A", run: () => notationPanel?.editComment(), disabled: !hasGame },
+        { label: "Replier toutes les variantes", run: session.foldAll, disabled: !hasGame },
+        { label: "Déplier toutes les variantes", run: session.unfoldAll, disabled: session.folded.size === 0 },
         "separator",
         { label: "Saisir une position…", shortcut: "Ctrl+E", run: () => (setupOpen = true) },
         {
@@ -431,11 +435,19 @@
     if (t?.closest("dialog, [role='menubar']")) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const combo = (ctrl ? "Ctrl+" : "") + (e.shiftKey && ctrl ? "Shift+" : "") + e.key;
+    // Avant F10 (barre de menus). Touche Menu ou Maj+F10 : menu de la notation, sous le coup affiché.
+    if (e.key === "ContextMenu" || (e.shiftKey && !ctrl && e.key === "F10")) {
+      e.preventDefault();
+      notationPanel?.openMenu();
+      return;
+    }
     const global: Record<string, () => void> = {
       "Ctrl+n": () => openGameWindow({}),
       "Ctrl+e": () => (setupOpen = true),
       "Ctrl+,": () => (settingsOpen = true),
       "Ctrl+Shift+C": copyFen,
+      // Dans un champ de saisie, Ctrl+A garde son sens (tout sélectionner).
+      ...(t?.closest("input, textarea, select, [contenteditable]") ? {} : { "Ctrl+a": () => notationPanel?.editComment() }),
       "Ctrl+Shift+F": searchInBase,
       "Ctrl+Shift+f": searchInBase,
       "Ctrl+w": closeWindow,
@@ -590,7 +602,7 @@
   <footer class="statusbar" aria-label="Barre d'état">
     <span class="cell">{baseName ? baseName : session.blank ? "Partie hors base" : ""}</span>
     <span class="cell tabular">{#if currentId !== null && baseGames}Partie {(currentId + 1).toLocaleString("fr-FR")} sur {baseGames.toLocaleString("fr-FR")}{/if}</span>
-    <span class="cell">{session.edited ? "Coups ajoutés non enregistrés" : ""}</span>
+    <span class="cell">{session.edited ? "Modifications non enregistrées" : ""}</span>
     <span class="cell grow" aria-live="polite">{flash}</span>
   </footer>
 </div>
@@ -608,7 +620,17 @@
 
 {#snippet zone(id: ZoneId)}
   {#if id === "notation"}
-    <NotationPanel {session} {message} error={!!error} notation={settings.notation} />
+    <NotationPanel
+      bind:this={notationPanel}
+      {session}
+      {message}
+      error={!!error}
+      notation={settings.notation}
+      menuExtra={[
+        { label: "Copier la position (FEN)", shortcut: "Ctrl+Maj+C", run: copyFen },
+        { label: "Rechercher cette position dans la base", shortcut: "Ctrl+Maj+F", run: searchInBase, disabled: !base },
+      ]}
+    />
   {:else if id === "engine"}
     <EnginePanel
       {engines}
@@ -670,6 +692,9 @@
     <dt>Clic, glisser</dt><dd>Jouer un coup (absent de la partie : variante provisoire)</dd>
     <dt>Clic sur une case d'arrivée</dt><dd>Joue le coup si une seule pièce peut y aller ; sinon glisser vers la pièce qui s'y rend (ou la cliquer)</dd>
     <dt>Clic droit</dt><dd>Reprendre le coup ; glisser : flèche ; <kbd>Ctrl</kbd>+clic droit : cercle</dd>
+    <dt>Clic droit sur un coup</dt><dd>Menu de la notation : signes, commentaire, variantes (promouvoir, supprimer, replier), nettoyage. Aussi <kbd>Menu</kbd> ou <kbd>Maj</kbd>+<kbd>F10</kbd></dd>
+    <dt>Triangle au début d'une variante</dt><dd>Replier la variante (seul son premier coup reste) ou la déplier</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>Commentaire après le coup affiché</dd>
     <dt><kbd>F</kbd></dt><dd>Retourner l'échiquier</dd>
     <dt><kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Partie précédente, suivante de la base</dd>
     <dt><kbd>Alt</kbd>+<kbd>F2</kbd></dt><dd>Zone Moteur : analyser la position, ou arrêter le moteur</dd>

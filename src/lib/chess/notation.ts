@@ -185,6 +185,39 @@ const OTHER_NAGS: Record<number, Sign> = {
   146: { u: "N", title: "Nouveauté" },
 };
 
+// --- Signes proposés par le menu de la notation ---
+
+/** Appréciations du coup ($1 à $6), dans l'ordre de ChessBase. */
+export const MOVE_NAG_CODES = [1, 2, 3, 4, 5, 6];
+/** Évaluations de la position, des Blancs gagnants aux Noirs gagnants. */
+export const POSITION_NAG_CODES = [18, 16, 14, 10, 13, 44, 15, 17, 19];
+/** Autres signes courants : seul coup, nouveauté, initiative, attaque… */
+export const OTHER_NAG_CODES = [8, 146, 36, 40, 132, 32, 22, 138];
+
+const MOVE_NAG_TITLES: Record<number, string> = {
+  1: "Bon coup",
+  2: "Erreur",
+  3: "Excellent coup",
+  4: "Gaffe",
+  5: "Coup intéressant",
+  6: "Coup douteux",
+};
+
+/** Groupe d'un NAG : un coup n'a qu'une appréciation et qu'une évaluation de position. */
+export function nagGroup(n: number): "move" | "position" | "other" {
+  if (n >= 1 && n <= 6) return "move";
+  if ((n >= 10 && n <= 19) || n === 44 || n === 45) return "position";
+  return "other";
+}
+
+/** Symbole et sens d'un NAG, pour le menu (`kind` : couleur des appréciations). */
+export function nagSign(n: number, style: FigurineStyle = "unicode"): Part & { kind?: MoveNag["kind"] } {
+  const move = MOVE_NAGS[n];
+  if (move) return { text: move.symbol, title: MOVE_NAG_TITLES[n], kind: move.kind };
+  const other = OTHER_NAGS[n];
+  return other ? signPart(other, style) : { text: `$${n}`, title: `Annotation ${n}` };
+}
+
 /** Sépare les NAG d'un coup : appréciation (une seule, la première) et autres symboles. */
 export function splitNags(
   nags: number[] | undefined,
@@ -214,6 +247,10 @@ export const commentText = (c: string) =>
     .replace(/\[%[^\]]*\]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+
+/** Commandes `[%…]` des commentaires (flèches, cercles, horloge), réunies ; `""` s'il n'y en a pas. */
+export const commentCommands = (cs: string[] | undefined) =>
+  (cs ?? []).flatMap((c) => c.match(/\[%[^\]]*\]/g) ?? []).join(" ");
 
 /** Flèches (`[%cal Ge2e4,Rd1d8]`) et cercles (`[%csl Ra4]`) décrits dans des commentaires. */
 export function commentShapes(comments: string[] | undefined) {

@@ -6,7 +6,8 @@
 // variante provisoire : en mémoire seulement, perdue en changeant de partie
 // (l'enregistrement dans la base viendra avec l'éditeur, en phase 4).
 
-import { endOfLine } from "$lib/chess/tree";
+import { endOfLine, lineFrom, visibleComments } from "$lib/chess/tree";
+import { commentCommands, nagGroup } from "$lib/chess/notation";
 import { STARTING_FEN, turnOf, type Color } from "$lib/chess/board";
 import type { Game, LegalMove, MoveNode } from "$lib/chess/types";
 
@@ -57,23 +58,102 @@ export class GameSession {
   readonly node: MoveNode | null = $derived(this.nodes[this.current] ?? this.nodes[0] ?? null);
   readonly atStart = $derived(this.current === 0);
   readonly atEnd = $derived(!this.node || this.node.children.length === 0);
-  /** La partie contient des coups joués à la main, non enregistrés. */
-  readonly edited = $derived(this.nodes.some((n) => n.provisional));
+  /** Signes, commentaires ou variantes changés par le menu de la notation (non enregistrés). */
+  modified = $state(false);
+  /** La partie contient des coups joués à la main ou des changements, non enregistrés. */
+  readonly edited = $derived(this.modified || this.nodes.some((n) => n.provisional));
   /** Partie hors base (nouvelle partie, position saisie). */
   readonly blank = $derived(!!this.game && this.game.header.id < 0);
+  /**
+   * Variantes repliées, désignées par leur premier coup : seul ce coup reste
+   * affiché (sous-variantes et commentaires masqués). Propre à la partie affichée.
+   */
+  folded = $state.raw<ReadonlySet<number>>(new Set());
 
   /** Affiche une nouvelle partie à sa position de départ (l'orientation est conservée). */
   load(game: Game | null) {
     this.game = game;
     this.current = 0;
     this.choice = null;
+    this.modified = false;
+    this.folded = new Set();
   }
 
   go(n: number | null | undefined) {
     if (n !== null && n !== undefined && this.nodes[n]) {
       this.current = n;
       this.choice = null;
+      this.reveal(n);
     }
+  }
+
+  // --- Repli des variantes ---
+
+  /** Premier coup de la variante qui contient `n` (`null` : ligne principale). */
+  variationStart(n: number): number | null {
+    let x = n;
+    let parent = this.nodes[x]?.parent ?? null;
+    while (parent !== null && this.nodes[parent].children[0] === x) {
+      x = parent;
+      parent = this.nodes[x].parent;
+    }
+    return parent === null ? null : x;
+  }
+
+  /** Toutes les variantes de la partie, à tous les niveaux (premier coup de chacune). */
+  private allVariations(): number[] {
+    const out: number[] = [];
+    for (const node of this.nodes) out.push(...node.children.slice(1));
+    return out;
+  }
+
+  isFolded = (start: number) => this.folded.has(start);
+  toggleFold = (start: number) => {
+    const next = new Set(this.folded);
+    if (!next.delete(start)) next.add(start);
+    this.folded = next;
+    // Le coup affiché ne doit pas disparaître : on revient au premier coup de la variante.
+    if (next.has(start) && this.hidden(this.current)) this.go(start);
+  };
+  foldAll = () => {
+    this.folded = new Set(this.allVariations());
+    if (this.hidden(this.current)) {
+      // Remonte jusqu'au coup visible le plus proche (premier coup d'une variante repliée ou ligne principale).
+      let x: number | null = this.current;
+      while (x !== null && this.hidden(x)) x = this.nodes[x].parent;
+      this.go(x ?? 0);
+    }
+  };
+  unfoldAll = () => {
+    this.folded = new Set();
+  };
+
+  /** Le coup `n` est masqué par une variante repliée (son premier coup, lui, reste visible). */
+  private hidden(n: number): boolean {
+    if (this.folded.size === 0) return false;
+    let x = n;
+    let parent = this.nodes[x]?.parent ?? null;
+    while (parent !== null) {
+      const isStart = this.nodes[parent].children[0] !== x;
+      if (isStart && x !== n && this.folded.has(x)) return true;
+      x = parent;
+      parent = this.nodes[x].parent;
+    }
+    return false;
+  }
+
+  /** Déplie les variantes qui masquent le coup `n` (navigation au clavier, arbre…). */
+  private reveal(n: number) {
+    if (this.folded.size === 0 || !this.hidden(n)) return;
+    const next = new Set(this.folded);
+    let x = n;
+    let parent = this.nodes[x]?.parent ?? null;
+    while (parent !== null) {
+      if (x !== n) next.delete(x);
+      x = parent;
+      parent = this.nodes[x].parent;
+    }
+    this.folded = next;
   }
   start = () => this.go(0);
   back = () => this.go(this.node?.parent);
@@ -199,4 +279,135 @@ export class GameSession {
     }
     this.go(parent);
   };
+
+  // --- Changements par le menu de la notation (en mémoire, non enregistrés) ---
+
+  private edit(change: (nodes: MoveNode[]) => boolean | void) {
+    const game = this.game;
+    if (!game) return;
+    const nodes = game.nodes.slice();
+    if (change(nodes) === false) return;
+    this.game = { ...game, nodes };
+    this.modified = true;
+  }
+
+  /**
+   * Ajoute ou retire un signe au coup `n`. Une appréciation (!, ?…) remplace la
+   * précédente, une évaluation (±, =…) aussi ; les autres signes s'additionnent.
+   */
+  toggleNag(n: number, nag: number) {
+    if (n <= 0) return;
+    this.edit((nodes) => {
+      const cur = nodes[n].nags ?? [];
+      const group = nagGroup(nag);
+      // □ : « seul coup » ($8) et « coup forcé » ($7) s'affichent pareil.
+      const same = (x: number) => x === nag || (nag === 8 && x === 7);
+      const had = cur.some(same);
+      const kept = cur.filter((x) => (group === "other" ? !same(x) : nagGroup(x) !== group));
+      const next = had ? kept : [...kept, nag];
+      // L'appréciation reste collée au coup, avant les autres signes.
+      next.sort((a, b) => Number(nagGroup(a) !== "move") - Number(nagGroup(b) !== "move"));
+      nodes[n] = { ...nodes[n], nags: next };
+    });
+  }
+
+  clearNags(n: number) {
+    this.edit((nodes) => {
+      if (!nodes[n]?.nags?.length) return false;
+      nodes[n] = { ...nodes[n], nags: [] };
+    });
+  }
+
+  /** Commentaire après le coup `n` (0 : avant le premier coup), sans les commandes `[%…]`. */
+  commentAfter(n: number): string {
+    return visibleComments(this.nodes[n]?.commentsAfter).join(" ");
+  }
+
+  /** Remplace le texte du commentaire ; flèches, cercles et horloge (`[%…]`) sont gardés. */
+  setCommentAfter(n: number, text: string) {
+    const t = text.replace(/\s+/g, " ").trim();
+    if (t === this.commentAfter(n)) return;
+    this.edit((nodes) => {
+      const commands = commentCommands(nodes[n].commentsAfter);
+      nodes[n] = { ...nodes[n], commentsAfter: [t, commands].filter(Boolean) };
+    });
+  }
+
+  /** La variante qui contient le coup affiché monte d'un rang (au premier rang, elle devient la suite principale). */
+  promoteVariation = () => {
+    const s = this.variationStart(this.current);
+    if (s === null) return;
+    const p = this.nodes[s].parent as number;
+    this.edit((nodes) => {
+      const children = nodes[p].children.slice();
+      const i = children.indexOf(s);
+      [children[i - 1], children[i]] = [children[i], children[i - 1]];
+      nodes[p] = { ...nodes[p], children };
+    });
+    if (this.folded.has(s)) this.toggleFold(s);
+  };
+
+  /** Supprime la variante qui contient le coup affiché ; on revient au coup qui la précède. */
+  deleteVariation = () => {
+    const s = this.variationStart(this.current);
+    if (s === null) return;
+    const p = this.nodes[s].parent as number;
+    // Les nœuds restent dans le tableau (les numéros des autres ne bougent pas), détachés de l'arbre.
+    this.edit((nodes) => {
+      nodes[p] = { ...nodes[p], children: nodes[p].children.filter((c) => c !== s) };
+    });
+    this.go(p);
+  };
+
+  /** Supprime les coups qui suivent le coup affiché (suite et variantes). */
+  deleteRemaining = () => {
+    const n = this.current;
+    this.edit((nodes) => {
+      if (!nodes[n].children.length) return false;
+      nodes[n] = { ...nodes[n], children: [] };
+    });
+  };
+
+  /** Ce que contient la partie, pour le menu (actions de nettoyage possibles ou non). */
+  contents() {
+    let variations = false;
+    let comments = false;
+    let nags = false;
+    for (const node of this.nodes) {
+      variations ||= node.children.length > 1;
+      comments ||= visibleComments(node.commentsAfter).length > 0 || visibleComments(node.commentsBefore).length > 0;
+      nags ||= !!node.nags?.length;
+      if (variations && comments && nags) break;
+    }
+    return { variations, comments, nags };
+  }
+
+  /** Nettoyage de toute la partie : variantes, commentaires (texte seulement) ou signes. */
+  strip(what: "variations" | "comments" | "nags") {
+    this.edit((nodes) => {
+      let changed = false;
+      nodes.forEach((node, i) => {
+        if (what === "variations" && node.children.length > 1) {
+          nodes[i] = { ...node, children: node.children.slice(0, 1) };
+          changed = true;
+        } else if (what === "nags" && node.nags?.length) {
+          nodes[i] = { ...node, nags: [] };
+          changed = true;
+        } else if (what === "comments" && (node.commentsAfter?.length || node.commentsBefore?.length)) {
+          const keep = (cs: string[] | undefined) => [commentCommands(cs)].filter(Boolean);
+          nodes[i] = { ...node, commentsAfter: keep(node.commentsAfter), commentsBefore: keep(node.commentsBefore) };
+          changed = true;
+        }
+      });
+      return changed;
+    });
+    if (what === "variations") {
+      this.folded = new Set();
+      // Coup affiché dans une variante supprimée : retour au coup de la ligne principale d'où elle partait.
+      const main = new Set(lineFrom(this.nodes, 0));
+      let x: number | null = this.current;
+      while (x !== null && !main.has(x)) x = this.nodes[x].parent;
+      this.go(x ?? 0);
+    }
+  }
 }

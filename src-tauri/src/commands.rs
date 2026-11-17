@@ -28,6 +28,14 @@
 //! await invoke('save_engines', { engines: [{ id: '', name: 'Stockfish', path, options: { Hash: '256' } }] });
 //! await invoke('engine_analyse', { engine: id, fen, lines: 3 });
 //! await invoke('engine_stop');
+//! const selection = { query: { sort: 'date' }, ranges: [[0, 10], [42, 43]] }; // lignes de la liste
+//! await invoke('copy_games', { base, selection });
+//! await invoke('paste_games', { base });
+//! await invoke('set_selection_deleted', { base, selection, deleted: true });
+//! await invoke('export_games', { base, selection, path: 'C:\\chess\\export.pgn' }); // selection: null = toute la base
+//! await invoke('copy_text', { text: pgn });
+//! await invoke('clipboard_game');
+//! await invoke('write_pgn_file', { path, pgn });
 //! ```
 //! Évènements : `import-progress` (voir [`ImportProgressEvent`]), `index-progress`
 //! (construction de l'index des positions, voir [`IndexProgressEvent`]), `verify-progress`
@@ -35,7 +43,8 @@
 //! (la liste des bases a changé) et `base-changed` (des parties ont été ajoutées
 //! à une base ; la charge utile est son chemin). Moteurs : `engines-changed` (liste
 //! des moteurs modifiée) et `engine-analysis` (analyse en cours, envoyée à la seule
-//! fenêtre qui l'a demandée, voir [`crate::engine::AnalysisEvent`]).
+//! fenêtre qui l'a demandée, voir [`crate::engine::AnalysisEvent`]). Coller et exporter :
+//! `paste-progress` et `export-progress` (même forme que `index-progress`).
 //!
 //! Toutes les commandes sont `async` : elles tournent hors du thread principal
 //! et ne gèlent jamais les fenêtres (sous Windows, créer une fenêtre depuis une
@@ -48,8 +57,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
-use tauri::{AppHandle, Emitter, State, Window};
+use std::io::Write;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State, Window};
 
 use crate::engine::{self, EngineConfig, EngineInfo, Engines};
 use crate::library::{self, BaseSummary, Library, LibraryView, Location};
@@ -58,7 +69,8 @@ use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow}
 use crate::storage::positions::{self, BuildReport, IndexStatus};
 use crate::storage::verify::{self, VerifyReport};
 use crate::storage::query::{GameQuery, NameKind, NameSuggestion, QueryCache, Score};
-use crate::storage::{Database, DbError, Game, GameHeader, ImportProgress, ImportReport};
+use crate::parser::ParsedGame;
+use crate::storage::{Database, DbError, FLAG_DELETED, Game, GameHeader, ImportProgress, ImportReport};
 use crate::windows::{self, Windows};
 
 pub const IMPORT_PROGRESS_EVENT: &str = "import-progress";
@@ -97,6 +109,8 @@ pub struct AppState {
     pub engines: Arc<Engines>,
     /// Fenêtres dont la partie a des modifications non enregistrées (question en quittant).
     pub unsaved: Mutex<std::collections::HashSet<String>>,
+    /// Dernières parties copiées d'une liste (Ctrl+C), pour les coller dans une base.
+    pub clipboard: Mutex<Option<CopiedGames>>,
 }
 
 /// Erreur renvoyée au JS : la promesse `invoke` est rejetée avec ce message.
@@ -526,6 +540,399 @@ pub async fn set_games_deleted(
     Ok(changed)
 }
 
+// --- Sélection, presse-papiers et export ---
+
+/// Parties choisies dans une liste : les lignes `ranges` (début inclus, fin exclue, places
+/// dans la liste triée et filtrée par `query`), ou toute la liste si `ranges` est absent.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GameSelection {
+    pub query: GameQuery,
+    pub ranges: Option<Vec<(u64, u64)>>,
+}
+
+/// Numéros des parties choisies, dans l'ordre de la liste.
+fn selection_ids(open: &OpenBase, db: &Database, sel: &GameSelection) -> CmdResult<Vec<u64>> {
+    if sel.query.position.is_some() && db.position_index().is_none() {
+        return Err(INDEX_MISSING.into());
+    }
+    let ids = lock(&open.query_cache).run(db, &sel.query);
+    let Some(ranges) = &sel.ranges else { return Ok(ids.iter().map(|&id| id as u64).collect()) };
+    let mut out = Vec::new();
+    for &(start, end) in ranges {
+        let end = (end as usize).min(ids.len());
+        let start = (start as usize).min(end);
+        out.extend(ids[start..end].iter().map(|&id| id as u64));
+    }
+    Ok(out)
+}
+
+/// Parties copiées (Ctrl+C dans une liste) : le presse-papiers propre au programme. Le
+/// presse-papiers de Windows reçoit leur PGN ; tant qu'il le contient encore, coller
+/// recopie les parties directement d'une base à l'autre (sans relire le PGN).
+#[derive(Debug, Clone)]
+pub struct CopiedGames {
+    base: PathBuf,
+    ids: Vec<u64>,
+    /// Version du contenu de la base au moment de la copie.
+    version: u64,
+    /// Empreinte du texte placé dans le presse-papiers de Windows.
+    text_hash: u64,
+    /// Ce texte est le PGN des parties (sinon un simple message : copie trop grande).
+    pgn: bool,
+}
+
+/// Au-delà, le presse-papiers de Windows ne reçoit qu'un message (le PGN pèserait
+/// des dizaines de Mo) ; coller dans une base du programme marche toujours.
+pub const CLIPBOARD_PGN_MAX_GAMES: usize = 20_000;
+/// Parties lues puis écrites à la fois (coller, exporter) : la base n'est verrouillée
+/// que le temps d'un lot, ses listes restent consultables.
+const BATCH: usize = 2_000;
+pub const PASTE_PROGRESS_EVENT: &str = "paste-progress";
+pub const EXPORT_PROGRESS_EVENT: &str = "export-progress";
+
+fn text_hash(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
+fn clipboard_set(text: &str) -> CmdResult<()> {
+    arboard::Clipboard::new()
+        .and_then(|mut c| c.set_text(text))
+        .map_err(|e| format!("Impossible d'écrire dans le presse-papiers : {e}"))
+}
+
+/// Texte du presse-papiers de Windows ; message clair s'il n'en contient pas.
+fn clipboard_get() -> CmdResult<String> {
+    let mut c = arboard::Clipboard::new().map_err(|e| format!("Presse-papiers inaccessible : {e}"))?;
+    match c.get_text() {
+        Ok(t) => Ok(t),
+        Err(arboard::Error::ContentNotAvailable) => Err(NOTHING_TO_PASTE.into()),
+        Err(e) => Err(format!("Impossible de lire le presse-papiers : {e}")),
+    }
+}
+
+pub const NOTHING_TO_PASTE: &str = "Le presse-papiers ne contient pas de partie (copiez une partie ou un texte PGN).";
+
+/// PGN des parties `ids` de la base, lu par lots (la base n'est verrouillée que le temps
+/// d'un lot) ; `each` reçoit le texte de chaque lot et le nombre de parties écrites.
+fn export_batches(open: &OpenBase, ids: &[u64], mut each: impl FnMut(&str, u64) -> CmdResult<()>) -> CmdResult<()> {
+    let mut done = 0u64;
+    let mut text = String::new();
+    for chunk in ids.chunks(BATCH) {
+        text.clear();
+        {
+            let db = lock_db(open)?;
+            for &id in chunk {
+                let pgn = db.export_pgn(id).map_err(|e| format!("Partie {} : {e}", id + 1))?;
+                text.push_str(&pgn);
+            }
+        }
+        done += chunk.len() as u64;
+        each(&text, done)?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyReport {
+    pub games: u64,
+    /// Le presse-papiers de Windows a reçu le PGN des parties (sinon : copie trop grande).
+    pub pgn: bool,
+}
+
+/// Copie des parties (Ctrl+C) : PGN dans le presse-papiers de Windows et copie propre
+/// au programme, pour les coller dans une autre base avec leurs annotations.
+#[tauri::command]
+pub async fn copy_games(app: AppHandle, state: State<'_, AppState>, base: String, selection: GameSelection) -> CmdResult<CopyReport> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (ids, version) = {
+            let db = lock_db(&open)?;
+            (selection_ids(&open, &db, &selection)?, db.content_version())
+        };
+        if ids.is_empty() {
+            return Err("Aucune partie à copier.".to_owned());
+        }
+        let pgn = ids.len() <= CLIPBOARD_PGN_MAX_GAMES;
+        let text = if pgn {
+            let mut all = String::new();
+            export_batches(&open, &ids, |text, _| {
+                all.push_str(text);
+                Ok(())
+            })?;
+            all
+        } else {
+            format!(
+                "Chess DB : {} parties copiées, trop nombreuses pour le presse-papiers de Windows.\n\
+                 Collez-les dans une base de Chess DB, ou utilisez « Exporter en PGN » pour en faire un fichier.\n",
+                ids.len()
+            )
+        };
+        clipboard_set(&text)?;
+        let games = ids.len() as u64;
+        let state = app.state::<AppState>();
+        *lock(&state.clipboard) = Some(CopiedGames { base: PathBuf::from(&base), ids, version, text_hash: text_hash(&text), pgn });
+        Ok(CopyReport { games, pgn })
+    })
+    .await
+    .map_err(|e| format!("Copie interrompue : {e}"))?
+}
+
+/// Met un texte dans le presse-papiers de Windows (PGN de la partie d'une fenêtre Partie).
+#[tauri::command]
+pub async fn copy_text(text: String) -> CmdResult<()> {
+    tauri::async_runtime::spawn_blocking(move || clipboard_set(&text))
+        .await
+        .map_err(|e| format!("Copie interrompue : {e}"))?
+}
+
+/// Parties d'un texte collé : un PGN copié ailleurs (navigateur, ChessBase, lichess).
+/// Un texte qui n'a rien d'une partie (ni coup ni tag) est ignoré.
+fn games_from_text(text: &str) -> CmdResult<Vec<ParsedGame>> {
+    let games = crate::parser::parse_all(text.as_bytes()).map_err(|e| format!("PGN illisible : {e}"))?;
+    let games: Vec<ParsedGame> = games
+        .into_iter()
+        .filter(|g| !g.moves.is_empty() || g.fen.is_some() || !g.white.is_empty() || !g.black.is_empty() || !g.event.is_empty())
+        .collect();
+    if games.is_empty() {
+        return Err(NOTHING_TO_PASTE.into());
+    }
+    Ok(games)
+}
+
+/// Les parties copiées dans le programme, si le presse-papiers de Windows contient
+/// encore ce qui a été copié, et s'il faut les lire dans leur base plutôt que dans le texte
+/// (base inchangée depuis la copie, ou texte qui n'est pas du PGN).
+fn copied_games(state: &AppState, text: &str) -> Option<CopiedGames> {
+    let clip = lock(&state.clipboard).clone()?;
+    if clip.text_hash != text_hash(text) {
+        return None;
+    }
+    if clip.pgn {
+        let open = base(state, &clip.base.to_string_lossy()).ok()?;
+        let db = lock_db(&open).ok()?;
+        if db.content_version() != clip.version {
+            return None;
+        }
+    }
+    Some(clip)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasteReport {
+    /// Parties ajoutées, à partir du numéro `first_id`.
+    pub games: u64,
+    pub first_id: u64,
+    /// Parties tronquées sur un coup illégal (PGN collé), gardées et marquées comme à l'import.
+    pub games_with_errors: u64,
+    /// Copiées depuis une base du programme (sinon : PGN du presse-papiers relu).
+    pub from_copy: bool,
+}
+
+/// Colle à la fin de la base les parties du presse-papiers (Ctrl+V) : celles copiées
+/// dans le programme, avec leurs annotations, ou le PGN copié ailleurs. Avancement :
+/// évènements `paste-progress`. L'index des positions suit, ou est reconstruit ensuite
+/// pour un gros collage (sauf si `index` vaut `false`).
+#[tauri::command]
+pub async fn paste_games(app: AppHandle, state: State<'_, AppState>, base: String, index: Option<bool>) -> CmdResult<PasteReport> {
+    let target = self::base(&state, &base)?;
+    let emitter = app.clone();
+    let base_path = base.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || -> CmdResult<PasteReport> {
+        let state = emitter.state::<AppState>();
+        let text = clipboard_get()?;
+        let copied = copied_games(&state, &text);
+        let emit = |done: u64, total: u64, finished: bool| {
+            let _ = emitter.emit(PASTE_PROGRESS_EVENT, IndexProgressEvent { base: base_path.clone(), done, total, finished });
+        };
+        let mut report = PasteReport { games: 0, first_id: 0, games_with_errors: 0, from_copy: copied.is_some() };
+        {
+            // Une construction d'index ou une vérification lit les fichiers : attendre sa fin.
+            let _indexing = lock(&target.indexing);
+            let append = |games: &[ParsedGame], report: &mut PasteReport| -> CmdResult<()> {
+                let mut db = lock_db(&target)?;
+                let first = db.append_games(games).map_err(|e| format!("Collage impossible : {e}"))?;
+                if report.games == 0 {
+                    report.first_id = first;
+                }
+                report.games += games.len() as u64;
+                report.games_with_errors += games.iter().filter(|g| g.error.is_some()).count() as u64;
+                Ok(())
+            };
+            match copied {
+                Some(clip) => {
+                    let source = self::base(&state, &clip.base.to_string_lossy())?;
+                    let total = clip.ids.len() as u64;
+                    emit(0, total, false);
+                    for chunk in clip.ids.chunks(BATCH) {
+                        let games = {
+                            let db = lock_db(&source)?;
+                            chunk.iter().map(|&id| db.parsed_game(id)).collect::<Result<Vec<_>, _>>()
+                        }
+                        .map_err(|e| format!("Lecture des parties copiées impossible : {e}"))?;
+                        append(&games, &mut report)?;
+                        emit(report.games, total, false);
+                    }
+                }
+                None => {
+                    let games = games_from_text(&text)?;
+                    let total = games.len() as u64;
+                    emit(0, total, false);
+                    for chunk in games.chunks(BATCH) {
+                        append(chunk, &mut report)?;
+                        emit(report.games, total, false);
+                    }
+                }
+            }
+            forget_caches(&target);
+        }
+        emit(report.games, report.games, true);
+        let _ = emitter.emit(BASE_CHANGED_EVENT, base_path.clone());
+        let _ = emitter.emit(LIBRARY_CHANGED_EVENT, ());
+        // Gros collage : l'index des positions est reconstruit, la liste reste consultable.
+        if index.unwrap_or(true) {
+            ensure_position_index(&emitter, &target, &base_path, false)?;
+        }
+        Ok(report)
+    })
+    .await
+    .map_err(|e| format!("Collage interrompu : {e}"))??;
+    let _ = app.emit(BASE_CHANGED_EVENT, base);
+    Ok(report)
+}
+
+/// Partie collée dans une fenêtre Partie : la première du presse-papiers, et leur nombre.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardGame {
+    pub game: Game,
+    pub games: u64,
+}
+
+/// Première partie du presse-papiers (PGN, ou parties copiées dans le programme), pour
+/// l'ouvrir dans une fenêtre Partie hors de toute base.
+#[tauri::command]
+pub async fn clipboard_game(app: AppHandle) -> CmdResult<ClipboardGame> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let text = clipboard_get()?;
+        let (first, games) = match copied_games(&state, &text) {
+            // Copie trop grande pour le presse-papiers de Windows : lue dans sa base.
+            Some(clip) if !clip.pgn => {
+                let source = self::base(&state, &clip.base.to_string_lossy())?;
+                let db = lock_db(&source)?;
+                (db.parsed_game(clip.ids[0]).map_err(|e| e.to_string())?, clip.ids.len() as u64)
+            }
+            _ => {
+                let mut games = games_from_text(&text)?;
+                let n = games.len() as u64;
+                (games.swap_remove(0), n)
+            }
+        };
+        let game = Game::from_parsed(&first).map_err(|e| e.to_string())?;
+        Ok(ClipboardGame { game, games })
+    })
+    .await
+    .map_err(|e| format!("Collage interrompu : {e}"))?
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportReport {
+    pub games: u64,
+    pub bytes: u64,
+    pub elapsed_ms: u64,
+}
+
+/// Exporte en PGN dans le fichier `path` (remplacé s'il existe) : les parties choisies
+/// d'une liste, ou toute la base sans les parties supprimées (`selection` absent).
+/// Avancement : évènements `export-progress`.
+#[tauri::command]
+pub async fn export_games(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base: String,
+    selection: Option<GameSelection>,
+    path: String,
+) -> CmdResult<ExportReport> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let t = Instant::now();
+        let ids = {
+            let db = lock_db(&open)?;
+            match &selection {
+                Some(sel) => selection_ids(&open, &db, sel)?,
+                None => db.records().filter(|(_, r)| r.flags & FLAG_DELETED == 0).map(|(id, _)| id as u64).collect(),
+            }
+        };
+        let total = ids.len() as u64;
+        let emit = |done: u64, finished: bool| {
+            let _ = app.emit(EXPORT_PROGRESS_EVENT, IndexProgressEvent { base: base.clone(), done, total, finished });
+        };
+        emit(0, false);
+        let written = (|| -> CmdResult<u64> {
+            let file = File::create(&path).map_err(|e| format!("Impossible de créer « {path} » : {e}"))?;
+            let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
+            let mut bytes = 0u64;
+            let io = |e: std::io::Error| format!("Écriture de « {path} » impossible : {e}");
+            export_batches(&open, &ids, |text, done| {
+                w.write_all(text.as_bytes()).map_err(io)?;
+                bytes += text.len() as u64;
+                emit(done, false);
+                Ok(())
+            })?;
+            w.flush().map_err(io)?;
+            w.get_ref().sync_all().map_err(io)?;
+            Ok(bytes)
+        })();
+        emit(total, true);
+        Ok(ExportReport { games: total, bytes: written?, elapsed_ms: t.elapsed().as_millis() as u64 })
+    })
+    .await
+    .map_err(|e| format!("Export interrompu : {e}"))?
+}
+
+/// Écrit un texte PGN dans un fichier (exporter la partie d'une fenêtre Partie).
+#[tauri::command]
+pub async fn write_pgn_file(path: String, pgn: String) -> CmdResult<()> {
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, pgn).map_err(|e| format!("Impossible d'écrire « {path} » : {e}")))
+        .await
+        .map_err(|e| format!("Export interrompu : {e}"))?
+}
+
+/// Supprime les parties choisies dans une liste (ou annule leur suppression).
+#[tauri::command]
+pub async fn set_selection_deleted(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base: String,
+    selection: GameSelection,
+    deleted: bool,
+) -> CmdResult<usize> {
+    let open = self::base(&state, &base)?;
+    let changed = tauri::async_runtime::spawn_blocking(move || -> CmdResult<usize> {
+        let _indexing = lock(&open.indexing);
+        let mut db = lock_db(&open)?;
+        let ids = selection_ids(&open, &db, &selection)?;
+        let n = db.set_deleted(&ids, deleted).map_err(|e| format!("Suppression impossible : {e}"))?;
+        if n > 0 {
+            forget_caches(&open);
+        }
+        Ok(n)
+    })
+    .await
+    .map_err(|e| format!("Suppression interrompue : {e}"))??;
+    if changed > 0 {
+        let _ = app.emit(BASE_CHANGED_EVENT, base);
+    }
+    Ok(changed)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayersPage {
@@ -880,6 +1287,24 @@ mod tests {
             indexing: Mutex::default(),
             notice: None,
         })
+    }
+
+    #[test]
+    fn texte_colle_sans_partie_refuse() {
+        assert_eq!(games_from_text("Bonjour, voici un texte quelconque.").err().as_deref(), Some(NOTHING_TO_PASTE));
+        assert_eq!(games_from_text("").err().as_deref(), Some(NOTHING_TO_PASTE));
+        // Coups seuls (copiés d'une page web) ou PGN complet : acceptés.
+        assert_eq!(games_from_text("1. e4 e5 2. Nf3 Nc6 *").unwrap()[0].moves.len(), 4);
+        let two = "[White \"A\"]
+[Black \"B\"]
+
+1. d4 *
+
+[White \"C\"]
+
+1. c4 *
+";
+        assert_eq!(games_from_text(two).unwrap().len(), 2);
     }
 
     #[test]

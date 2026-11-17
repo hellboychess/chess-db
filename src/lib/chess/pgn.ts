@@ -1,7 +1,7 @@
 // Texte PGN d'une partie affichée : tags de l'en-tête, coups de l'arbre (variantes
 // entre parenthèses, commentaires entre accolades, NAG en `$n`). Sert à enregistrer
-// la partie (le backend relit ce PGN avec le lecteur de l'import) et, plus tard, à la
-// copier dans le presse-papiers.
+// la partie (le backend relit ce PGN avec le lecteur de l'import), à la copier dans le
+// presse-papiers et à l'exporter depuis la fenêtre Partie.
 
 import type { Game, MoveNode } from "./types";
 

@@ -9,11 +9,15 @@ import type {
   AnalysisEvent,
   BaseSummary,
   CheckedPosition,
+  ClipboardGame,
+  CopyReport,
   DatabaseInfo,
   EngineConfig,
   EngineInfo,
+  ExportReport,
   Game,
   GameQuery,
+  GameSelection,
   GamesPage,
   GameWindowParams,
   ImportProgress,
@@ -23,6 +27,7 @@ import type {
   LibraryView,
   NameKind,
   NameSuggestion,
+  PasteReport,
   PlayerDetail,
   PlayerQuery,
   PlayersPage,
@@ -189,6 +194,90 @@ export const onQuitBlocked = (handler: (windows: string[]) => void) => on<string
 export async function setGamesDeleted(base: string, ids: number[], deleted: boolean): Promise<number> {
   if (inTauri) return invoke<number>("set_games_deleted", { base, ids, deleted });
   return (await mock()).setGamesDeleted(base, ids, deleted);
+}
+
+/** Supprime les parties choisies dans une liste (ou les rétablit) ; renvoie le nombre de parties changées. */
+export async function setSelectionDeleted(base: string, selection: GameSelection, deleted: boolean): Promise<number> {
+  if (inTauri) return invoke<number>("set_selection_deleted", { base, selection, deleted });
+  return (await mock()).setSelectionDeleted(base, selection, deleted);
+}
+
+// --- Presse-papiers et export ---
+
+/**
+ * Copie des parties d'une liste : leur PGN va dans le presse-papiers de Windows, et le
+ * programme garde la copie pour les coller dans une autre base avec leurs annotations.
+ */
+export async function copyGames(base: string, selection: GameSelection): Promise<CopyReport> {
+  if (inTauri) return invoke<CopyReport>("copy_games", { base, selection });
+  return (await mock()).copyGames(base, selection);
+}
+
+/**
+ * Colle à la fin de la base les parties du presse-papiers : celles copiées dans le programme,
+ * ou un PGN copié ailleurs (navigateur, ChessBase, lichess). `onProgress` suit l'avancement ;
+ * avec `index`, l'index des positions est mis à jour ensuite s'il le faut.
+ */
+export async function pasteGames(base: string, onProgress: (p: IndexProgress) => void, index = true): Promise<PasteReport> {
+  if (!inTauri) return (await mock()).pasteGames(base, onProgress);
+  const stop = await on<IndexProgress>("paste-progress", (p) => {
+    if (p.base === base) onProgress(p);
+  });
+  try {
+    return await invoke<PasteReport>("paste_games", { base, index });
+  } finally {
+    stop();
+  }
+}
+
+/** Met un texte (le PGN d'une partie) dans le presse-papiers de Windows. */
+export async function copyText(text: string): Promise<void> {
+  if (inTauri) return invoke("copy_text", { text });
+  await navigator.clipboard.writeText(text);
+}
+
+/** Première partie du presse-papiers, pour l'ouvrir dans une fenêtre Partie ; rejeté s'il n'y en a pas. */
+export async function clipboardGame(): Promise<ClipboardGame> {
+  if (inTauri) return invoke<ClipboardGame>("clipboard_game");
+  return (await mock()).clipboardGame();
+}
+
+/**
+ * Exporte en PGN dans le fichier `path` : les parties choisies d'une liste, ou toute la
+ * base sans ses parties supprimées (`selection` nul). `onProgress` suit l'avancement.
+ */
+export async function exportGames(
+  base: string,
+  selection: GameSelection | null,
+  path: string,
+  onProgress: (p: IndexProgress) => void,
+): Promise<ExportReport> {
+  if (!inTauri) return (await mock()).exportGames(base, selection, onProgress);
+  const stop = await on<IndexProgress>("export-progress", (p) => {
+    if (p.base === base) onProgress(p);
+  });
+  try {
+    return await invoke<ExportReport>("export_games", { base, selection, path });
+  } finally {
+    stop();
+  }
+}
+
+/** Écrit le PGN d'une partie dans un fichier. */
+export async function writePgnFile(path: string, pgn: string): Promise<void> {
+  if (inTauri) return invoke("write_pgn_file", { path, pgn });
+}
+
+/** Choix du fichier PGN à écrire ; `null` si l'utilisateur annule. */
+export async function pickSaveFile(title: string, defaultName: string): Promise<string | null> {
+  if (!inTauri) return (await mock()).pickSaveFile(defaultName);
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const path = await save({
+    title,
+    defaultPath: defaultName,
+    filters: [{ name: "Parties PGN", extensions: ["pgn"] }],
+  });
+  return path ?? null;
 }
 
 /** Autocomplétion : noms (joueurs, tournois ou lieux) qui contiennent `text`, les plus joués d'abord. */

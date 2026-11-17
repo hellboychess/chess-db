@@ -65,9 +65,18 @@ CREATE TABLE IF NOT EXISTS sites    (id INTEGER PRIMARY KEY, name TEXT NOT NULL 
 CREATE TABLE IF NOT EXISTS game_fen (game_id INTEGER PRIMARY KEY, fen TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tag_names  (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS tag_values (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
--- Une ligne par partie enregistrée ou supprimée : la version du contenu qu'elle a produite.
+-- Une ligne par partie enregistrée ou ajoutée en petit nombre (coller) : la version du
+-- contenu qu'elle a produite. Ces parties sont rejouées en mémoire (voir PositionDelta).
 CREATE TABLE IF NOT EXISTS edits (version INTEGER PRIMARY KEY, game_id INTEGER NOT NULL);
+-- Une ligne par suppression (ou rétablissement) de parties : sa version et le nombre de
+-- parties. Les coups ne changent pas : rien à rejouer pour l'index des positions.
+CREATE TABLE IF NOT EXISTS deletions (version INTEGER PRIMARY KEY, games INTEGER NOT NULL);
 ";
+
+/// Au-delà de ce nombre de parties rejouées en mémoire, des parties ajoutées par lot
+/// (coller) rendent l'index des positions périmé, comme un import : il est reconstruit
+/// au lieu d'alourdir chaque ouverture de la base.
+pub const MAX_TRACKED_GAMES: usize = 2000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
@@ -136,6 +145,39 @@ pub struct Game {
 }
 
 impl Game {
+    /// Partie lue dans un PGN (coller dans une fenêtre Partie), hors de toute base :
+    /// numéro 0, ouverture non reconnue. Erreur si sa position de départ est invalide.
+    pub fn from_parsed(p: &ParsedGame) -> Result<Game> {
+        let invalid = |e: String| DbError::Invalid(format!("partie illisible : {e}"));
+        let start = match &p.fen {
+            Some(f) => parser::position_from_fen(f).map_err(invalid)?,
+            None => Default::default(),
+        };
+        let nodes = tree::build(start, &p.moves, &p.annotations).map_err(invalid)?;
+        let header = GameHeader {
+            id: 0,
+            white: p.white.clone(),
+            black: p.black.clone(),
+            white_elo: p.white_elo,
+            black_elo: p.black_elo,
+            event: p.event.clone(),
+            site: p.site.clone(),
+            date: fields::format_date(p.date),
+            round: fields::format_round(p.round),
+            result: p.result.as_str().to_owned(),
+            eco: fields::format_eco(p.eco),
+            eco_deduced: false,
+            opening: String::new(),
+            opening_detail: String::new(),
+            plycount: p.moves.len() as u16,
+            has_error: p.error.is_some(),
+            annotations: annot::summary(&p.annotations),
+            deleted: false,
+        };
+        let start_fen = nodes[0].fen.clone();
+        Ok(Game { header, fen: p.fen.clone(), start_fen, nodes, tags: p.tags.clone() })
+    }
+
     /// Ligne principale en notation SAN.
     pub fn sans(&self) -> Vec<&str> {
         let mut out = Vec::new();
@@ -335,8 +377,10 @@ impl Database {
             return;
         }
         let Ok(edited) = self.edits_since(version) else { return };
-        // Chaque changement depuis la construction doit être un enregistrement noté.
-        if edited.len() as u64 != self.content_version - version {
+        let Ok(deletions) = self.deletions_since(version) else { return };
+        // Chaque changement depuis la construction doit être un enregistrement ou une
+        // suppression notés (un import n'en note aucun : l'index est alors périmé).
+        if edited.len() as u64 + deletions != self.content_version - version {
             return;
         }
         let edited: HashSet<u32> = edited.into_iter().collect();
@@ -366,6 +410,12 @@ impl Database {
         let mut stmt = self.conn.prepare("SELECT game_id FROM edits WHERE version > ?1")?;
         let rows = stmt.query_map([version as i64], |r| r.get::<_, u32>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    /// Suppressions (ou rétablissements) notées après la version `version`.
+    fn deletions_since(&self, version: u64) -> Result<u64> {
+        let n: i64 = self.conn.query_row("SELECT COUNT(*) FROM deletions WHERE version > ?1", [version as i64], |r| r.get(0))?;
+        Ok(n as u64)
     }
 
     /// Parties enregistrées depuis la construction de l'index des positions.
@@ -421,92 +471,51 @@ impl Database {
         let mut samples = Vec::new();
         let mut fatal = None;
 
-        let tx = self.conn.transaction()?;
-        {
-            let mut fen_stmt = tx.prepare("INSERT INTO game_fen(game_id, fen) VALUES (?1, ?2)")?;
-            let mut reader = Reader::new(src);
-            let mut visitor = GameVisitor;
-            loop {
-                let game = match reader.read_game(&mut visitor) {
-                    Ok(Some(g)) => g,
-                    Ok(None) => break,
-                    Err(e) => {
-                        fatal = Some(format!("lecture PGN interrompue après {} parties : {e}", self.count - first_id));
-                        break;
-                    }
-                };
-                let id = self.count;
-                let mut flags = 0;
-                if let Some(msg) = game.error {
-                    flags |= FLAG_PARSE_ERROR;
-                    with_errors += 1;
-                    if samples.len() < MAX_ERROR_SAMPLES {
-                        samples.push(ImportIssue { game_id: id, message: msg });
-                    }
+        let mut fens = Vec::new();
+        let mut reader = Reader::new(src);
+        let mut visitor = GameVisitor;
+        loop {
+            let game = match reader.read_game(&mut visitor) {
+                Ok(Some(g)) => g,
+                Ok(None) => break,
+                Err(e) => {
+                    fatal = Some(format!("lecture PGN interrompue après {} parties : {e}", self.count - first_id));
+                    break;
                 }
-                if game.variation_error.is_some() {
-                    with_variation_errors += 1;
-                }
-                if let Some(fen) = &game.fen {
-                    flags |= FLAG_HAS_FEN;
-                    fen_stmt.execute(params![id as i64, fen])?;
-                }
-                let plycount = game.moves.len() as u16; // borné par parser::MAX_PLIES
-                let rec = IndexRecord {
-                    white_id: self.players.intern(&game.white),
-                    black_id: self.players.intern(&game.black),
-                    event_id: self.events.intern(&game.event),
-                    site_id: self.sites.intern(&game.site),
-                    date: game.date,
-                    offset: self.games_len,
-                    white_elo: game.white_elo,
-                    black_elo: game.black_elo,
-                    eco: game.eco,
-                    plycount,
-                    result: game.result as u8,
-                    flags,
-                    round: game.round,
-                    extras: self.extras_len,
-                };
-
-                // Entrée extras : tags supplémentaires puis flux d'annotations.
-                let tags: Vec<(u32, u32)> = game
-                    .tags
-                    .iter()
-                    .map(|(k, v)| (self.tag_names.intern(k), self.tag_values.intern(v)))
-                    .filter(|&(k, v)| k != 0 && v != 0)
-                    .collect();
-                extras_entry(&tags, &game.annotations, &mut entry);
-
-                games_w.write_all(&game.moves)?;
-                extras_w.write_all(&entry)?;
-                index_w.write_all(&rec.to_bytes())?;
-                self.count += 1;
-                self.games_len += plycount as u64;
-                self.extras_len += entry.len() as u64;
-                plies += plycount as u64;
-
-                if (self.count - first_id).is_multiple_of(PROGRESS_EVERY) {
-                    on_progress(&ImportProgress {
-                        games: self.count - first_id,
-                        games_with_errors: with_errors,
-                        bytes_read: bytes_read.get(),
-                        elapsed_ms: start.elapsed().as_millis() as u64,
-                    });
+            };
+            let id = self.count;
+            let mut flags = 0;
+            if let Some(msg) = &game.error {
+                flags |= FLAG_PARSE_ERROR;
+                with_errors += 1;
+                if samples.len() < MAX_ERROR_SAMPLES {
+                    samples.push(ImportIssue { game_id: id, message: msg.clone() });
                 }
             }
-        }
+            if game.variation_error.is_some() {
+                with_variation_errors += 1;
+            }
+            let plycount = game.moves.len() as u16; // borné par parser::MAX_PLIES
+            let rec = self.stage(&game, flags, &mut entry);
+            if let Some(fen) = game.fen {
+                fens.push((id, fen));
+            }
 
-        for (table, names) in [
-            ("players", &self.players),
-            ("events", &self.events),
-            ("sites", &self.sites),
-            ("tag_names", &self.tag_names),
-            ("tag_values", &self.tag_values),
-        ] {
-            let mut stmt = tx.prepare(&format!("INSERT INTO {table}(id, name) VALUES (?1, ?2)"))?;
-            for (id, name) in names.pending() {
-                stmt.execute(params![id, name])?;
+            games_w.write_all(&game.moves)?;
+            extras_w.write_all(&entry)?;
+            index_w.write_all(&rec.to_bytes())?;
+            self.count += 1;
+            self.games_len += plycount as u64;
+            self.extras_len += entry.len() as u64;
+            plies += plycount as u64;
+
+            if (self.count - first_id).is_multiple_of(PROGRESS_EVERY) {
+                on_progress(&ImportProgress {
+                    games: self.count - first_id,
+                    games_with_errors: with_errors,
+                    bytes_read: bytes_read.get(),
+                    elapsed_ms: start.elapsed().as_millis() as u64,
+                });
             }
         }
 
@@ -520,17 +529,21 @@ impl Database {
         drop((games_w, extras_w, index_w));
 
         let version = if self.count > first_id { self.content_version + 1 } else { self.content_version };
+        let tx = self.conn.transaction()?;
+        persist_names(&tx, [&self.players, &self.events, &self.sites, &self.tag_names, &self.tag_values])?;
+        {
+            let mut fen_stmt = tx.prepare("INSERT OR REPLACE INTO game_fen(game_id, fen) VALUES (?1, ?2)")?;
+            for (id, fen) in &fens {
+                fen_stmt.execute(params![*id as i64, fen])?;
+            }
+        }
         set_meta(&tx, "game_count", self.count)?;
         set_meta(&tx, "content_version", version)?;
         set_meta(&tx, "games_len", self.games_len)?;
         set_meta(&tx, "extras_len", self.extras_len)?;
         tx.commit()?;
         self.content_version = version;
-        self.players.mark_persisted();
-        self.events.mark_persisted();
-        self.sites.mark_persisted();
-        self.tag_names.mark_persisted();
-        self.tag_values.mark_persisted();
+        self.mark_names_persisted();
         self.remap()?;
 
         let elapsed_ms = start.elapsed().as_millis() as u64;
@@ -725,6 +738,7 @@ impl Database {
         // Les enregistrements couverts par le nouvel index ne servent plus.
         if let Some(index) = &self.positions {
             self.conn.execute("DELETE FROM edits WHERE version <= ?1", [index.version() as i64])?;
+            self.conn.execute("DELETE FROM deletions WHERE version <= ?1", [index.version() as i64])?;
         }
         Ok(())
     }
@@ -891,34 +905,8 @@ impl Database {
         self.positions = None;
         self.openings = None;
 
-        let mut flags = kept;
-        if game.fen.is_some() {
-            flags |= FLAG_HAS_FEN;
-        }
-        let rec = IndexRecord {
-            white_id: self.players.intern(&game.white),
-            black_id: self.players.intern(&game.black),
-            event_id: self.events.intern(&game.event),
-            site_id: self.sites.intern(&game.site),
-            date: game.date,
-            offset: self.games_len,
-            white_elo: game.white_elo,
-            black_elo: game.black_elo,
-            eco: game.eco,
-            plycount: game.moves.len() as u16,
-            result: game.result as u8,
-            flags,
-            round: game.round,
-            extras: self.extras_len,
-        };
-        let tags: Vec<(u32, u32)> = game
-            .tags
-            .iter()
-            .map(|(k, v)| (self.tag_names.intern(k), self.tag_values.intern(v)))
-            .filter(|&(k, v)| k != 0 && v != 0)
-            .collect();
         let mut entry = Vec::new();
-        extras_entry(&tags, &game.annotations, &mut entry);
+        let rec = self.stage(game, kept, &mut entry);
 
         // 1. Coups, tags et annotations à la suite des octets utiles, synchronisés.
         write_at(&self.games_path(), self.games_len, &game.moves)?;
@@ -936,18 +924,7 @@ impl Database {
             write_at(&self.index_path(), record_at, &rec.to_bytes())?;
         }
         let tx = self.conn.transaction()?;
-        for (table, names) in [
-            ("players", &self.players),
-            ("events", &self.events),
-            ("sites", &self.sites),
-            ("tag_names", &self.tag_names),
-            ("tag_values", &self.tag_values),
-        ] {
-            let mut stmt = tx.prepare(&format!("INSERT INTO {table}(id, name) VALUES (?1, ?2)"))?;
-            for (nid, name) in names.pending() {
-                stmt.execute(params![nid, name])?;
-            }
-        }
+        persist_names(&tx, [&self.players, &self.events, &self.sites, &self.tag_names, &self.tag_values])?;
         match &game.fen {
             Some(f) => tx.execute(
                 "INSERT INTO game_fen(game_id, fen) VALUES (?1, ?2)
@@ -966,11 +943,7 @@ impl Database {
         self.games_len = games_len;
         self.extras_len = extras_len;
         self.content_version = version;
-        self.players.mark_persisted();
-        self.events.mark_persisted();
-        self.sites.mark_persisted();
-        self.tag_names.mark_persisted();
-        self.tag_values.mark_persisted();
+        self.mark_names_persisted();
         if target.is_some() {
             write_at(&self.index_path(), record_at, &rec.to_bytes())?;
         }
@@ -978,8 +951,158 @@ impl Database {
         Ok(id)
     }
 
+    /// Index et entrée `extras.bin` d'une partie à écrire à la fin des fichiers (noms et
+    /// tags enregistrés dans les tables en mémoire). `flags` : suppression, erreur ;
+    /// la présence d'une FEN est ajoutée ici.
+    fn stage(&mut self, game: &ParsedGame, mut flags: u8, entry: &mut Vec<u8>) -> IndexRecord {
+        if game.fen.is_some() {
+            flags |= FLAG_HAS_FEN;
+        }
+        let tags: Vec<(u32, u32)> = game
+            .tags
+            .iter()
+            .map(|(k, v)| (self.tag_names.intern(k), self.tag_values.intern(v)))
+            .filter(|&(k, v)| k != 0 && v != 0)
+            .collect();
+        extras_entry(&tags, &game.annotations, entry);
+        IndexRecord {
+            white_id: self.players.intern(&game.white),
+            black_id: self.players.intern(&game.black),
+            event_id: self.events.intern(&game.event),
+            site_id: self.sites.intern(&game.site),
+            date: game.date,
+            offset: self.games_len,
+            white_elo: game.white_elo,
+            black_elo: game.black_elo,
+            eco: game.eco,
+            plycount: game.moves.len() as u16, // borné par parser::MAX_PLIES
+            result: game.result as u8,
+            flags,
+            round: game.round,
+            extras: self.extras_len,
+        }
+    }
+
+    fn mark_names_persisted(&mut self) {
+        self.players.mark_persisted();
+        self.events.mark_persisted();
+        self.sites.mark_persisted();
+        self.tag_names.mark_persisted();
+        self.tag_values.mark_persisted();
+    }
+
+    /// Partie telle que stockée, prête à être ajoutée à une autre base ([`Self::append_games`]) :
+    /// noms, tags, coups, annotations et FEN, sans passer par le PGN. Une partie marquée en
+    /// erreur à l'import le reste ; la marque de suppression n'est pas reprise.
+    pub fn parsed_game(&self, id: u64) -> Result<ParsedGame> {
+        let rec = self.record(id).ok_or(DbError::NotFound(id))?;
+        let fen = if rec.flags & FLAG_HAS_FEN != 0 { self.fen(id)? } else { None };
+        let (tags, annotations) = self.extras(&rec)?;
+        Ok(ParsedGame {
+            white: self.players.name(rec.white_id).to_owned(),
+            black: self.players.name(rec.black_id).to_owned(),
+            event: self.events.name(rec.event_id).to_owned(),
+            site: self.sites.name(rec.site_id).to_owned(),
+            date: rec.date,
+            round: rec.round,
+            result: fields::GameResult::from_u8(rec.result),
+            eco: rec.eco,
+            white_elo: rec.white_elo,
+            black_elo: rec.black_elo,
+            fen,
+            moves: self.raw_moves(&rec)?.to_vec(),
+            tags: self.tag_strings(&tags),
+            annotations: annotations.to_vec(),
+            error: (rec.flags & FLAG_PARSE_ERROR != 0).then(|| "partie tronquée à l'import".to_owned()),
+            variation_error: None,
+        })
+    }
+
+    /// Ajoute des parties à la fin de la base en une seule fois : une transaction, une
+    /// synchronisation des fichiers (coller des parties). Renvoie le numéro de la première.
+    /// Elles gardent tags, variantes, commentaires et marque d'erreur. Si l'index des
+    /// positions est à jour et que peu de parties sont à rejouer en mémoire
+    /// ([`MAX_TRACKED_GAMES`]), il le reste ; sinon il devient périmé, comme après un import.
+    pub fn append_games(&mut self, games: &[ParsedGame]) -> Result<u64> {
+        let first = self.count;
+        if games.is_empty() {
+            return Ok(first);
+        }
+        let result = self.append_inner(games);
+        if result.is_err() {
+            // Annule l'état en mémoire ; les octets écrits au-delà des longueurs validées
+            // seront tronqués.
+            let _ = self.reload();
+        }
+        result.map(|_| first)
+    }
+
+    fn append_inner(&mut self, games: &[ParsedGame]) -> Result<()> {
+        let track = self.position_index_ready() && self.delta.len() + games.len() <= MAX_TRACKED_GAMES;
+        // Libère les projections mémoire avant d'agrandir les fichiers (requis sous Windows).
+        self.index_map = None;
+        self.games_map = None;
+        self.extras_map = None;
+        self.positions = None;
+        self.openings = None;
+
+        let first = self.count;
+        let mut index_w = BufWriter::with_capacity(1 << 20, open_append(&self.index_path())?);
+        let mut games_w = BufWriter::with_capacity(1 << 20, open_append(&self.games_path())?);
+        let mut extras_w = BufWriter::with_capacity(1 << 20, open_append(&self.extras_path())?);
+        let mut entry = Vec::with_capacity(4096);
+        for game in games {
+            let flags = if game.error.is_some() { FLAG_PARSE_ERROR } else { 0 };
+            let rec = self.stage(game, flags, &mut entry);
+            games_w.write_all(&game.moves)?;
+            extras_w.write_all(&entry)?;
+            index_w.write_all(&rec.to_bytes())?;
+            self.count += 1;
+            self.games_len += game.moves.len() as u64;
+            self.extras_len += entry.len() as u64;
+        }
+        // Les fichiers binaires sont durables AVANT que le nouveau compte soit validé.
+        for w in [&mut games_w, &mut extras_w, &mut index_w] {
+            w.flush()?;
+            w.get_ref().sync_data()?;
+        }
+        drop((games_w, extras_w, index_w));
+
+        let tx = self.conn.transaction()?;
+        persist_names(&tx, [&self.players, &self.events, &self.sites, &self.tag_names, &self.tag_values])?;
+        let mut version = self.content_version;
+        {
+            let mut fen_stmt = tx.prepare("INSERT OR REPLACE INTO game_fen(game_id, fen) VALUES (?1, ?2)")?;
+            let mut edit_stmt = tx.prepare("INSERT INTO edits(version, game_id) VALUES (?1, ?2)")?;
+            for (i, game) in games.iter().enumerate() {
+                let id = first + i as u64;
+                if let Some(fen) = &game.fen {
+                    fen_stmt.execute(params![id as i64, fen])?;
+                }
+                if track {
+                    version += 1;
+                    edit_stmt.execute(params![version as i64, id as i64])?;
+                }
+            }
+        }
+        if !track {
+            // Aucune ligne notée : l'index des positions est périmé (reconstruit ensuite).
+            version += 1;
+        }
+        set_meta(&tx, "game_count", self.count)?;
+        set_meta(&tx, "content_version", version)?;
+        set_meta(&tx, "games_len", self.games_len)?;
+        set_meta(&tx, "extras_len", self.extras_len)?;
+        tx.commit()?;
+        self.content_version = version;
+        self.mark_names_persisted();
+        self.remap()
+    }
+
     /// Marque des parties comme supprimées (ou annule leur suppression). Elles restent
     /// dans la base jusqu'au compactage. Renvoie le nombre de parties changées.
+    /// Une seule version du contenu pour tout le lot : rien à rejouer pour l'index des
+    /// positions (les coups ne changent pas), même pour toute la base.
     pub fn set_deleted(&mut self, ids: &[u64], deleted: bool) -> Result<usize> {
         let mut changed = Vec::new();
         for &id in ids {
@@ -988,6 +1111,8 @@ impl Database {
                 changed.push((id, rec));
             }
         }
+        changed.sort_unstable_by_key(|&(id, _)| id);
+        changed.dedup_by_key(|&mut (id, _)| id);
         if changed.is_empty() {
             return Ok(0);
         }
@@ -996,21 +1121,27 @@ impl Database {
         self.extras_map = None;
         self.positions = None;
         self.openings = None;
-        let mut version = self.content_version;
+        let version = self.content_version + 1;
         let tx = self.conn.transaction()?;
-        for (id, _) in &changed {
-            version += 1;
-            tx.execute("INSERT INTO edits(version, game_id) VALUES (?1, ?2)", params![version as i64, *id as i64])?;
-        }
+        tx.execute("INSERT INTO deletions(version, games) VALUES (?1, ?2)", params![version as i64, changed.len() as i64])?;
         set_meta(&tx, "content_version", version)?;
         tx.commit()?;
         self.content_version = version;
         let written = (|| -> Result<()> {
             let mut file = open_rw(&self.index_path())?;
-            for (id, rec) in &changed {
-                let rec = IndexRecord { flags: rec.flags ^ FLAG_DELETED, ..*rec };
-                file.seek(SeekFrom::Start(id * RECORD_SIZE as u64))?;
-                file.write_all(&rec.to_bytes())?;
+            // Parties consécutives (tout sélectionner) : une écriture par suite.
+            let mut buf = Vec::new();
+            let mut i = 0;
+            while i < changed.len() {
+                let start = changed[i].0;
+                buf.clear();
+                while i < changed.len() && changed[i].0 == start + (buf.len() / RECORD_SIZE) as u64 {
+                    let rec = changed[i].1;
+                    buf.extend_from_slice(&IndexRecord { flags: rec.flags ^ FLAG_DELETED, ..rec }.to_bytes());
+                    i += 1;
+                }
+                file.seek(SeekFrom::Start(start * RECORD_SIZE as u64))?;
+                file.write_all(&buf)?;
             }
             file.sync_data()?;
             Ok(())
@@ -1036,8 +1167,9 @@ impl Database {
             ("Black".into(), unknown(&h.black)),
             ("Result".into(), h.result.clone()),
         ];
-        if !h.eco.is_empty() {
-            header.push(("ECO".into(), h.eco.clone()));
+        // Un code ECO déduit des coups n'est pas un tag de la partie : il n'est pas écrit.
+        if rec.eco != 0 {
+            header.push(("ECO".into(), fields::format_eco(rec.eco)));
         }
         if h.white_elo > 0 {
             header.push(("WhiteElo".into(), h.white_elo.to_string()));
@@ -1075,6 +1207,18 @@ fn load_interner(conn: &Connection, table: &str) -> Result<Interner> {
         .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Interner::load(rows).map_err(|e| DbError::Corrupt(format!("table {table} : {e}")))
+}
+
+/// Écrit les noms ajoutés en mémoire depuis le dernier enregistrement (joueurs, tournois,
+/// lieux, noms et valeurs de tags), dans cet ordre.
+fn persist_names(conn: &Connection, names: [&Interner; 5]) -> Result<()> {
+    for (table, names) in ["players", "events", "sites", "tag_names", "tag_values"].into_iter().zip(names) {
+        let mut stmt = conn.prepare(&format!("INSERT INTO {table}(id, name) VALUES (?1, ?2)"))?;
+        for (id, name) in names.pending() {
+            stmt.execute(params![id, name])?;
+        }
+    }
+    Ok(())
 }
 
 /// Valeur numérique de `meta`, si elle existe.
@@ -1466,5 +1610,123 @@ mod tests {
         assert_eq!(games(&db, &nf3), [0, 3]);
         let left: i64 = db.conn.query_row("SELECT COUNT(*) FROM edits", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
+    }
+
+    const ANNOTATED: &[u8] = br#"[Event "Analyse"]
+[Site "Lyon"]
+[Date "2024.03.??"]
+[Round "2.1"]
+[White "Blanc, A"]
+[Black "Noir, B"]
+[Result "1/2-1/2"]
+[ECO "B90"]
+[WhiteElo "2400"]
+[Annotator "Pierre"]
+[TimeControl "40/7200"]
+
+{Partie commentee.} 1. e4 $1 {Le meilleur.} c5 (1... e5 2. Nf3 (2. Bc4 Nf6) 2... Nc6 $5) 2. Nf3 d6 {Najdorf} 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 1/2-1/2
+
+[Event "Etude"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "?"]
+[White "?"]
+[Black "?"]
+[Result "0-1"]
+[SetUp "1"]
+[FEN "8/8/8/8/8/5k2/4p3/4K3 w - - 0 1"]
+
+1. Kd2 {seul coup} Kf2 0-1
+
+"#;
+
+    fn export_all(db: &Database) -> String {
+        (0..db.len()).map(|id| db.export_pgn(id).unwrap()).collect()
+    }
+
+    #[test]
+    fn copier_coller_entre_bases_sans_perte() {
+        let (a, b, c) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut src = Database::open(a.path()).unwrap();
+        src.import_pgn(ANNOTATED, |_| {}).unwrap();
+        src.import_pgn(PGN_A, |_| {}).unwrap();
+        let original = export_all(&src);
+
+        // Copie directe (presse-papiers du programme) : tags, annotations, FEN, erreur.
+        let mut dst = Database::open(b.path()).unwrap();
+        dst.import_pgn(PGN_B, |_| {}).unwrap();
+        let games: Vec<ParsedGame> = (0..src.len()).map(|id| src.parsed_game(id).unwrap()).collect();
+        let first = dst.append_games(&games).unwrap();
+        assert_eq!(first, 1);
+        assert_eq!(dst.len(), 1 + src.len());
+        let pasted: String = (first..dst.len()).map(|id| dst.export_pgn(id).unwrap()).collect();
+        assert_eq!(pasted, original);
+        assert_eq!(dst.header(first).unwrap().annotations, src.header(0).unwrap().annotations);
+        let errors = |db: &Database, from: u64| (from..db.len()).map(|id| db.header(id).unwrap().has_error).collect::<Vec<_>>();
+        assert_eq!(errors(&dst, first), errors(&src, 0), "une partie tronquée le reste");
+        // Rien n'est perdu à la réouverture.
+        drop(dst);
+        let dst = Database::open(b.path()).unwrap();
+        let reread: String = (first..dst.len()).map(|id| dst.export_pgn(id).unwrap()).collect();
+        assert_eq!(reread, original);
+
+        // PGN du presse-papiers relu : le même texte à l'export.
+        let mut via_text = Database::open(c.path()).unwrap();
+        via_text.append_games(&parser::parse_all(original.as_bytes()).unwrap()).unwrap();
+        assert_eq!(export_all(&via_text), original);
+    }
+
+    #[test]
+    fn coller_garde_ou_perime_l_index_des_positions() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        db.import_pgn(PGN_A, |_| {}).unwrap();
+        db.build_position_index(positions::DEFAULT_DEPTH, 2, &|_, _| {}).unwrap();
+        // Petit collage : parties rejouées en mémoire, l'index reste à jour.
+        let pasted = parser::parse_all(ANNOTATED).unwrap();
+        db.append_games(&pasted).unwrap();
+        assert!(db.position_index_ready());
+        assert_eq!(db.edited_since_index().len(), 2);
+        let line = Game::from_parsed(&pasted[0]).unwrap();
+        let mut n = 0;
+        for _ in 0..10 {
+            n = line.nodes[n].children[0] as usize;
+        }
+        let najdorf = line.nodes[n].fen.clone();
+        let hits: Vec<u32> = db.position_hits(&najdorf).unwrap().unwrap().iter().map(|h| h.game).collect();
+        assert_eq!(hits, [3]);
+        // Suppression de tout le lot : une seule version, rien de plus à rejouer.
+        let all: Vec<u64> = (0..db.len()).collect();
+        assert_eq!(db.set_deleted(&all, true).unwrap(), 5);
+        assert!(db.position_index_ready());
+        assert_eq!(db.edited_since_index().len(), 2);
+        assert!((0..db.len()).all(|id| db.header(id).unwrap().deleted));
+        assert_eq!(db.set_deleted(&[4, 1, 1, 3], false).unwrap(), 3);
+        drop(db);
+        let mut db = Database::open(dir.path()).unwrap();
+        assert!(db.position_index_ready());
+        let deleted: Vec<bool> = (0..db.len()).map(|id| db.header(id).unwrap().deleted).collect();
+        assert_eq!(deleted, [true, false, true, false, false]);
+        // Gros collage : l'index devient périmé, comme après un import.
+        let many = vec![pasted[0].clone(); MAX_TRACKED_GAMES];
+        db.append_games(&many).unwrap();
+        assert!(!db.position_index_ready());
+        assert_eq!(db.len(), 5 + MAX_TRACKED_GAMES as u64);
+        db.build_position_index(positions::DEFAULT_DEPTH, 2, &|_, _| {}).unwrap();
+        let left: i64 = db.conn.query_row("SELECT COUNT(*) FROM deletions", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn partie_collee_hors_base() {
+        let games = parser::parse_all(ANNOTATED).unwrap();
+        let g = Game::from_parsed(&games[0]).unwrap();
+        assert_eq!(g.header.white, "Blanc, A");
+        assert_eq!(g.header.eco, "B90");
+        assert_eq!(g.header.annotations, 7);
+        assert_eq!(g.sans().len(), 10);
+        assert!(g.tags.iter().any(|(k, v)| k == "Annotator" && v == "Pierre"));
+        let etude = Game::from_parsed(&games[1]).unwrap();
+        assert_eq!(etude.start_fen, "8/8/8/8/8/5k2/4p3/4K3 w - - 0 1");
     }
 }

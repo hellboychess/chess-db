@@ -4,9 +4,12 @@
   // Au-delà de ~285 000 lignes, la hauteur réelle dépasserait ce que le navigateur
   // sait faire défiler : la barre de défilement est alors mise à l'échelle et la
   // molette / le clavier déplacent la vue ligne par ligne.
+  // Sélection de plusieurs lignes : Maj+clic ou Maj+flèches (suite de lignes), Ctrl+clic
+  // (une ligne de plus ou de moins), Ctrl+A (toute la liste). Elle est notée par places
+  // dans la liste (intervalles), pas par parties : tout sélectionner ne charge rien.
   import { untrack } from "svelte";
   import { getGames } from "$lib/api";
-  import type { GameHeader, GameQuery, ResultScore, SortKey } from "$lib/chess/types";
+  import type { GameHeader, GameQuery, GameSelection, ResultScore, SortKey } from "$lib/chess/types";
   import { openingTitle } from "$lib/chess/opening";
   import { hasCriteria, withoutFilters } from "$lib/search";
   import OpeningLabel from "./OpeningLabel.svelte";
@@ -24,8 +27,13 @@
     rowHeight?: number;
     /** Partie sélectionnée (clic, flèches) : son numéro, sa place dans la liste et son en-tête. */
     onselect?: (id: number, index: number, header: GameHeader) => void;
-    /** Touche Suppr : supprimer la partie sélectionnée, ou la rétablir (`deleted` : état voulu). */
-    ondelete?: (id: number, deleted: boolean) => void;
+    /**
+     * Touche Suppr : supprimer les parties sélectionnées, ou les rétablir si la ligne active
+     * est barrée (`deleted` : état voulu).
+     */
+    ondelete?: (selection: GameSelection, deleted: boolean) => void;
+    /** Nombre de lignes sélectionnées (0 si la liste est vide). */
+    selectedCount?: number;
     /** Entrée ou double-clic sur une partie. */
     onopen?: (id: number, index: number) => void;
     /** Colonnes réduites (zone Référence) : sans ouverture, nombre de coups ni annotations. */
@@ -42,6 +50,7 @@
     ondelete,
     onopen,
     compact = false,
+    selectedCount = $bindable(0),
   }: Props = $props();
   const ROW_H = $derived(rowHeight);
 
@@ -109,6 +118,8 @@
     total = null;
     score = null;
     selected = 0;
+    anchor = 0;
+    ranges = [[0, 1]];
     setOffset(0);
   }
 
@@ -146,6 +157,8 @@
 
   let attempt = $state(0);
   function retry() {
+    // La sélection reste (Suppr une seconde fois rétablit les mêmes parties) ; elle est
+    // bornée à la liste si celle-ci a raccourci.
     generation++;
     blocks = new Map();
     inflight.clear();
@@ -212,8 +225,28 @@
   });
 
   // --- Sélection et clavier ---
+  /** Ligne active : celle de l'aperçu, que le clavier déplace. */
   let selected = $state(0);
+  /** Début d'une sélection étendue avec Maj. */
+  let anchor = 0;
+  /** Lignes sélectionnées : intervalles [début, fin[ triés et disjoints. */
+  let ranges = $state.raw<[number, number][]>([[0, 1]]);
   const selectedRow = $derived(row(selected));
+  const isSelected = (i: number) => ranges.some(([a, b]) => i >= a && i < b);
+  $effect(() => {
+    selectedCount = ranges.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, count) - Math.min(a, count)), 0);
+  });
+
+  /** Intervalles triés, ceux qui se touchent fusionnés. */
+  function merged(list: [number, number][]): [number, number][] {
+    const out: [number, number][] = [];
+    for (const [a, b] of [...list].sort((x, y) => x[0] - y[0])) {
+      const last = out[out.length - 1];
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+      else out.push([a, b]);
+    }
+    return out;
+  }
 
   // Signale la partie sélectionnée dès que sa ligne est chargée.
   $effect(() => {
@@ -224,15 +257,65 @@
   // Changement de densité : la ligne sélectionnée reste en vue.
   $effect(() => {
     void ROW_H;
-    untrack(() => select(selected));
+    untrack(() => reveal(selected));
   });
 
-  function select(i: number) {
-    if (count === 0) return;
-    selected = Math.max(0, Math.min(count - 1, i));
-    const top = selected * ROW_H;
+  // Liste raccourcie (parties masquées, base changée) : la ligne active reste dans la liste.
+  $effect(() => {
+    if (total !== null && total > 0 && untrack(() => selected) >= total) untrack(() => select(total! - 1));
+  });
+
+  function reveal(i: number) {
+    const top = i * ROW_H;
     if (top < offsetY) setOffset(top);
     else if (top + ROW_H > offsetY + viewH) setOffset(top + ROW_H - viewH);
+  }
+
+  /**
+   * Rend la ligne `i` active. `one` : elle seule est sélectionnée ; `extend` : les lignes
+   * depuis le début de la sélection (Maj) ; `toggle` : ajoutée ou retirée (Ctrl+clic).
+   */
+  function select(i: number, mode: "one" | "extend" | "toggle" = "one") {
+    if (count === 0) return;
+    const at = Math.max(0, Math.min(count - 1, i));
+    if (mode === "extend") {
+      ranges = [[Math.min(anchor, at), Math.max(anchor, at) + 1]];
+    } else if (mode === "toggle") {
+      ranges = isSelected(at)
+        ? ranges.flatMap(([a, b]): [number, number][] => (at >= a && at < b ? ([[a, at], [at + 1, b]] as [number, number][]).filter(([x, y]) => y > x) : [[a, b]]))
+        : merged([...ranges, [at, at + 1]]);
+      anchor = at;
+    } else {
+      ranges = [[at, at + 1]];
+      anchor = at;
+    }
+    selected = at;
+    reveal(at);
+  }
+
+  /** Sélectionne toute la liste (Ctrl+A) ; la ligne active ne change pas. */
+  export function selectAll() {
+    if (count === 0) return;
+    ranges = [[0, count]];
+    anchor = 0;
+  }
+
+  /** Parties sélectionnées, à transmettre au backend (copier, exporter, supprimer) ; `null` si aucune. */
+  export function getSelection(): GameSelection | null {
+    if (count === 0 || selectedCount === 0) return null;
+    return { query: { ...applied }, ranges: ranges.map(([a, b]): [number, number] => [a, Math.min(b, count)]) };
+  }
+
+  /** Toute la liste affichée (résultat d'une recherche) ; `null` si elle est vide. */
+  export function getAll(): GameSelection | null {
+    return count === 0 ? null : { query: { ...applied }, ranges: null };
+  }
+
+  /** Suppr : supprime la sélection, ou la rétablit si la ligne active est barrée. */
+  export function deleteSelection() {
+    const sel = getSelection();
+    const g = row(selected);
+    if (sel && g && ondelete) ondelete(sel, !g.deleted);
   }
 
   function open(i: number) {
@@ -267,18 +350,24 @@
   function onKeydown(e: KeyboardEvent) {
     if ((e.target as HTMLElement).closest("input, button")) return;
     const page = Math.max(1, Math.floor(viewH / ROW_H) - 1);
+    // Maj : la sélection s'étend jusqu'à la nouvelle ligne active.
+    const mode = e.shiftKey ? "extend" : "one";
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && !e.altKey && (e.key === "a" || e.key === "A")) {
+      e.preventDefault();
+      selectAll();
+      return;
+    }
+    if (ctrl || e.altKey) return;
     const moves: Record<string, () => void> = {
-      ArrowDown: () => select(selected + 1),
-      ArrowUp: () => select(selected - 1),
-      PageDown: () => select(selected + page),
-      PageUp: () => select(selected - page),
-      Home: () => select(0),
-      End: () => select(count - 1),
+      ArrowDown: () => select(selected + 1, mode),
+      ArrowUp: () => select(selected - 1, mode),
+      PageDown: () => select(selected + page, mode),
+      PageUp: () => select(selected - page, mode),
+      Home: () => select(0, mode),
+      End: () => select(count - 1, mode),
       Enter: () => open(selected),
-      Delete: () => {
-        const g = row(selected);
-        if (g && ondelete) ondelete(g.id, !g.deleted);
-      },
+      Delete: deleteSelection,
     };
     const action = moves[e.key];
     if (action) {
@@ -329,6 +418,7 @@
   role="grid"
   aria-label="Parties"
   aria-rowcount={count + 2}
+  aria-multiselectable="true"
   aria-colcount={compact ? COMPACT_COLUMNS : columns.length}
   aria-activedescendant={selectedRow ? `${uid}-r${selected}` : undefined}
   tabindex="0"
@@ -386,15 +476,16 @@
             id="{uid}-r{i}"
             role="row"
             aria-rowindex={i + 3}
-            aria-selected={i === selected}
+            aria-selected={isSelected(i)}
             tabindex="-1"
             class="cols row"
-            class:selected={i === selected}
+            class:selected={isSelected(i)}
+            class:active={i === selected}
             class:odd={i % 2 === 1}
             class:deleted={!!g?.deleted}
             title={g?.deleted ? "Partie supprimée : elle disparaîtra au compactage de la base (Suppr pour la rétablir)" : undefined}
             style:transform="translateY({i * ROW_H - offsetY}px)"
-            onclick={() => (select(i), grid.focus({ preventScroll: true }))}
+            onclick={(e) => (select(i, e.shiftKey ? "extend" : e.ctrlKey || e.metaKey ? "toggle" : "one"), grid.focus({ preventScroll: true }))}
             ondblclick={() => open(i)}
           >
             {#if g}
@@ -573,7 +664,7 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
   }
-  .list:focus-visible .row.selected {
+  .list:focus-visible .row.active {
     box-shadow: inset 2px 0 0 var(--focus-ring);
   }
   .scroller {
@@ -599,6 +690,8 @@
     height: var(--row-h);
     color: var(--text-primary);
     cursor: default;
+    /* Maj+clic sélectionne des lignes, pas du texte. */
+    user-select: none;
   }
   .row.odd {
     background: var(--bg-surface);

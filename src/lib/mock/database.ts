@@ -5,6 +5,11 @@
 
 import type {
   BaseSummary,
+  ClipboardGame,
+  CopyReport,
+  ExportReport,
+  GameSelection,
+  PasteReport,
   DatabaseInfo,
   Game,
   GameHeader,
@@ -606,6 +611,64 @@ export async function setGamesDeleted(path: string, ids: number[], deleted: bool
   }
   cache.delete(path);
   return changed;
+}
+
+/** Lignes d'une liste choisies par une sélection (dans l'ordre de la liste). */
+function selectedRows(path: string, sel: GameSelection | null): GameHeader[] {
+  if (!sel) return all(path).filter((g) => !g.deleted);
+  const rows = run(path, sel.query);
+  return sel.ranges ? sel.ranges.flatMap(([a, b]) => rows.slice(a, b)) : rows;
+}
+
+export async function setSelectionDeleted(path: string, sel: GameSelection, deleted: boolean): Promise<number> {
+  return setGamesDeleted(path, selectedRows(path, sel).map((g) => g.id), deleted);
+}
+
+// --- Presse-papiers et export (en mémoire, le temps de l'aperçu) ---
+
+let clipboard: GameHeader[] = [];
+const NOTHING = "Le presse-papiers ne contient pas de partie (copiez une partie ou un texte PGN).";
+
+export async function copyGames(path: string, sel: GameSelection): Promise<CopyReport> {
+  await delay();
+  clipboard = selectedRows(path, sel).map((g) => ({ ...g }));
+  if (clipboard.length === 0) throw new Error("Aucune partie à copier.");
+  return { games: clipboard.length, pgn: clipboard.length <= 20000 };
+}
+
+export async function pasteGames(path: string, onProgress: (p: IndexProgress) => void): Promise<PasteReport> {
+  await delay();
+  if (clipboard.length === 0) throw new Error(NOTHING);
+  const rows = all(path);
+  const firstId = rows.length;
+  clipboard.forEach((g, k) => (rows[firstId + k] = { ...g, id: firstId + k, deleted: false }));
+  find(path).games = rows.length;
+  cache.delete(path);
+  statsCache.delete(path);
+  onProgress({ base: path, done: clipboard.length, total: clipboard.length, finished: true });
+  return { games: clipboard.length, firstId, gamesWithErrors: 0, fromCopy: true };
+}
+
+export async function clipboardGame(): Promise<ClipboardGame> {
+  await delay();
+  const h = clipboard[0];
+  if (!h) throw new Error(NOTHING);
+  return { game: { ...(demoGame as Game), header: { ...h, plycount: demoGame.header.plycount } }, games: clipboard.length };
+}
+
+export async function exportGames(path: string, sel: GameSelection | null, onProgress: (p: IndexProgress) => void): Promise<ExportReport> {
+  const games = selectedRows(path, sel).length;
+  for (let done = 0; done < games; done += Math.max(1, Math.ceil(games / 5))) {
+    onProgress({ base: path, done, total: games, finished: false });
+    await delay();
+  }
+  onProgress({ base: path, done: games, total: games, finished: true });
+  return { games, bytes: games * 900, elapsedMs: 5 * LATENCY_MS };
+}
+
+export async function pickSaveFile(defaultName: string): Promise<string | null> {
+  await delay();
+  return `C:\\Users\\Vous\\Documents\\${defaultName}`;
 }
 
 // --- Joueurs ---

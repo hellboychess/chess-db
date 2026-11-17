@@ -68,6 +68,7 @@ pub fn run() {
                 windows: Mutex::new(windows),
                 engines: Arc::new(engine::Engines::load(data_dir.join("engines.json"))),
                 unsaved: Mutex::default(),
+                clipboard: Mutex::default(),
             });
             Ok(())
         })
@@ -126,6 +127,13 @@ pub fn run() {
             commands::quit_app,
             commands::save_game,
             commands::set_games_deleted,
+            commands::set_selection_deleted,
+            commands::copy_games,
+            commands::copy_text,
+            commands::paste_games,
+            commands::clipboard_game,
+            commands::export_games,
+            commands::write_pgn_file,
             commands::get_players,
             commands::get_player,
             commands::legal_moves,

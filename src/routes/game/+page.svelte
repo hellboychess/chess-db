@@ -16,6 +16,9 @@
   // l'ajoute à une base choisie (ou nouvelle) après la fenêtre En-tête. Une partie
   // modifiée non enregistrée fait poser la question avant de fermer la fenêtre ou de
   // passer à une autre partie.
+  //
+  // Ctrl+C copie la partie affichée en PGN ; Ctrl+V ouvre ici la première partie du
+  // presse-papiers (PGN copié ailleurs, ou parties copiées d'une liste), hors de toute base.
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
   import BoardPanel from "$lib/components/game/BoardPanel.svelte";
@@ -35,6 +38,8 @@
   import HeaderDialog from "$lib/components/game/HeaderDialog.svelte";
   import {
     buildPositionIndex,
+    clipboardGame,
+    copyText,
     createBase,
     engineAnalyse,
     engineStop,
@@ -49,12 +54,15 @@
     onEnginesChanged,
     onIndexProgress,
     openGameWindow,
+    pickSaveFile,
     saveGame,
     setUnsaved,
     setWindowTitle,
     showHome,
     windowParams,
+    writePgnFile,
   } from "$lib/api";
+  import { gamePgn } from "$lib/chess/pgn";
   import { GameSession, blankGame } from "$lib/game/session.svelte";
   import { persistedLayout } from "$lib/layout.svelte";
   import { Zones, zoneIds, zoneTitles, type ZoneId } from "$lib/game/zones.svelte";
@@ -88,13 +96,14 @@
 
   function titleOf(g: Game): string {
     const h = g.header;
-    if (h.id < 0) return h.white;
+    // Nouvelle partie, position saisie : leur titre est dans le nom des Blancs.
+    if (h.id < 0 && !h.black) return h.white;
     const known = (s: string) => (s && s !== "?" ? s : "");
     const year = h.date.slice(0, 4).replace(/\?/g, "");
     const players = `${known(h.white) || "?"} – ${known(h.black) || "?"}`;
     const ev = known(h.event);
     const event = year && !ev.includes(year) ? [ev, year].filter(Boolean).join(" ") : ev;
-    return [players, event, baseName].filter(Boolean).join(" · ");
+    return [players, event, h.id < 0 ? "" : baseName].filter(Boolean).join(" · ");
   }
   $effect(() => {
     const g = session.game;
@@ -209,8 +218,7 @@
       await write(base, currentId, game);
       return true;
     } catch (e) {
-      saveError = String(e);
-      saveErrorOpen = true;
+      showError("Enregistrement impossible", e);
       return false;
     }
   }
@@ -459,6 +467,56 @@
     }
   }
 
+  /** Ctrl+C : la partie affichée, en PGN, dans le presse-papiers. */
+  async function copyGame() {
+    const game = session.game;
+    if (!game) return;
+    try {
+      await copyText(gamePgn(game));
+      say("Partie copiée (PGN)");
+    } catch (e) {
+      showError("Copie impossible", e);
+    }
+  }
+
+  /** Ctrl+V : ouvre ici la première partie du presse-papiers (après la question « Enregistrer ? »). */
+  function pasteGame() {
+    confirmThen(async () => {
+      try {
+        const r = await clipboardGame();
+        session.load({ ...r.game, header: { ...r.game.header, id: -1 } });
+        error = "";
+        say(r.games > 1 ? `${r.games} parties dans le presse-papiers : la première est ouverte` : "Partie collée");
+      } catch (e) {
+        showError("Collage impossible", e);
+      }
+    });
+  }
+
+  /** Exporte la partie affichée (avec ses changements) dans un fichier PGN. */
+  async function exportGame() {
+    const game = session.game;
+    if (!game) return;
+    const h = game.header;
+    const known = (s: string) => (s && s !== "?" ? s : "");
+    const name = h.id < 0 && !h.black ? h.white : [known(h.white), known(h.black)].filter(Boolean).join(" - ");
+    const path = await pickSaveFile("Exporter la partie en PGN", `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "partie"}.pgn`);
+    if (!path) return;
+    try {
+      await writePgnFile(path, gamePgn(game));
+      say(`Partie exportée dans ${path.split(/[\\/]/).pop()}`);
+    } catch (e) {
+      showError("Export impossible", e);
+    }
+  }
+
+  let errorTitle = $state("Enregistrement impossible");
+  function showError(title: string, e: unknown) {
+    errorTitle = title;
+    saveError = String(e);
+    saveErrorOpen = true;
+  }
+
   async function closeWindow() {
     if (!inTauri) return goto("/");
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -482,6 +540,7 @@
         "separator",
         { label: session.blank ? "Enregistrer…" : "Enregistrer", shortcut: "Ctrl+S", run: () => void save(), disabled: !hasGame || saving },
         { label: "Enregistrer sous…", shortcut: "Ctrl+Maj+S", run: () => void openHeader("save"), disabled: !hasGame || saving },
+        { label: "Exporter la partie en PGN…", run: () => void exportGame(), disabled: !hasGame },
         "separator",
         { label: "Paramètres…", shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
         "separator",
@@ -490,7 +549,12 @@
     },
     {
       label: "Édition",
-      items: [{ label: "Copier la position (FEN)", shortcut: "Ctrl+Maj+C", run: copyFen, disabled: !hasGame }],
+      items: [
+        { label: "Copier la partie (PGN)", shortcut: "Ctrl+C", run: () => void copyGame(), disabled: !hasGame },
+        { label: "Coller une partie (PGN)", shortcut: "Ctrl+V", run: pasteGame },
+        "separator",
+        { label: "Copier la position (FEN)", shortcut: "Ctrl+Maj+C", run: copyFen, disabled: !hasGame },
+      ],
     },
     {
       label: "Partie",
@@ -610,8 +674,15 @@
       "Ctrl+Shift+S": () => void openHeader("save"),
       "Ctrl+Shift+s": () => void openHeader("save"),
       "Ctrl+h": () => void openHeader("edit"),
-      // Dans un champ de saisie, Ctrl+A garde son sens (tout sélectionner).
-      ...(t?.closest("input, textarea, select, [contenteditable]") ? {} : { "Ctrl+a": () => notationPanel?.editComment() }),
+      // Dans un champ de saisie, Ctrl+A, Ctrl+C et Ctrl+V gardent leur sens.
+      ...(t?.closest("input, textarea, select, [contenteditable]")
+        ? {}
+        : {
+            "Ctrl+a": () => notationPanel?.editComment(),
+            "Ctrl+v": pasteGame,
+            // Du texte sélectionné (un commentaire…) est copié tel quel.
+            ...(window.getSelection()?.toString() ? {} : { "Ctrl+c": () => void copyGame() }),
+          }),
       "Ctrl+Shift+F": searchInBase,
       "Ctrl+Shift+f": searchInBase,
       "Ctrl+w": closeWindow,
@@ -871,7 +942,7 @@
   {/snippet}
 </Dialog>
 
-<Dialog title="Enregistrement impossible" bind:open={saveErrorOpen} width="30rem">
+<Dialog title={errorTitle} bind:open={saveErrorOpen} width="30rem">
   <p>{saveError}</p>
 </Dialog>
 
@@ -896,6 +967,8 @@
     <dt><kbd>Ctrl</kbd>+<kbd>H</kbd></dt><dd>En-tête de la partie (joueurs, tournoi, date, résultat…)</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>Saisir une position</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>Nouvelle partie (autre fenêtre)</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>C</kbd></dt><dd>Copier la partie (PGN, avec variantes et commentaires)</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>Ouvrir ici la partie du presse-papiers (PGN copié d'un site, de ChessBase, ou partie copiée d'une liste)</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>C</kbd></dt><dd>Copier la position (FEN)</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>W</kbd></dt><dd>Fermer la fenêtre</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>Tab</kbd> · <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Tab</kbd></dt><dd>Fenêtre suivante, précédente du programme</dd>

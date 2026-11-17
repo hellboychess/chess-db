@@ -202,6 +202,19 @@ export type PositionTree = {
 /** Évènements `index-progress` (construction de l'index) et `verify-progress` (vérification). */
 export type IndexProgress = { base: string; done: number; total: number; finished: boolean };
 
+/**
+ * Parties choisies dans une liste : lignes [début, fin[ de la liste filtrée et triée par
+ * `query`, ou toute la liste (`ranges` nul). Le backend retrouve les parties lui-même.
+ */
+export type GameSelection = { query: GameQuery; ranges: [number, number][] | null };
+/** Parties copiées : le presse-papiers de Windows a reçu leur PGN (`pgn`), sauf copie trop grande. */
+export type CopyReport = { games: number; pgn: boolean };
+/** Parties collées à la fin d'une base, à partir du numéro `firstId`. */
+export type PasteReport = { games: number; firstId: number; gamesWithErrors: number; fromCopy: boolean };
+/** Première partie du presse-papiers (fenêtre Partie) et nombre de parties qu'il contient. */
+export type ClipboardGame = { game: Game; games: number };
+export type ExportReport = { games: number; bytes: number; elapsedMs: number };
+
 /** État de l'index des positions d'une base (fenêtre Maintenance). */
 export type IndexStatus = {
   /** Les fichiers de l'index existent. */

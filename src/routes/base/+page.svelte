@@ -9,6 +9,9 @@
   // d'une fenêtre Partie ; la liste ne garde que les parties qui l'atteignent.
   // Recherche multi-critères (F3) : joueurs, tournoi, lieu, résultat, dates, Elo,
   // ECO, longueur, position ; une barre résume les filtres actifs et leur score.
+  // Plusieurs parties se sélectionnent (Maj+clic, Ctrl+clic, Ctrl+A) pour les supprimer,
+  // les copier (Ctrl+C : PGN dans le presse-papiers de Windows) ou les exporter en PGN ;
+  // Ctrl+V colle à la fin de la base les parties copiées ou un PGN copié ailleurs.
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
   import GameList from "$lib/components/games/GameList.svelte";
@@ -25,20 +28,24 @@
   import Splitter from "$lib/components/ui/Splitter.svelte";
   import {
     buildPositionIndex,
+    copyGames,
+    exportGames,
     getDatabaseInfo,
     getGame,
     inTauri,
     onBaseChanged,
     onIndexProgress,
     openGameWindow,
-    setGamesDeleted,
+    pasteGames,
+    pickSaveFile,
+    setSelectionDeleted,
     setWindowTitle,
     showHome,
     windowParams,
   } from "$lib/api";
   import { persistedLayout } from "$lib/layout.svelte";
   import { rowHeight, settings } from "$lib/settings.svelte";
-  import type { DatabaseInfo, Game, GameHeader, GameQuery, PlayerRow, ResultScore } from "$lib/chess/types";
+  import type { DatabaseInfo, Game, GameHeader, GameQuery, GameSelection, PlayerRow, ResultScore } from "$lib/chess/types";
   import { onPositionSearch, takePositionSearch } from "$lib/positionSearch";
   import SearchDialog from "$lib/components/search/SearchDialog.svelte";
   import { describe, isFiltered, rememberSearch, withoutFilters, type SearchCriteria } from "$lib/search";
@@ -189,7 +196,7 @@
   const searchPreview = () => previewPosition && searchPosition(previewPosition.fen, previewPosition.label);
   const clearPosition = () => (query = { ...query, position: null });
 
-  const pct = (n: number, s: ResultScore) => {
+  const share = (n: number, s: ResultScore) => {
     const all = s.whiteWins + s.draws + s.blackWins;
     return all ? Math.round((n * 100) / all) : 0;
   };
@@ -248,18 +255,115 @@
     if (tab === "games") selectedHeader = header ?? null;
   };
 
-  // --- Suppression (Suppr) : la partie reste barrée jusqu'au compactage ---
-  let deleteError = $state("");
-  let deleteErrorOpen = $state(false);
-  async function setDeleted(id: number, deleted: boolean) {
+  // --- Suppression (Suppr) : les parties restent barrées jusqu'au compactage ---
+  /** Lignes sélectionnées dans la liste des parties. */
+  let selectedCount = $state(0);
+  let alertTitle = $state("");
+  let alertText = $state("");
+  let alertOpen = $state(false);
+  function alert(title: string, e: unknown) {
+    alertTitle = title;
+    alertText = String(e);
+    alertOpen = true;
+  }
+  async function setDeleted(sel: GameSelection, deleted: boolean) {
     if (!base) return;
     try {
-      await setGamesDeleted(base, [id], deleted);
+      const n = await setSelectionDeleted(base, sel, deleted);
       list?.refresh();
       previewVersion++;
+      if (n > 1) say(`${fmt(n)} parties ${deleted ? "supprimées" : "rétablies"}`);
     } catch (e) {
-      deleteError = String(e);
-      deleteErrorOpen = true;
+      alert("Suppression impossible", e);
+    }
+  }
+  const plural = (n: number, word: string) => `${fmt(n)} ${word}${n > 1 ? "s" : ""}`;
+
+  // --- Copier, coller, exporter ---
+  let flash = $state("");
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  function say(text: string) {
+    flash = text;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => (flash = ""), 4000);
+  }
+  const busy = $derived(!!task);
+  const pct = (p: { done: number; total: number }) => Math.floor((p.done * 100) / Math.max(1, p.total));
+
+  /** Ctrl+C : les parties sélectionnées, en PGN dans le presse-papiers de Windows. */
+  async function copySelection() {
+    const sel = list?.getSelection();
+    if (!base || !sel || busy) return;
+    task = selectedCount > 1 ? `Copie de ${plural(selectedCount, "partie")}…` : "Copie…";
+    try {
+      const r = await copyGames(base, sel);
+      say(
+        r.pgn
+          ? `${r.games > 1 ? `${plural(r.games, "partie")} copiées` : "Partie copiée"} (PGN)`
+          : `${plural(r.games, "partie")} copiées : à coller dans une base (trop pour le PGN du presse-papiers)`,
+      );
+    } catch (e) {
+      alert("Copie impossible", e);
+    } finally {
+      task = "";
+    }
+  }
+
+  /** Ctrl+V : les parties du presse-papiers, ajoutées à la fin de la base. */
+  async function paste() {
+    if (!base || busy) return;
+    task = "Collage…";
+    try {
+      const r = await pasteGames(
+        base,
+        (p) => {
+          if (p.finished) {
+            task = "";
+            say(`${p.done > 1 ? `${plural(p.done, "partie")} collées` : "Partie collée"} à la fin de la base`);
+          } else if (p.total > 2000) task = `Collage : ${pct(p)} %`;
+        },
+        settings.autoIndex,
+      );
+      // La liste est aussi relue à l'évènement « base changée » (autres fenêtres).
+      loadInfo();
+      list?.refresh();
+      if (r.gamesWithErrors > 0)
+        alert(
+          "Parties collées",
+          `${plural(r.games, "partie")} collée${r.games > 1 ? "s" : ""}, dont ${plural(r.gamesWithErrors, "partie")} tronquée${r.gamesWithErrors > 1 ? "s" : ""} sur un coup illégal (marquées d'un « ! » dans la liste).`,
+        );
+    } catch (e) {
+      alert("Collage impossible", e);
+    } finally {
+      task = "";
+    }
+  }
+
+  const fileName = (s: string) => `${s.replace(/[\\/:*?"<>|]+/g, " ").trim() || "parties"}.pgn`;
+
+  /** Exporte en PGN la sélection, la liste affichée (`all`) ou toute la base (`base`). */
+  async function exportPgn(what: "selection" | "list" | "base") {
+    if (!base || busy) return;
+    const sel = what === "selection" ? list?.getSelection() : what === "list" ? list?.getAll() : null;
+    if (what !== "base" && !sel) return;
+    const name = info?.name ?? "parties";
+    const suggested = what === "base" ? name : what === "list" ? `${name} - recherche` : `${name} - sélection`;
+    const path = await pickSaveFile(
+      what === "base" ? "Exporter toute la base en PGN" : what === "list" ? "Exporter la liste en PGN" : "Exporter la sélection en PGN",
+      fileName(suggested),
+    );
+    if (!path) return;
+    task = "Export…";
+    try {
+      const r = await exportGames(base, sel ?? null, path, (p) => {
+        if (!p.finished) task = `Export : ${pct(p)} %`;
+      });
+      const file = path.split(/[\\/]/).pop();
+      say(`${r.games > 1 ? `${plural(r.games, "partie")} exportées` : "Partie exportée"} dans ${file}`);
+    } catch (e) {
+      alert("Export impossible", e);
+    } finally {
+      task = "";
     }
   }
   let preview = $state.raw<Game | null>(null);
@@ -344,6 +448,15 @@
       items: [
         { label: "Accueil", run: showHome },
         { label: "Importer un PGN dans cette base…", shortcut: "Ctrl+I", run: () => importer.start(base, info?.name), disabled: !!task || !base },
+        "separator",
+        {
+          label: selectedCount > 1 ? `Exporter les ${fmt(selectedCount)} parties sélectionnées en PGN…` : "Exporter la partie sélectionnée en PGN…",
+          run: () => void exportPgn("selection"),
+          disabled: busy || !base || playersTab || selectedCount === 0,
+        },
+        { label: "Exporter la liste trouvée en PGN…", run: () => void exportPgn("list"), disabled: busy || !base || playersTab || !filtered || !total },
+        { label: "Exporter toute la base en PGN…", run: () => void exportPgn("base"), disabled: busy || !base || !info?.games },
+        "separator",
         { label: "Maintenance de la base…", run: () => (maintenanceOpen = true), disabled: !base },
         "separator",
         { label: "Paramètres…", shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
@@ -354,6 +467,15 @@
     {
       label: "Édition",
       items: [
+        {
+          label: selectedCount > 1 ? `Copier les ${fmt(selectedCount)} parties` : "Copier la partie",
+          shortcut: "Ctrl+C",
+          run: () => void copySelection(),
+          disabled: busy || playersTab || selectedCount === 0,
+        },
+        { label: "Coller des parties", shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base },
+        { label: "Tout sélectionner", shortcut: "Ctrl+A", run: () => list?.selectAll(), disabled: playersTab || !total },
+        "separator",
         { label: "Rechercher des parties…", shortcut: "F3", run: () => (searchOpen = true), disabled: !base },
         { label: "Rechercher un joueur", shortcut: "Ctrl+F", run: focusSearch },
         "separator",
@@ -376,9 +498,13 @@
         { label: "Nouvelle partie", shortcut: "Ctrl+N", run: () => openGameWindow({}) },
         "separator",
         {
-          label: selectedHeader?.deleted ? "Rétablir la partie" : "Supprimer la partie",
+          label: selectedCount > 1
+            ? `${selectedHeader?.deleted ? "Rétablir" : "Supprimer"} les ${fmt(selectedCount)} parties`
+            : selectedHeader?.deleted
+              ? "Rétablir la partie"
+              : "Supprimer la partie",
           shortcut: "Suppr",
-          run: () => selectedHeader && void setDeleted(selectedHeader.id, !selectedHeader.deleted),
+          run: () => list?.deleteSelection(),
           disabled: !selectedHeader || playersTab,
         },
       ],
@@ -412,6 +538,9 @@
     },
   ]);
 
+  /** Du texte est sélectionné dans la page : Ctrl+C le copie, lui. */
+  const textSelected = () => !!window.getSelection()?.toString();
+
   function onKeydown(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
     const t = e.target instanceof Element ? e.target : null;
@@ -429,6 +558,15 @@
       "Ctrl+1": () => showTab(false),
       "Ctrl+2": () => showTab(true),
       "Ctrl+w": closeWindow,
+      // Hors des champs de saisie, qui gardent leur copier-coller.
+      ...(t?.closest("input, textarea, select") || playersTab || textSelected()
+        ? {}
+        : {
+            "Ctrl+c": () => void copySelection(),
+            "Ctrl+C": () => void copySelection(),
+            "Ctrl+a": () => list?.selectAll(),
+          }),
+      ...(t?.closest("input, textarea, select") ? {} : { "Ctrl+v": () => void paste(), "Ctrl+V": () => void paste() }),
       F1: () => (helpOpen = true),
       F3: () => base && (searchOpen = true),
       F10: () => menubar.focusMenu(),
@@ -563,9 +701,9 @@
       {#if score && total}
         <span class="score tabular" title="Résultats des parties trouvées">
           <span class="bar" aria-hidden="true">
-            <span class="w" style:width="{pct(score.whiteWins, score)}%"></span><span class="d" style:width="{pct(score.draws, score)}%"></span><span class="b" style:width="{pct(score.blackWins, score)}%"></span>
+            <span class="w" style:width="{share(score.whiteWins, score)}%"></span><span class="d" style:width="{share(score.draws, score)}%"></span><span class="b" style:width="{share(score.blackWins, score)}%"></span>
           </span>
-          1-0 {pct(score.whiteWins, score)} % · ½-½ {pct(score.draws, score)} % · 0-1 {pct(score.blackWins, score)} %
+          1-0 {share(score.whiteWins, score)} % · ½-½ {share(score.draws, score)} % · 0-1 {share(score.blackWins, score)} %
           <span class="muted">— Blancs {whiteScore(score)} %</span>
         </span>
       {/if}
@@ -587,7 +725,8 @@
           bind:score
           rowHeight={rowHeight(settings.listDensity)}
           onselect={onSelect("games")}
-          ondelete={(id, deleted) => void setDeleted(id, deleted)}
+          bind:selectedCount
+          ondelete={(sel, deleted) => void setDeleted(sel, deleted)}
           onopen={(id) => openGame(id)}
         />
       {:else if infoError}
@@ -661,11 +800,13 @@
           {#if filtered}{fmt(total)} sur {fmt(info.games)} parties (filtre){:else}{fmt(info.games)} parties{/if}
         {/if}
       </span>
-      <span class="cell tabular">{#if selection && total}Partie {fmt(selection.index + 1)} sur {fmt(total)}{/if}</span>
+      <span class="cell tabular">
+        {#if selectedCount > 1}{fmt(selectedCount)} parties sélectionnées{:else if selection && total}Partie {fmt(selection.index + 1)} sur {fmt(total)}{/if}
+      </span>
     {/if}
     <span class="cell grow"></span>
     <span class="cell" aria-live="polite">
-      {#if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : base fictive</span>{:else}<span class="muted">Prêt</span>{/if}
+      {#if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if flash}{flash}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : base fictive</span>{:else}<span class="muted">Prêt</span>{/if}
     </span>
   </footer>
 </div>
@@ -699,8 +840,8 @@
   onapply={(fen) => searchPosition(fen, "position saisie")}
 />
 
-<Dialog title="Suppression impossible" bind:open={deleteErrorOpen} width="30rem">
-  <p>{deleteError}</p>
+<Dialog title={alertTitle} bind:open={alertOpen} width="30rem">
+  <p>{alertText}</p>
 </Dialog>
 
 <Dialog title="Raccourcis clavier" bind:open={helpOpen} width="34rem">
@@ -708,7 +849,12 @@
     <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Parcourir la liste</dd>
     <dt><kbd>Origine</kbd> <kbd>Fin</kbd></dt><dd>Première, dernière ligne</dd>
     <dt><kbd>Entrée</kbd> · double-clic</dt><dd>Ouvrir la partie dans une nouvelle fenêtre</dd>
-    <dt><kbd>Suppr</kbd></dt><dd>Supprimer la partie (barrée jusqu'au compactage), ou la rétablir</dd>
+    <dt><kbd>Maj</kbd>+clic · <kbd>Maj</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Sélectionner une suite de parties</dd>
+    <dt><kbd>Ctrl</kbd>+clic</dt><dd>Ajouter une partie à la sélection, ou l'en retirer</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>Sélectionner toute la liste</dd>
+    <dt><kbd>Suppr</kbd></dt><dd>Supprimer les parties sélectionnées (barrées jusqu'au compactage), ou les rétablir</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>C</kbd></dt><dd>Copier les parties sélectionnées (PGN dans le presse-papiers)</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>Coller à la fin de la base les parties copiées, ou un PGN copié ailleurs</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>1</kbd> · <kbd>Ctrl</kbd>+<kbd>2</kbd></dt><dd>Onglet Parties, onglet Joueurs</dd>
     <dt>Onglet Joueurs</dt><dd><kbd>Entrée</kbd> sur un joueur : passer à ses parties ; un clic sur un tournoi n'en garde que les parties</dd>
     <dt>Molette</dt><dd>Sur l'aperçu : avancer ou reculer dans la partie</dd>

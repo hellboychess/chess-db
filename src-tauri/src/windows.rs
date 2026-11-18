@@ -140,7 +140,8 @@ pub fn restore_main<R: Runtime>(app: &AppHandle<R>, windows: &Windows) {
     }
 }
 
-fn label_for_base(path: &Path) -> String {
+/// Étiquette de la fenêtre d'une base (une seule fenêtre par base).
+pub fn label_for_base(path: &Path) -> String {
     let mut h = DefaultHasher::new();
     path.hash(&mut h);
     format!("base-{:016x}", h.finish())

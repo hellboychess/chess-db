@@ -44,7 +44,12 @@
 //! à une base ; la charge utile est son chemin). Moteurs : `engines-changed` (liste
 //! des moteurs modifiée) et `engine-analysis` (analyse en cours, envoyée à la seule
 //! fenêtre qui l'a demandée, voir [`crate::engine::AnalysisEvent`]). Coller et exporter :
-//! `paste-progress` et `export-progress` (même forme que `index-progress`).
+//! `paste-progress` et `export-progress` (même forme que `index-progress`). Entretien :
+//! `maintenance-progress` (compactage, sauvegarde, restauration, voir
+//! [`MaintenanceProgressEvent`]), `base-renumbered` (parties renumérotées par un compactage
+//! ou base remplacée par une restauration, voir [`BaseRenumbered`]) et `base-moved` (base
+//! renommée ou supprimée, voir [`BaseMoved`]) ; `save-request` (l'accueil demande à une
+//! fenêtre Partie d'enregistrer sa partie avant de quitter).
 //!
 //! Toutes les commandes sont `async` : elles tournent hors du thread principal
 //! et ne gèlent jamais les fenêtres (sous Windows, créer une fenêtre depuis une
@@ -65,6 +70,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Window};
 use crate::engine::{self, EngineConfig, EngineInfo, Engines};
 use crate::library::{self, BaseSummary, Library, LibraryView, Location};
 use crate::storage::explorer::PositionTree;
+use crate::storage::maintenance::{self, BackupInfo, CompactEstimate, CompactReport, Compactor};
 use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow};
 use crate::storage::positions::{self, BuildReport, IndexStatus};
 use crate::storage::verify::{self, VerifyReport};
@@ -180,6 +186,8 @@ fn base(state: &AppState, path: &str) -> CmdResult<Arc<OpenBase>> {
     if let Some(b) = bases.get(&dir) {
         return Ok(b.clone());
     }
+    // Compactage ou restauration interrompus : terminés ou annulés avant d'ouvrir.
+    let _ = maintenance::recover(&dir);
     if !library::is_base(&dir) {
         return Err(format!("La base « {} » est introuvable.", dir.display()));
     }
@@ -262,6 +270,7 @@ pub async fn window_params(window: Window, state: State<'_, AppState>) -> CmdRes
 #[tauri::command]
 pub async fn open_base_window(app: AppHandle, state: State<'_, AppState>, path: String) -> CmdResult<()> {
     let dir = PathBuf::from(&path);
+    let _ = maintenance::recover(&dir);
     if !library::is_base(&dir) {
         return Err(format!("La base « {path} » est introuvable."));
     }
@@ -1207,6 +1216,402 @@ pub async fn get_position_tree(state: State<'_, AppState>, base: String, fen: St
     })
     .await
     .map_err(|e| format!("Calcul de l'arbre interrompu : {e}"))?
+}
+
+// --- Entretien des bases : compactage, sauvegarde, restauration, renommer, supprimer ---
+
+pub const MAINTENANCE_PROGRESS_EVENT: &str = "maintenance-progress";
+pub const BASE_RENUMBERED_EVENT: &str = "base-renumbered";
+pub const BASE_MOVED_EVENT: &str = "base-moved";
+pub const SAVE_REQUEST_EVENT: &str = "save-request";
+pub const BASE_BUSY: &str = "La base est occupée par un autre travail ; réessayez dans un instant.";
+
+/// Avancement d'un compactage, d'une copie de sauvegarde ou d'une restauration.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceProgressEvent {
+    /// Base concernée (pour une restauration : le fichier de sauvegarde).
+    pub key: String,
+    /// `backup` (copie de sauvegarde), `copy` (recopie des parties), `index` (index des
+    /// positions), `restore` (lecture de la copie de sauvegarde) ; vide à la fin.
+    pub step: &'static str,
+    pub done: u64,
+    pub total: u64,
+    pub finished: bool,
+}
+
+/// Les parties d'une base ont changé de numéro. `removed` : numéros retirés par un
+/// compactage, en intervalles `[début, fin)` croissants (une partie perd un numéro par
+/// partie retirée avant elle) ; absent quand la base a été remplacée (restauration) :
+/// les anciens numéros ne désignent plus rien.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseRenumbered {
+    pub base: String,
+    pub removed: Option<Vec<(u64, u64)>>,
+}
+
+/// Une base a été renommée (`to` : son nouveau dossier) ou supprimée (`to` absent).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseMoved {
+    pub from: String,
+    pub to: Option<String>,
+}
+
+/// Avancement envoyé au plus une fois par pour cent et par étape.
+struct Progress<'a> {
+    app: &'a AppHandle,
+    key: String,
+    last: Mutex<(&'static str, u64)>,
+}
+
+impl<'a> Progress<'a> {
+    fn new(app: &'a AppHandle, key: &str) -> Progress<'a> {
+        Progress { app, key: key.to_owned(), last: Mutex::new(("", u64::MAX)) }
+    }
+
+    fn emit(&self, step: &'static str, done: u64, total: u64) {
+        let pct = done * 100 / total.max(1);
+        {
+            let mut last = lock(&self.last);
+            if *last == (step, pct) {
+                return;
+            }
+            *last = (step, pct);
+        }
+        let ev = MaintenanceProgressEvent { key: self.key.clone(), step, done, total, finished: false };
+        let _ = self.app.emit(MAINTENANCE_PROGRESS_EVENT, ev);
+    }
+
+    fn finish(&self) {
+        let ev = MaintenanceProgressEvent { key: self.key.clone(), step: "", done: 0, total: 0, finished: true };
+        let _ = self.app.emit(MAINTENANCE_PROGRESS_EVENT, ev);
+    }
+}
+
+/// Le presse-papiers du programme ne désigne plus les parties de cette base (numéros changés).
+fn forget_clipboard(state: &AppState, dir: &Path) {
+    let mut clip = lock(&state.clipboard);
+    if clip.as_ref().is_some_and(|c| c.base == dir) {
+        *clip = None;
+    }
+}
+
+/// Remplace la base ouverte par la nouvelle version écrite à côté (compactage,
+/// restauration), après la fin des lectures en cours. Si la base ne peut pas être
+/// relue, elle est fermée : la prochaine commande la rouvrira depuis le disque.
+fn replace_open_base(state: &AppState, open: &OpenBase, dir: &Path) -> CmdResult<()> {
+    let replaced = lock(&open.db).replace_with_staging();
+    forget_caches(open);
+    forget_clipboard(state, dir);
+    replaced.map_err(|e| {
+        maintenance::discard_staging(dir);
+        lock(&state.bases).remove(dir);
+        format!("Impossible de mettre en place la nouvelle version de la base : {e}")
+    })
+}
+
+/// Copie de sauvegarde de la base ouverte dans `path` ; l'appelant tient `open.indexing`
+/// (aucune écriture pendant la copie), la base n'est verrouillée que le temps de l'instantané.
+fn backup_locked(open: &OpenBase, path: &Path, progress: &Progress) -> CmdResult<BackupInfo> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Impossible de créer « {} » : {e}", parent.display()))?;
+    }
+    let src = lock_db(open)?.backup_source(path).map_err(|e| format!("Copie de sauvegarde impossible : {e}"))?;
+    maintenance::write_backup(&src, path, &|done, total| progress.emit("backup", done, total))
+        .map_err(|e| format!("Copie de sauvegarde impossible : {e}"))
+}
+
+/// Ce que le compactage retirerait (fenêtre Maintenance).
+#[tauri::command]
+pub async fn compact_estimate(state: State<'_, AppState>, base: String) -> CmdResult<CompactEstimate> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || Ok(lock_db(&open)?.compaction_estimate()))
+        .await
+        .map_err(|e| format!("Calcul interrompu : {e}"))?
+}
+
+/// Compacte la base : la réécrit sans les parties supprimées ni les anciennes versions
+/// des parties enregistrées, renumérote les parties et reconstruit l'index des positions.
+/// Avec `backup`, une copie de sauvegarde est d'abord écrite dans ce fichier. La liste
+/// reste consultable jusqu'à l'échange final des fichiers (évènements `maintenance-progress`,
+/// puis `base-renumbered` et `base-changed`).
+#[tauri::command]
+pub async fn compact_base(app: AppHandle, state: State<'_, AppState>, base: String, backup: Option<String>) -> CmdResult<CompactReport> {
+    let open = self::base(&state, &base)?;
+    let emitter = app.clone();
+    let key = base.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        let state = emitter.state::<AppState>();
+        let dir = PathBuf::from(&key);
+        let progress = Progress::new(&emitter, &key);
+        // Ni enregistrement, ni collage, ni import, ni construction d'index pendant ce temps.
+        let _busy = lock(&open.indexing);
+        let run = || -> CmdResult<CompactReport> {
+            let fail = |e: DbError| format!("Compactage impossible : {e}");
+            let started = Instant::now();
+            if let Some(path) = &backup {
+                backup_locked(&open, Path::new(path), &progress)?;
+            }
+            let mut c = Compactor::start(&*lock_db(&open)?).map_err(fail)?;
+            progress.emit("copy", 0, c.total());
+            while c.done() < c.total() {
+                c.copy_next(&*lock_db(&open)?, 20_000).map_err(fail)?;
+                progress.emit("copy", c.done(), c.total());
+            }
+            let mut report = c.finish(&*lock_db(&open)?).map_err(fail)?;
+            let t = Instant::now();
+            let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+            maintenance::build_staging_index(&dir, threads, &|done, total| progress.emit("index", done, total)).map_err(fail)?;
+            report.index_ms = t.elapsed().as_millis() as u64;
+            replace_open_base(&state, &open, &dir)?;
+            report.bytes_after = maintenance::dir_size(&dir);
+            report.elapsed_ms = started.elapsed().as_millis() as u64;
+            Ok(report)
+        };
+        let result = run();
+        if result.is_err() {
+            maintenance::discard_staging(&dir);
+        }
+        progress.finish();
+        result
+    })
+    .await
+    .map_err(|e| format!("Compactage interrompu : {e}"))??;
+    let removed = Some(report.removed.clone());
+    let _ = app.emit(BASE_RENUMBERED_EVENT, BaseRenumbered { base: base.clone(), removed });
+    let _ = app.emit(BASE_CHANGED_EVENT, base);
+    let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
+    Ok(report)
+}
+
+/// Dossier proposé pour les copies de sauvegarde (créé au besoin).
+#[tauri::command]
+pub async fn backup_dir(state: State<'_, AppState>) -> CmdResult<String> {
+    let dir = lock(&state.library).backup_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Impossible de créer « {} » : {e}", dir.display()))?;
+    Ok(dir.display().to_string())
+}
+
+/// Écrit une copie de sauvegarde de la base dans le fichier `path` (évènements
+/// `maintenance-progress`, étape `backup`). La liste reste consultable pendant ce temps.
+#[tauri::command]
+pub async fn backup_base(app: AppHandle, state: State<'_, AppState>, base: String, path: String) -> CmdResult<BackupInfo> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let progress = Progress::new(&app, &base);
+        let result = {
+            let _busy = lock(&open.indexing);
+            backup_locked(&open, Path::new(&path), &progress)
+        };
+        progress.finish();
+        result
+    })
+    .await
+    .map_err(|e| format!("Copie de sauvegarde interrompue : {e}"))?
+}
+
+/// En-tête d'une copie de sauvegarde (nom de la base, parties, date), avant de la restaurer.
+#[tauri::command]
+pub async fn backup_info(path: String) -> CmdResult<BackupInfo> {
+    tauri::async_runtime::spawn_blocking(move || {
+        maintenance::read_backup_info(Path::new(&path)).map_err(|e| format!("« {path} » : {e}"))
+    })
+    .await
+    .map_err(|e| format!("Lecture interrompue : {e}"))?
+}
+
+/// Dossier libre dans « Mes bases » pour une base restaurée : son nom, sinon « nom (restaurée) »…
+fn restored_dir(my_bases: &Path, name: &str) -> (PathBuf, String) {
+    let name = library::check_name(name).unwrap_or("Base restaurée").to_owned();
+    let free = |n: &str| {
+        let dir = my_bases.join(n);
+        (!dir.exists() && !maintenance::staging_dir(&dir).exists()).then_some(dir)
+    };
+    let mut candidate = name.clone();
+    let mut k = 1;
+    loop {
+        if let Some(dir) = free(&candidate) {
+            return (dir, candidate);
+        }
+        k += 1;
+        candidate = if k == 2 { format!("{name} (restaurée)") } else { format!("{name} (restaurée {})", k - 1) };
+    }
+}
+
+/// Restaure une copie de sauvegarde : dans une nouvelle base de « Mes bases » (`target`
+/// absent), ou à la place de la base `target`, qui garde son nom. Les fichiers sont
+/// vérifiés (sommes de contrôle) avant de remplacer quoi que ce soit. Évènements
+/// `maintenance-progress` (clé : le fichier de sauvegarde), puis pour une base remplacée
+/// `base-renumbered` et `base-changed` ; son index des positions est reconstruit (sauf si
+/// `index` vaut `false`).
+#[tauri::command]
+pub async fn restore_backup(
+    app: AppHandle,
+    path: String,
+    target: Option<String>,
+    index: Option<bool>,
+) -> CmdResult<BaseSummary> {
+    let emitter = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<BaseSummary> {
+        let state = emitter.state::<AppState>();
+        let progress = Progress::new(&emitter, &path);
+        let file = PathBuf::from(&path);
+        let fail = |e: DbError| format!("Restauration impossible : {e}");
+        let result = (|| match &target {
+            Some(base) => {
+                let dir = PathBuf::from(base);
+                let open = self::base(&state, base)?;
+                {
+                    let _busy = lock(&open.indexing);
+                    let name = lock_db(&open)?.name();
+                    maintenance::restore_backup(&file, &dir, Some(&name), &|d, t| progress.emit("restore", d, t)).map_err(fail)?;
+                    replace_open_base(&state, &open, &dir)?;
+                }
+                let _ = emitter.emit(BASE_RENUMBERED_EVENT, BaseRenumbered { base: base.clone(), removed: None });
+                let _ = emitter.emit(BASE_CHANGED_EVENT, base.clone());
+                let _ = emitter.emit(LIBRARY_CHANGED_EVENT, ());
+                if index.unwrap_or(true) {
+                    ensure_position_index(&emitter, &open, base, false)?;
+                }
+                let location = lock(&state.library).location_of(&dir);
+                Ok(library::summary(&dir, location))
+            }
+            None => {
+                let info = maintenance::read_backup_info(&file).map_err(fail)?;
+                let my_bases = lock(&state.library).my_bases_dir.clone();
+                std::fs::create_dir_all(&my_bases).map_err(|e| format!("Impossible de créer « {} » : {e}", my_bases.display()))?;
+                let (dir, name) = restored_dir(&my_bases, &info.name);
+                maintenance::restore_backup(&file, &dir, Some(&name), &|d, t| progress.emit("restore", d, t)).map_err(fail)?;
+                maintenance::swap_in(&dir).map_err(|e| format!("Restauration impossible : {e}"))?;
+                let _ = emitter.emit(LIBRARY_CHANGED_EVENT, ());
+                Ok(library::summary(&dir, Location::Mine))
+            }
+        })();
+        progress.finish();
+        result
+    })
+    .await
+    .map_err(|e| format!("Restauration interrompue : {e}"))?
+}
+
+type OpenBases = HashMap<PathBuf, Arc<OpenBase>>;
+
+/// Ferme une base pour renommer ou supprimer son dossier : refusé si sa fenêtre est
+/// ouverte ou si un travail l'occupe. Le verrou des bases reste tenu par l'appelant :
+/// elle ne peut pas être rouverte entre-temps.
+fn close_base<'a>(app: &AppHandle, state: &'a AppState, dir: &Path) -> CmdResult<MutexGuard<'a, OpenBases>> {
+    if app.get_webview_window(&windows::label_for_base(dir)).is_some() {
+        let name = library::summary(dir, Location::Mine).name;
+        return Err(format!("La fenêtre de la base « {name} » est ouverte : fermez-la d'abord."));
+    }
+    let mut bases = lock(&state.bases);
+    if let Some(open) = bases.remove(dir) {
+        if Arc::strong_count(&open) > 1 {
+            bases.insert(dir.to_path_buf(), open);
+            return Err(BASE_BUSY.into());
+        }
+        // Dernière référence : la base se ferme ici (fichiers et SQLite).
+        drop(open);
+    }
+    Ok(bases)
+}
+
+/// Renomme une base : son nom affiché et son dossier. Les fenêtres Partie ouvertes sur
+/// elle suivent (évènement `base-moved`).
+#[tauri::command]
+pub async fn rename_base(app: AppHandle, path: String, name: String) -> CmdResult<BaseSummary> {
+    let name = library::check_name(&name)?.to_owned();
+    let emitter = app.clone();
+    let from = path.clone();
+    let summary = tauri::async_runtime::spawn_blocking(move || -> CmdResult<BaseSummary> {
+        let state = emitter.state::<AppState>();
+        let dir = PathBuf::from(&from);
+        let _ = maintenance::recover(&dir);
+        if !library::is_base(&dir) {
+            return Err(format!("La base « {from} » est introuvable."));
+        }
+        let target = dir.with_file_name(&name);
+        let same = target == dir;
+        // Sous Windows, changer seulement des majuscules garde le même dossier.
+        let case_only = !same && target.to_string_lossy().to_lowercase() == dir.to_string_lossy().to_lowercase();
+        if !same && !case_only && target.exists() {
+            return Err(format!("Une base ou un dossier « {name} » existe déjà à cet endroit."));
+        }
+        let bases = close_base(&emitter, &state, &dir)?;
+        if !same {
+            maintenance::rename_retry(&dir, &target)
+                .map_err(|e| format!("Impossible de renommer le dossier « {} » : {e}", dir.display()))?;
+        }
+        library::write_name(&target, &name).map_err(|e| format!("Dossier renommé, mais nom non enregistré : {e}"))?;
+        drop(bases);
+        {
+            let mut lib = lock(&state.library);
+            lib.moved(&dir, &target);
+            save_library(&state, &lib)?;
+        }
+        if let Some(c) = lock(&state.clipboard).as_mut()
+            && c.base == dir
+        {
+            c.base = target.clone();
+        }
+        let location = lock(&state.library).location_of(&target);
+        Ok(library::summary(&target, location))
+    })
+    .await
+    .map_err(|e| format!("Renommage interrompu : {e}"))??;
+    let _ = app.emit(BASE_MOVED_EVENT, BaseMoved { from: path, to: Some(summary.path.clone()) });
+    let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
+    Ok(summary)
+}
+
+/// Supprime une base : son dossier part dans la corbeille de Windows (où l'on peut le
+/// récupérer) et elle quitte la liste. Évènement `base-moved` (`to` absent).
+#[tauri::command]
+pub async fn delete_base(app: AppHandle, path: String) -> CmdResult<()> {
+    let emitter = app.clone();
+    let from = path.clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+        let state = emitter.state::<AppState>();
+        let dir = PathBuf::from(&from);
+        let _ = maintenance::recover(&dir);
+        if !library::is_base(&dir) {
+            return Err(format!("La base « {from} » est introuvable."));
+        }
+        let bases = close_base(&emitter, &state, &dir)?;
+        library::move_to_trash(&dir)?;
+        drop(bases);
+        let mut lib = lock(&state.library);
+        lib.remove(&dir);
+        save_library(&state, &lib)?;
+        drop(lib);
+        forget_clipboard(&state, &dir);
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Suppression interrompue : {e}"))??;
+    let _ = app.emit(BASE_MOVED_EVENT, BaseMoved { from: path, to: None });
+    let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
+    Ok(())
+}
+
+/// Fenêtres dont la partie n'est pas enregistrée (question en quittant le programme).
+#[tauri::command]
+pub async fn unsaved_windows(app: AppHandle, window: Window, state: State<'_, AppState>) -> CmdResult<Vec<windows::WindowInfo>> {
+    let unsaved = lock(&state.unsaved).clone();
+    Ok(windows::list(&app, window.label()).into_iter().filter(|w| unsaved.contains(&w.label)).collect())
+}
+
+/// Demande à chaque fenêtre dont la partie n'est pas enregistrée de l'enregistrer
+/// (évènement `save-request`) ; renvoie leurs étiquettes.
+#[tauri::command]
+pub async fn request_saves(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    let labels: Vec<String> = lock(&state.unsaved).iter().cloned().collect();
+    for label in &labels {
+        let _ = app.emit_to(label.as_str(), SAVE_REQUEST_EVENT, ());
+    }
+    Ok(labels)
 }
 
 // --- Moteurs ---

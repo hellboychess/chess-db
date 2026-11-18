@@ -4,7 +4,11 @@
 // triée, partie), avec un léger délai pour voir les états de chargement.
 
 import type {
+  BackupInfo,
   BaseSummary,
+  CompactEstimate,
+  CompactReport,
+  MaintenanceProgress,
   ClipboardGame,
   CopyReport,
   ExportReport,
@@ -793,4 +797,99 @@ export async function importPgn(_base: string, _path: string, onProgress: (p: Im
     elapsedMs: 3000,
     fatal: null,
   };
+}
+
+// --- Entretien des bases (aperçu : rien n'est écrit, les étapes sont simulées) ---
+
+const maintenanceListeners = new Set<(p: MaintenanceProgress) => void>();
+export async function onMaintenanceProgress(handler: (p: MaintenanceProgress) => void): Promise<() => void> {
+  maintenanceListeners.add(handler);
+  return () => maintenanceListeners.delete(handler);
+}
+async function simulate(key: string, step: MaintenanceProgress["step"], total: number) {
+  for (let k = 0; k <= 4; k++) {
+    maintenanceListeners.forEach((h) => h({ key, step, done: Math.round((total * k) / 4), total, finished: false }));
+    await delay();
+  }
+}
+const finishMaintenance = (key: string) =>
+  maintenanceListeners.forEach((h) => h({ key, step: "", done: 0, total: 0, finished: true }));
+
+export async function compactEstimate(path: string): Promise<CompactEstimate> {
+  await delay();
+  const rows = all(path);
+  const deleted = rows.filter((g) => g.deleted).length;
+  return { games: rows.length, deleted, reclaimable: deleted * 160, size: rows.length * 140 };
+}
+
+export async function compactBase(path: string, backup: string | null): Promise<CompactReport> {
+  const rows = all(path);
+  const n = rows.length;
+  if (backup) await simulate(path, "backup", n * 140);
+  await simulate(path, "copy", n);
+  const kept = rows.filter((g) => !g.deleted).map((g, id) => ({ ...g, id }));
+  await simulate(path, "index", kept.length);
+  rows.length = 0;
+  kept.forEach((g) => rows.push(g));
+  find(path).games = kept.length;
+  cache.delete(path);
+  statsCache.delete(path);
+  finishMaintenance(path);
+  return { gamesBefore: n, gamesAfter: kept.length, bytesBefore: n * 140, bytesAfter: kept.length * 130, elapsedMs: 12 * LATENCY_MS, indexMs: 5 * LATENCY_MS };
+}
+
+const backups = new Map<string, BackupInfo>();
+export async function backupBase(path: string, file: string): Promise<BackupInfo> {
+  const b = find(path);
+  await simulate(path, "backup", b.games * 140);
+  finishMaintenance(path);
+  const info: BackupInfo = { name: b.name, games: b.games, createdMs: Date.now(), format: "2", files: [], size: b.games * 140 };
+  backups.set(file, info);
+  return info;
+}
+
+export async function backupInfo(file: string): Promise<BackupInfo> {
+  await delay();
+  return (
+    backups.get(file) ?? { name: "Parties du club", games: 1_250, createdMs: Date.now() - 86_400_000, format: "2", files: [], size: 175_000 }
+  );
+}
+
+export async function pickBackupFile(): Promise<string | null> {
+  await delay();
+  return "C:\\Users\\Vous\\Documents\\Chess DB\\Sauvegardes\\Parties du club 2026-11-16 18h05.cdbak";
+}
+
+export async function restoreBackup(file: string, target: string | null): Promise<BaseSummary> {
+  const info = await backupInfo(file);
+  await simulate(file, "restore", info.size);
+  finishMaintenance(file);
+  if (target) return summary(find(target));
+  let name = info.name;
+  for (let k = 1; bases.some((b) => b.name === name); k++) name = k === 1 ? `${info.name} (restaurée)` : `${info.name} (restaurée ${k})`;
+  const b: MockBase = { path: `${MY_BASES}\\${name}`, name, games: info.games, location: "mine", missing: false, seed: bases.length + 1 };
+  bases.push(b);
+  return summary(b);
+}
+
+export async function renameBase(path: string, name: string): Promise<BaseSummary> {
+  await delay();
+  const n = name.trim();
+  if (!n) throw new Error("Donnez un nom à la base.");
+  if (/[\\/:*?"<>|]/.test(n)) throw new Error("Ce nom contient un caractère interdit.");
+  const b = find(path);
+  const to = path.replace(/[^\\]+$/, n);
+  if (to !== path && bases.some((x) => x.path.toLowerCase() === to.toLowerCase() && x !== b))
+    throw new Error(`Une base ou un dossier « ${n} » existe déjà à cet endroit.`);
+  b.path = to;
+  b.name = n;
+  recent = recent.map((p) => (p === path ? to : p));
+  return summary(b);
+}
+
+export async function deleteBase(path: string): Promise<void> {
+  await delay();
+  const i = bases.findIndex((b) => b.path === path);
+  if (i >= 0) bases.splice(i, 1);
+  recent = recent.filter((p) => p !== path);
 }

@@ -4,7 +4,8 @@
   // icônes. Double-clic ou Entrée : la base s'ouvre dans sa propre fenêtre.
   import { onMount, tick } from "svelte";
   import { goto } from "$app/navigation";
-  import MenuBar, { type Menu } from "$lib/components/shell/MenuBar.svelte";
+  import MenuBar, { type Menu, type MenuItem } from "$lib/components/shell/MenuBar.svelte";
+  import ContextMenu from "$lib/components/ui/ContextMenu.svelte";
   import { windowMenu } from "$lib/windowMenu.svelte";
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
   import ImportDialog from "$lib/components/import/ImportDialog.svelte";
@@ -12,23 +13,36 @@
   import Button from "$lib/components/ui/Button.svelte";
   import {
     addBase,
+    backupBase,
+    backupInfo,
     createBase,
+    deleteBase,
     focusWindow,
     getLibrary,
     inTauri,
+    onBaseMoved,
     onLibraryChanged,
+    onMaintenanceProgress,
     onQuitBlocked,
     openBaseWindow,
     openGameWindow,
+    pickBackupFile,
+    pickBackupSaveFile,
     pickFolder,
     quitApp,
     removeBase,
+    renameBase,
+    requestSaves,
+    restoreBackup,
     revealFolder,
     setMyBasesDir,
     setWindowTitle,
+    suggestedBackupPath,
+    unsavedWindows,
+    type WindowInfo,
   } from "$lib/api";
   import { settings } from "$lib/settings.svelte";
-  import type { BaseSummary, LibraryView } from "$lib/chess/types";
+  import type { BackupInfo, BaseSummary, LibraryView } from "$lib/chess/types";
 
   const fmt = (n: number) => n.toLocaleString("fr-FR");
 
@@ -48,20 +62,53 @@
     load();
     const stops = [
       onLibraryChanged(load),
-      onQuitBlocked((windows) => {
-        unsavedWindows = windows;
-        quitOpen = true;
+      onQuitBlocked(() => void showQuit()),
+      // Base de référence (arbre, zone Référence) renommée ou supprimée : le réglage suit.
+      onBaseMoved((ev) => {
+        if (settings.referenceBase === ev.from) settings.referenceBase = ev.to ?? "";
+      }),
+      onMaintenanceProgress((p) => {
+        if (!work || p.finished) return;
+        const label = p.step === "restore" ? "Restauration" : "Copie de sauvegarde";
+        work = `${label} : ${Math.floor((p.done * 100) / Math.max(1, p.total))} %`;
       }),
     ];
     return () => stops.forEach((s) => void s.then((f) => f()));
   });
 
-  // Fermer l'accueil quitte le programme : s'il reste des parties modifiées, on demande.
+  // Fermer l'accueil quitte le programme : s'il reste des parties modifiées, toutes sont
+  // proposées en une fois (enregistrer tout, afficher l'une d'elles, ou quitter sans enregistrer).
   let quitOpen = $state(false);
-  let unsavedWindows = $state<string[]>([]);
-  function showUnsaved() {
+  let unsaved = $state<WindowInfo[]>([]);
+  let savingAll = $state(false);
+  let quitNote = $state("");
+  async function showQuit() {
+    unsaved = await unsavedWindows();
+    quitNote = "";
+    savingAll = false;
+    quitOpen = true;
+  }
+  function showWindow(label: string) {
     quitOpen = false;
-    if (unsavedWindows[0]) void focusWindow(unsavedWindows[0]);
+    void focusWindow(label);
+  }
+  /** Chaque fenêtre enregistre sa partie ; une partie hors base demande d'abord son en-tête et sa base. */
+  async function saveAllAndQuit() {
+    savingAll = true;
+    quitNote = "Enregistrement des parties…";
+    await requestSaves();
+    for (let i = 0; i < 40 && quitOpen; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      const left = await unsavedWindows();
+      if (left.length === 0) {
+        await quitApp();
+        return;
+      }
+      unsaved = left;
+    }
+    savingAll = false;
+    quitNote =
+      "Ces parties ne sont pas encore enregistrées : terminez dans leur fenêtre (en-tête, choix de la base), puis fermez à nouveau l'accueil.";
   }
 
   type Group = "all" | "mine" | "added" | "recent";
@@ -163,6 +210,128 @@
     if (b && !b.missing) importer.start(b.path, b.name);
   }
 
+  // --- Renommer, supprimer, copie de sauvegarde, restauration ---
+  let renameOpen = $state(false);
+  let renameTarget = $state<BaseSummary | null>(null);
+  let renameName = $state("");
+  let renameError = $state("");
+  let renameInput = $state<HTMLInputElement>();
+  async function startRename(b: BaseSummary | null) {
+    if (!b || b.missing) return;
+    renameTarget = b;
+    renameName = b.name;
+    renameError = "";
+    renameOpen = true;
+    await tick();
+    renameInput?.select();
+  }
+  async function confirmRename(e?: SubmitEvent) {
+    e?.preventDefault();
+    const b = renameTarget;
+    if (!b) return;
+    try {
+      const r = await renameBase(b.path, renameName);
+      renameOpen = false;
+      await load();
+      selectedPath = r.path;
+      if (r.name !== b.name) message = `« ${b.name} » s'appelle maintenant « ${r.name} ».`;
+    } catch (err) {
+      renameError = String(err).replace(/^Error: /, "");
+    }
+  }
+
+  let deleteOpen = $state(false);
+  let deleteTarget = $state<BaseSummary | null>(null);
+  let deleteError = $state("");
+  function startDelete(b: BaseSummary | null) {
+    if (!b || b.missing) return;
+    deleteTarget = b;
+    deleteError = "";
+    deleteOpen = true;
+  }
+  async function confirmDelete() {
+    const b = deleteTarget;
+    if (!b) return;
+    try {
+      await deleteBase(b.path);
+      deleteOpen = false;
+      if (selectedPath === b.path) selectedPath = null;
+      await load();
+      message = `« ${b.name} » est dans la corbeille de Windows : on peut encore l'y récupérer.`;
+    } catch (err) {
+      deleteError = String(err).replace(/^Error: /, "");
+    }
+  }
+
+  /** Copie de sauvegarde ou restauration en cours (barre d'état). */
+  let work = $state("");
+  const size = (bytes: number) =>
+    bytes >= 1e9
+      ? `${(bytes / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} Go`
+      : `${Math.max(1, Math.round(bytes / 1e6)).toLocaleString("fr-FR")} Mo`;
+  const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+  const when = (ms: number) => new Date(ms).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+
+  async function backupSelected(b: BaseSummary | null) {
+    if (!b || b.missing || work) return;
+    const path = await pickBackupSaveFile(await suggestedBackupPath(b.name));
+    if (!path) return;
+    work = "Copie de sauvegarde…";
+    try {
+      const info = await backupBase(b.path, path);
+      message = `Copie de sauvegarde de « ${b.name} » enregistrée : ${fileName(path)} (${size(info.size)}).`;
+    } catch (err) {
+      message = `Copie de sauvegarde impossible : ${String(err).replace(/^Error: /, "")}`;
+    } finally {
+      work = "";
+    }
+  }
+
+  let restoreOpen = $state(false);
+  let restoreFile = $state("");
+  let restoreHeader = $state<BackupInfo | null>(null);
+  /** Base remplacée par la copie ; `null` : la copie devient une nouvelle base. */
+  let restoreInto = $state<BaseSummary | null>(null);
+  async function startRestore(into: BaseSummary | null) {
+    if (work || (into && into.missing)) return;
+    const file = await pickBackupFile();
+    if (!file) return;
+    try {
+      restoreHeader = await backupInfo(file);
+      restoreFile = file;
+      restoreInto = into;
+      restoreOpen = true;
+    } catch (err) {
+      message = String(err).replace(/^Error: /, "");
+    }
+  }
+  async function confirmRestore() {
+    restoreOpen = false;
+    const [file, into, header] = [restoreFile, restoreInto, restoreHeader];
+    work = "Restauration…";
+    try {
+      const b = await restoreBackup(file, into?.path ?? null);
+      await load();
+      if (!into) group = group === "added" || group === "recent" ? "all" : group;
+      selectedPath = b.path;
+      message = into
+        ? `« ${b.name} » a été remplacée par la copie du ${header ? when(header.createdMs) : ""}.`
+        : `Copie restaurée dans une nouvelle base : « ${b.name} ».`;
+    } catch (err) {
+      message = `Restauration impossible : ${String(err).replace(/^Error: /, "")}`;
+    } finally {
+      work = "";
+    }
+  }
+
+  // --- Menu contextuel d'une base (clic droit) ---
+  let context = $state<{ x: number; y: number } | null>(null);
+  function onTileMenu(e: MouseEvent, b: BaseSummary) {
+    e.preventDefault();
+    selectedPath = b.path;
+    context = { x: e.clientX, y: e.clientY };
+  }
+
   // --- Clavier dans la grille : flèches, Entrée, Suppr ---
   let grid = $state<HTMLElement>();
   function columns() {
@@ -188,9 +357,20 @@
     } else if (e.key === "Enter") {
       e.preventDefault();
       open(selected);
+    } else if (e.key === "F2") {
+      e.preventDefault();
+      startRename(selected);
+    } else if (e.key === "Delete" && e.shiftKey) {
+      e.preventDefault();
+      startDelete(selected);
     } else if (e.key === "Delete") {
       e.preventDefault();
       remove(selected);
+    } else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      e.preventDefault();
+      const tile = grid?.querySelector<HTMLElement>(".tile.selected");
+      const r = tile?.getBoundingClientRect();
+      if (r) context = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }
   }
 
@@ -201,6 +381,20 @@
   let menubar: MenuBar;
   let search: HTMLInputElement;
   const canRemove = $derived(!!selected && (selected.location === "added" || group === "recent"));
+  const usable = $derived(!!selected && !selected.missing);
+  /** Commandes sur la base choisie : menu Base et menu contextuel. */
+  const baseItems: MenuItem[] = $derived([
+    { label: "Ouvrir", shortcut: "Entrée", run: () => open(selected), disabled: !usable },
+    { label: "Importer un PGN dans cette base…", run: () => importInto(selected), disabled: !usable || !!task },
+    { label: "Afficher dans l'Explorateur", run: () => selected && revealFolder(selected.path), disabled: !selected || !inTauri },
+    "separator",
+    { label: "Renommer…", shortcut: "F2", run: () => startRename(selected), disabled: !usable },
+    { label: "Copie de sauvegarde…", run: () => void backupSelected(selected), disabled: !usable || !!work },
+    { label: "Restaurer une copie dans cette base…", run: () => void startRestore(selected), disabled: !usable || !!work },
+    "separator",
+    { label: "Retirer de la liste", shortcut: "Suppr", run: () => remove(selected), disabled: !canRemove },
+    { label: "Supprimer la base…", shortcut: "Maj+Suppr", run: () => startDelete(selected), disabled: !usable },
+  ]);
 
   const menus: Menu[] = $derived([
     {
@@ -209,6 +403,7 @@
         { label: "Nouvelle base…", shortcut: "Ctrl+N", run: () => startCreate() },
         { label: "Ajouter une base existante…", shortcut: "Ctrl+O", run: addExisting },
         { label: "Importer un PGN dans une nouvelle base…", shortcut: "Ctrl+I", run: () => startCreate(true), disabled: !!task },
+        { label: "Restaurer une copie de sauvegarde…", run: () => void startRestore(null), disabled: !!work },
         "separator",
         { label: "Nouvelle partie", shortcut: "Ctrl+Maj+N", run: () => openGameWindow({}) },
         "separator",
@@ -216,16 +411,7 @@
         { label: "Paramètres…", shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
       ],
     },
-    {
-      label: "Base",
-      items: [
-        { label: "Ouvrir", shortcut: "Entrée", run: () => open(selected), disabled: !selected || selected.missing },
-        { label: "Importer un PGN dans cette base…", run: () => importInto(selected), disabled: !selected || selected.missing || !!task },
-        { label: "Afficher dans l'Explorateur", run: () => selected && revealFolder(selected.path), disabled: !selected || !inTauri },
-        "separator",
-        { label: "Retirer de la liste", shortcut: "Suppr", run: () => remove(selected), disabled: !canRemove },
-      ],
-    },
+    { label: "Base", items: baseItems },
     {
       label: "Affichage",
       items: [
@@ -405,6 +591,7 @@
               title={b.path}
               onclick={() => ((selectedPath = b.path), grid?.focus())}
               ondblclick={() => open(b)}
+              oncontextmenu={(e) => onTileMenu(e, b)}
             >
               {@render baseIcon(b.missing)}
               <span class="name">{b.name}</span>
@@ -423,7 +610,7 @@
     <span class="cell">{library ? `${library.bases.length} base${library.bases.length > 1 ? "s" : ""}` : ""}</span>
     <span class="cell grow" title={selected?.path ?? ""}>{selected ? selected.path : ""}</span>
     <span class="cell" aria-live="polite">
-      {#if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : bases fictives</span>{:else}<span class="muted">Prêt</span>{/if}
+      {#if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if work}<span class="spinner" aria-hidden="true"></span>{work}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : bases fictives</span>{:else}<span class="muted">Prêt</span>{/if}
     </span>
   </footer>
 </div>
@@ -451,6 +638,9 @@
     <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Choisir une base</dd>
     <dt><kbd>Entrée</kbd> · double-clic</dt><dd>Ouvrir la base dans sa fenêtre</dd>
     <dt><kbd>Suppr</kbd></dt><dd>Retirer de la liste une base ajoutée (ses fichiers restent)</dd>
+    <dt><kbd>F2</kbd></dt><dd>Renommer la base</dd>
+    <dt><kbd>Maj</kbd>+<kbd>Suppr</kbd></dt><dd>Supprimer la base (corbeille de Windows)</dd>
+    <dt>Clic droit · <kbd>Maj</kbd>+<kbd>F10</kbd></dt><dd>Commandes de la base</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>Nouvelle base</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>O</kbd></dt><dd>Ajouter une base existante</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>I</kbd></dt><dd>Importer un PGN dans une nouvelle base</dd>
@@ -461,18 +651,86 @@
   </dl>
 </Dialog>
 
-<Dialog title="Quitter Chess DB" bind:open={quitOpen} width="30rem" closeLabel="Annuler" closeVariant="secondary">
-  <p>
-    {unsavedWindows.length === 1
-      ? "Une partie modifiée n'est pas enregistrée."
-      : `${unsavedWindows.length} parties modifiées ne sont pas enregistrées.`}
-    Quitter le programme maintenant perdrait ces modifications.
+<Dialog title="Quitter Chess DB" bind:open={quitOpen} width="34rem" closeLabel="Annuler" closeVariant="secondary">
+  <p class="quit-text">
+    {unsaved.length === 1
+      ? "Une partie modifiée n'est pas enregistrée :"
+      : `${unsaved.length} parties modifiées ne sont pas enregistrées :`}
   </p>
+  <ul class="unsaved">
+    {#each unsaved as w (w.label)}
+      <li>
+        <span class="unsaved-title">{w.title}</span>
+        <button class="link" onclick={() => showWindow(w.label)}>Afficher</button>
+      </li>
+    {/each}
+  </ul>
+  <p class="muted hint">{quitNote || "Quitter sans enregistrer perdrait ces modifications."}</p>
   {#snippet actions()}
-    <Button variant="primary" onclick={showUnsaved}>Afficher la partie</Button>
+    <Button variant="primary" onclick={saveAllAndQuit} disabled={savingAll}>Tout enregistrer et quitter</Button>
     <Button variant="danger" onclick={() => void quitApp()}>Quitter sans enregistrer</Button>
   {/snippet}
 </Dialog>
+
+<Dialog title="Renommer la base" bind:open={renameOpen} closeLabel="Annuler" closeVariant="secondary">
+  <form class="create" id="rename-base" onsubmit={confirmRename}>
+    <label>
+      <span>Nouveau nom</span>
+      <input bind:this={renameInput} bind:value={renameName} spellcheck="false" maxlength="100" />
+    </label>
+    <p class="muted hint">Le dossier de la base est renommé aussi. Fermez d'abord la fenêtre de la base si elle est ouverte.</p>
+    {#if renameError}<p class="error" role="alert">{renameError}</p>{/if}
+  </form>
+  {#snippet actions()}
+    <Button variant="primary" type="submit" form="rename-base" disabled={!renameName.trim()}>Renommer</Button>
+  {/snippet}
+</Dialog>
+
+<Dialog title="Supprimer la base" bind:open={deleteOpen} closeLabel="Annuler" closeVariant="secondary">
+  {#if deleteTarget}
+    <p>
+      Supprimer « {deleteTarget.name} » ({deleteTarget.games.toLocaleString("fr-FR")} partie{deleteTarget.games > 1 ? "s" : ""}) ?
+    </p>
+    <p class="muted hint">
+      Son dossier part dans la corbeille de Windows, d'où on peut encore le récupérer. Pour seulement l'enlever de
+      la liste, utilisez « Retirer de la liste ».
+    </p>
+    {#if deleteError}<p class="error" role="alert">{deleteError}</p>{/if}
+  {/if}
+  {#snippet actions()}
+    <Button variant="danger" onclick={confirmDelete}>Mettre à la corbeille</Button>
+  {/snippet}
+</Dialog>
+
+<Dialog title="Restaurer une copie de sauvegarde" bind:open={restoreOpen} width="34rem" closeLabel="Annuler" closeVariant="secondary">
+  {#if restoreHeader}
+    <dl class="backup tabular">
+      <dt>Base</dt>
+      <dd>{restoreHeader.name}</dd>
+      <dt>Copie du</dt>
+      <dd>{when(restoreHeader.createdMs)}</dd>
+      <dt>Parties</dt>
+      <dd>{restoreHeader.games.toLocaleString("fr-FR")}</dd>
+      <dt>Fichier</dt>
+      <dd class="path-cell" title={restoreFile}>{fileName(restoreFile)} ({size(restoreHeader.size)})</dd>
+    </dl>
+    {#if restoreInto}
+      <p>Remplacer le contenu de « {restoreInto.name} » ({restoreInto.games.toLocaleString("fr-FR")} parties) par cette copie ?</p>
+      <p class="error">Ce qui a été fait dans cette base depuis la copie sera perdu.</p>
+    {:else}
+      <p>La copie devient une nouvelle base dans Mes bases ; aucune base existante n'est modifiée.</p>
+    {/if}
+  {/if}
+  {#snippet actions()}
+    <Button variant={restoreInto ? "danger" : "primary"} onclick={confirmRestore}>
+      {restoreInto ? "Remplacer par la copie" : "Restaurer"}
+    </Button>
+  {/snippet}
+</Dialog>
+
+{#if context}
+  <ContextMenu entries={baseItems} x={context.x} y={context.y} label="Base" onclose={() => (context = null)} />
+{/if}
 
 <Dialog title="À propos de Chess DB" bind:open={aboutOpen}>
   <p>Chess DB, version 0.1. Bases de parties d'échecs : import PGN, listes filtrables, notation complète, échiquier jouable.</p>
@@ -698,6 +956,56 @@
   }
   .hint {
     font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+
+  /* --- Quitter, restaurer --- */
+  .quit-text {
+    margin: 0 0 var(--space-2);
+  }
+  .unsaved {
+    max-height: 12rem;
+    margin: 0 0 var(--space-3);
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+  .unsaved li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-1-5) var(--space-2);
+    font-size: var(--text-sm);
+  }
+  .unsaved li + li {
+    border-top: 1px solid var(--border-subtle);
+  }
+  .unsaved-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .unsaved .link {
+    font-size: var(--text-sm);
+  }
+  .backup {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-1) var(--space-4);
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-sm);
+  }
+  .backup dt {
+    color: var(--text-secondary);
+  }
+  .backup dd {
+    margin: 0;
+  }
+  .path-cell {
     overflow-wrap: anywhere;
   }
 </style>

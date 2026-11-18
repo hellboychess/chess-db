@@ -59,6 +59,8 @@ pub fn run() {
                 let _ = lib.save(&library_file);
                 lib
             };
+            // Compactage ou restauration interrompus par une coupure : terminés ou annulés.
+            library.recover_interrupted();
             let windows = windows::Windows::load(data_dir.join("windows.json"));
             windows::restore_main(app.handle(), &windows);
             app.manage(AppState {
@@ -150,6 +152,16 @@ pub fn run() {
             commands::rebuild_position_index,
             commands::delete_position_index,
             commands::verify_base,
+            commands::compact_estimate,
+            commands::compact_base,
+            commands::backup_dir,
+            commands::backup_base,
+            commands::backup_info,
+            commands::restore_backup,
+            commands::rename_base,
+            commands::delete_base,
+            commands::unsaved_windows,
+            commands::request_saves,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

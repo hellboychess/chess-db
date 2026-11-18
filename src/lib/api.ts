@@ -7,7 +7,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { goto } from "$app/navigation";
 import type {
   AnalysisEvent,
+  BackupInfo,
+  BaseMoved,
+  BaseRenumbered,
   BaseSummary,
+  CompactEstimate,
+  CompactReport,
+  MaintenanceProgress,
   CheckedPosition,
   ClipboardGame,
   CopyReport,
@@ -344,6 +350,145 @@ export async function verifyBase(base: string, onProgress: (p: IndexProgress) =>
   } finally {
     stop();
   }
+}
+
+// --- Entretien des bases : compactage, sauvegarde, restauration, renommer, supprimer ---
+
+/** Avancement d'un compactage, d'une copie de sauvegarde ou d'une restauration (toutes les bases). */
+export async function onMaintenanceProgress(handler: (p: MaintenanceProgress) => void): Promise<() => void> {
+  if (inTauri) return on<MaintenanceProgress>("maintenance-progress", handler);
+  return (await mock()).onMaintenanceProgress(handler);
+}
+/** Parties d'une base renumérotées (compactage) ou base remplacée (restauration). */
+export const onBaseRenumbered = (handler: (ev: BaseRenumbered) => void) => on<BaseRenumbered>("base-renumbered", handler);
+/** Base renommée ou supprimée. */
+export const onBaseMoved = (handler: (ev: BaseMoved) => void) => on<BaseMoved>("base-moved", handler);
+
+/**
+ * Nouveau numéro d'une partie après un compactage qui a retiré les numéros `removed`
+ * (intervalles [début, fin[ croissants) ; `null` si elle a été retirée.
+ */
+export function renumbered(id: number, removed: [number, number][]): number | null {
+  let shift = 0;
+  for (const [start, end] of removed) {
+    if (id < start) break;
+    if (id < end) return null;
+    shift += end - start;
+  }
+  return id - shift;
+}
+
+/** Ce que le compactage retirerait (parties supprimées, place perdue). */
+export async function compactEstimate(base: string): Promise<CompactEstimate> {
+  if (inTauri) return invoke<CompactEstimate>("compact_estimate", { base });
+  return (await mock()).compactEstimate(base);
+}
+
+/**
+ * Compacte la base (définitif) ; avec `backup`, écrit d'abord une copie de sauvegarde dans
+ * ce fichier. L'avancement arrive par `onMaintenanceProgress` (clé : la base).
+ */
+export async function compactBase(base: string, backup: string | null): Promise<CompactReport> {
+  if (inTauri) return invoke<CompactReport>("compact_base", { base, backup });
+  return (await mock()).compactBase(base, backup);
+}
+
+/** Dossier proposé pour les copies de sauvegarde (créé au besoin). */
+export async function backupDir(): Promise<string> {
+  if (inTauri) return invoke<string>("backup_dir");
+  return "C:\\Users\\Vous\\Documents\\Chess DB\\Sauvegardes";
+}
+
+/** Nom proposé pour une copie de sauvegarde : « Nom de la base 2026-11-17 22h40.cdbak ». */
+export function backupFileName(baseName: string, date = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}h${two(date.getMinutes())}`;
+  const name = baseName.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Base";
+  return `${name} ${stamp}.cdbak`;
+}
+
+/** Chemin proposé pour une nouvelle copie de sauvegarde de la base `baseName`. */
+export async function suggestedBackupPath(baseName: string): Promise<string> {
+  return `${await backupDir()}\\${backupFileName(baseName)}`;
+}
+
+/** Écrit une copie de sauvegarde de la base dans `path` (avancement : `onMaintenanceProgress`). */
+export async function backupBase(base: string, path: string): Promise<BackupInfo> {
+  if (inTauri) return invoke<BackupInfo>("backup_base", { base, path });
+  return (await mock()).backupBase(base, path);
+}
+
+/** En-tête d'une copie de sauvegarde (nom, parties, date), avant de la restaurer. */
+export async function backupInfo(path: string): Promise<BackupInfo> {
+  if (inTauri) return invoke<BackupInfo>("backup_info", { path });
+  return (await mock()).backupInfo(path);
+}
+
+/**
+ * Restaure une copie de sauvegarde : dans une nouvelle base de Mes bases (`target` nul) ou
+ * à la place de la base `target`. Avancement : `onMaintenanceProgress` (clé : le fichier).
+ */
+export async function restoreBackup(path: string, target: string | null, index = true): Promise<BaseSummary> {
+  if (inTauri) return invoke<BaseSummary>("restore_backup", { path, target, index });
+  return (await mock()).restoreBackup(path, target);
+}
+
+/** Renomme une base (nom affiché et dossier) ; sa fenêtre doit être fermée. */
+export async function renameBase(path: string, name: string): Promise<BaseSummary> {
+  if (inTauri) return invoke<BaseSummary>("rename_base", { path, name });
+  return (await mock()).renameBase(path, name);
+}
+
+/** Met une base dans la corbeille de Windows ; sa fenêtre doit être fermée. */
+export async function deleteBase(path: string): Promise<void> {
+  if (inTauri) return invoke("delete_base", { path });
+  return (await mock()).deleteBase(path);
+}
+
+/** Choix du fichier où écrire une copie de sauvegarde ; `null` si l'utilisateur annule. */
+export async function pickBackupSaveFile(defaultPath: string): Promise<string | null> {
+  if (!inTauri) return defaultPath;
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const path = await save({
+    title: "Copie de sauvegarde de la base",
+    defaultPath,
+    filters: [{ name: "Copie de sauvegarde Chess DB", extensions: ["cdbak"] }],
+  });
+  return path ?? null;
+}
+
+/** Choix d'une copie de sauvegarde à restaurer ; `null` si l'utilisateur annule. */
+export async function pickBackupFile(): Promise<string | null> {
+  if (!inTauri) return (await mock()).pickBackupFile();
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const path = await open({
+    title: "Restaurer une copie de sauvegarde",
+    defaultPath: await backupDir(),
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Copie de sauvegarde Chess DB", extensions: ["cdbak"] }],
+  });
+  return typeof path === "string" ? path : null;
+}
+
+/** Fenêtres dont la partie n'est pas enregistrée (pour quitter). */
+export async function unsavedWindows(): Promise<WindowInfo[]> {
+  if (inTauri) return invoke<WindowInfo[]>("unsaved_windows");
+  return [];
+}
+
+/** Demande aux fenêtres Partie non enregistrées d'enregistrer leur partie. */
+export async function requestSaves(): Promise<string[]> {
+  if (inTauri) return invoke<string[]>("request_saves");
+  return [];
+}
+
+/** L'accueil demande à cette fenêtre Partie d'enregistrer sa partie (avant de quitter). */
+export async function onSaveRequest(handler: () => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  // Évènement adressé à cette seule fenêtre.
+  return getCurrentWebviewWindow().listen("save-request", () => handler());
 }
 
 /** Parties de la base qui atteignent la position, avec leur score (construit l'index au besoin). */

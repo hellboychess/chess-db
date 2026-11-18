@@ -235,6 +235,48 @@ export type IndexStatus = {
 };
 
 /** Compte rendu de la vérification d'une base. */
+/** Ce que le compactage retirerait : parties supprimées et place perdue (octets). */
+export type CompactEstimate = { games: number; deleted: number; reclaimable: number; size: number };
+/** Bilan d'un compactage (tailles du dossier de la base, en octets). */
+export type CompactReport = {
+  gamesBefore: number;
+  gamesAfter: number;
+  bytesBefore: number;
+  bytesAfter: number;
+  elapsedMs: number;
+  indexMs: number;
+};
+/** En-tête d'une copie de sauvegarde (fichier .cdbak). */
+export type BackupInfo = {
+  name: string;
+  games: number;
+  /** Date de la copie, en millisecondes depuis 1970. */
+  createdMs: number;
+  format: string;
+  files: { name: string; len: number }[];
+  /** Taille du fichier, en octets. */
+  size: number;
+};
+/**
+ * Avancement d'un compactage, d'une copie de sauvegarde ou d'une restauration. `key` : la
+ * base (pour une restauration, le fichier de sauvegarde). Étapes : `backup` (copie de
+ * sauvegarde), `copy` (recopie des parties), `index` (index des positions), `restore`.
+ */
+export type MaintenanceProgress = {
+  key: string;
+  step: "backup" | "copy" | "index" | "restore" | "";
+  done: number;
+  total: number;
+  finished: boolean;
+};
+/**
+ * Parties d'une base renumérotées : `removed` = numéros retirés par un compactage
+ * (intervalles [début, fin[ croissants), nul si la base a été remplacée (restauration).
+ */
+export type BaseRenumbered = { base: string; removed: [number, number][] | null };
+/** Base renommée (`to` : nouveau dossier) ou supprimée (`to` nul). */
+export type BaseMoved = { from: string; to: string | null };
+
 export type VerifyReport = {
   games: number;
   gamesWithProblems: number;

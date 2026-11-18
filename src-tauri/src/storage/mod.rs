@@ -22,6 +22,7 @@
 
 pub mod explorer;
 pub mod interner;
+pub mod maintenance;
 pub mod openings;
 pub mod players;
 pub mod positions;
@@ -256,18 +257,7 @@ impl Database {
     pub fn open(dir: impl AsRef<Path>) -> Result<Database> {
         let dir = dir.as_ref().to_path_buf();
         fs::create_dir_all(&dir)?;
-        let conn = Connection::open(dir.join("meta.sqlite"))?;
-        conn.execute_batch(SCHEMA)?;
-        let version: Option<String> = conn
-            .query_row("SELECT value FROM meta WHERE key = 'format_version'", [], |r| r.get(0))
-            .optional()?;
-        match version {
-            Some(v) if v != FORMAT_VERSION => return Err(DbError::OldFormat(v)),
-            Some(_) => {}
-            None => {
-                conn.execute("INSERT INTO meta(key, value) VALUES('format_version', ?1)", [FORMAT_VERSION])?;
-            }
-        }
+        let conn = connect(&dir)?;
         let mut db = Database {
             dir,
             conn,
@@ -1199,6 +1189,23 @@ impl Database {
         out.push_str("\n\n");
         Ok(out)
     }
+}
+
+/// Connexion à `meta.sqlite` du dossier `dir` (créé au besoin), format vérifié.
+fn connect(dir: &Path) -> Result<Connection> {
+    let conn = Connection::open(dir.join("meta.sqlite"))?;
+    conn.execute_batch(SCHEMA)?;
+    let version: Option<String> = conn
+        .query_row("SELECT value FROM meta WHERE key = 'format_version'", [], |r| r.get(0))
+        .optional()?;
+    match version {
+        Some(v) if v != FORMAT_VERSION => return Err(DbError::OldFormat(v)),
+        Some(_) => {}
+        None => {
+            conn.execute("INSERT INTO meta(key, value) VALUES('format_version', ?1)", [FORMAT_VERSION])?;
+        }
+    }
+    Ok(conn)
 }
 
 fn load_interner(conn: &Connection, table: &str) -> Result<Interner> {

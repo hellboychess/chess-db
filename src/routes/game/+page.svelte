@@ -43,6 +43,7 @@
     createBase,
     engineAnalyse,
     engineStop,
+    focusWindow,
     getDatabaseInfo,
     getGame,
     getLibrary,
@@ -50,11 +51,15 @@
     inTauri,
     listEngines,
     onBaseChanged,
+    onBaseMoved,
+    onBaseRenumbered,
     onEngineAnalysis,
     onEnginesChanged,
     onIndexProgress,
+    onSaveRequest,
     openGameWindow,
     pickSaveFile,
+    renumbered,
     saveGame,
     setUnsaved,
     setWindowTitle,
@@ -280,6 +285,69 @@
       gone = true;
       stop?.();
     };
+  });
+
+  // --- Base compactée, restaurée, renommée ou supprimée ; enregistrer avant de quitter ---
+
+  /** La partie n'est plus dans sa base : elle reste affichée, hors base, à enregistrer (Ctrl+S). */
+  function detach(message: string) {
+    const g = session.game;
+    if (!g) return;
+    base = null;
+    baseName = "";
+    baseGames = 0;
+    session.game = { ...g, header: { ...g.header, id: -1 } };
+    session.modified = true;
+    say(message);
+  }
+
+  onMount(() => {
+    const stops = [
+      // Compactage : la partie garde sa place sous son nouveau numéro, sauf si elle a été retirée.
+      onBaseRenumbered((ev) => {
+        const g = session.game;
+        if (ev.base !== base || currentId === null || !g) return;
+        const id = ev.removed ? renumbered(currentId, ev.removed) : null;
+        if (id === null) {
+          detach(
+            ev.removed
+              ? "Base compactée : cette partie n'y est plus (Ctrl+S pour l'enregistrer dans une base)"
+              : "Base restaurée depuis une copie : cette partie n'y est plus rattachée (Ctrl+S pour l'enregistrer)",
+          );
+          return;
+        }
+        session.game = { ...g, header: { ...g.header, id } };
+        getDatabaseInfo(ev.base)
+          .then((info) => (baseGames = info.games))
+          .catch(() => {});
+      }),
+      onBaseMoved((ev) => {
+        if (settings.referenceBase === ev.from) settings.referenceBase = ev.to ?? "";
+        if (ev.from !== base) return;
+        if (!ev.to) {
+          detach("La base de cette partie a été supprimée (Ctrl+S pour l'enregistrer dans une autre base)");
+          return;
+        }
+        base = ev.to;
+        getDatabaseInfo(ev.to)
+          .then((info) => {
+            baseName = info.name;
+            if (session.game) setWindowTitle(titleOf(session.game));
+          })
+          .catch(() => {});
+      }),
+      // L'accueil demande d'enregistrer avant de quitter : la fenêtre passe devant si elle
+      // doit demander l'en-tête ou la base (partie hors base).
+      onSaveRequest(async () => {
+        if (!session.edited) return;
+        if (!base || currentId === null) {
+          const { getCurrentWindow } = await import("@tauri-apps/api/window");
+          await focusWindow(getCurrentWindow().label);
+        }
+        await save();
+      }),
+    ];
+    return () => stops.forEach((s) => void s.then((f) => f()));
   });
 
   // --- Arbre d'ouvertures et référence : base de référence, position affichée ---

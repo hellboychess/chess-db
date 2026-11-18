@@ -27,6 +27,7 @@
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
   import {
+    backupBase,
     buildPositionIndex,
     copyGames,
     exportGames,
@@ -35,12 +36,15 @@
     inTauri,
     onBaseChanged,
     onIndexProgress,
+    onMaintenanceProgress,
     openGameWindow,
     pasteGames,
+    pickBackupSaveFile,
     pickSaveFile,
     setSelectionDeleted,
     setWindowTitle,
     showHome,
+    suggestedBackupPath,
     windowParams,
   } from "$lib/api";
   import { persistedLayout } from "$lib/layout.svelte";
@@ -111,6 +115,11 @@
       if (p.base !== base) return;
       indexStatus = p.finished ? "" : `Index des positions : ${Math.floor((p.done * 100) / Math.max(1, p.total))} %`;
     });
+    const stopMaintenance = onMaintenanceProgress((p) => {
+      if (p.key !== base) return;
+      const label = MAINTENANCE_STEPS[p.step] ?? "Entretien de la base";
+      maintenanceStatus = p.finished ? "" : `${label} : ${Math.floor((p.done * 100) / Math.max(1, p.total))} %`;
+    });
     const stop = onBaseChanged((changed) => {
       if (changed === base) {
         loadInfo();
@@ -123,6 +132,7 @@
     return () => {
       void stop.then((f) => f());
       void stopProgress.then((f) => f());
+      void stopMaintenance.then((f) => f());
       stopRequests();
     };
   });
@@ -161,6 +171,30 @@
   let previewPosition = $state<{ fen: string; label: string } | null>(null);
   let setupOpen = $state(false);
   let maintenanceOpen = $state(false);
+  /** Compactage, copie de sauvegarde ou restauration en cours (barre d'état). */
+  let maintenanceStatus = $state("");
+  const MAINTENANCE_STEPS: Record<string, string> = {
+    backup: "Copie de sauvegarde",
+    copy: "Compactage, recopie des parties",
+    index: "Compactage, index des positions",
+    restore: "Restauration",
+  };
+
+  /** Fichier › Copie de sauvegarde : un fichier daté, dans le dossier Sauvegardes par défaut. */
+  async function backupNow() {
+    if (!base || busy) return;
+    const path = await pickBackupSaveFile(await suggestedBackupPath(info?.name ?? "Base"));
+    if (!path) return;
+    task = "Copie de sauvegarde…";
+    try {
+      await backupBase(base, path);
+      say(`Copie de sauvegarde enregistrée : ${path.split(/[\\/]/).pop()}`);
+    } catch (e) {
+      alert("Copie de sauvegarde impossible", e);
+    } finally {
+      task = "";
+    }
+  }
 
   /** Construit l'index des positions s'il manque (la liste reste consultable pendant ce temps). */
   function ensureIndex(): Promise<void> {
@@ -457,7 +491,8 @@
         { label: "Exporter la liste trouvée en PGN…", run: () => void exportPgn("list"), disabled: busy || !base || playersTab || !filtered || !total },
         { label: "Exporter toute la base en PGN…", run: () => void exportPgn("base"), disabled: busy || !base || !info?.games },
         "separator",
-        { label: "Maintenance de la base…", run: () => (maintenanceOpen = true), disabled: !base },
+        { label: "Copie de sauvegarde de la base…", run: () => void backupNow(), disabled: busy || !base },
+        { label: "Maintenance (vérifier, compacter, restaurer)…", run: () => (maintenanceOpen = true), disabled: !base },
         "separator",
         { label: "Paramètres…", shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
         "separator",
@@ -806,7 +841,7 @@
     {/if}
     <span class="cell grow"></span>
     <span class="cell" aria-live="polite">
-      {#if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if flash}{flash}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : base fictive</span>{:else}<span class="muted">Prêt</span>{/if}
+      {#if maintenanceStatus}<span class="spinner" aria-hidden="true"></span>{maintenanceStatus}{:else if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if flash}{flash}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : base fictive</span>{:else}<span class="muted">Prêt</span>{/if}
     </span>
   </footer>
 </div>
@@ -817,6 +852,7 @@
   bind:open={maintenanceOpen}
   {base}
   name={info?.name}
+  games={info?.games ?? 0}
   onchanged={() => {
     loadInfo();
     previewVersion++;

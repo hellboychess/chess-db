@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::storage::maintenance;
+
 /// Nombre de bases gardées dans « Récentes ».
 pub const MAX_RECENT: usize = 12;
 
@@ -108,6 +110,50 @@ pub fn check_name(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
+/// Change le nom affiché d'une base (sans l'ouvrir).
+pub fn write_name(dir: &Path, name: &str) -> Result<(), String> {
+    let conn = Connection::open(dir.join("meta.sqlite")).map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES('name', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [name],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Met le dossier d'une base dans la corbeille de Windows. Si la corbeille ne peut pas
+/// le recevoir (trop gros), Windows demande d'abord s'il faut le supprimer pour de bon.
+#[cfg(windows)]
+pub fn move_to_trash(dir: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW,
+        SHFileOperationW,
+    };
+    let dir = std::path::absolute(dir).map_err(|e| e.to_string())?;
+    // Liste de chemins terminée par deux zéros.
+    let mut from: Vec<u16> = dir.as_os_str().encode_wide().collect();
+    from.extend([0, 0]);
+    // SAFETY : structure C remplie de zéros puis des champs utiles ; `from` vit jusqu'à la fin de l'appel.
+    let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.as_ptr();
+    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING) as _;
+    let code = unsafe { SHFileOperationW(&mut op) };
+    if op.fAnyOperationsAborted != 0 {
+        return Err("Suppression annulée.".into());
+    }
+    if code != 0 {
+        return Err(format!("Impossible de mettre « {} » dans la corbeille (code {code}).", dir.display()));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn move_to_trash(dir: &Path) -> Result<(), String> {
+    Err(format!("La corbeille n'est pas disponible ici : supprimez « {} » à la main.", dir.display()))
+}
+
 impl Library {
     pub fn new(my_bases_dir: PathBuf) -> Library {
         Library { my_bases_dir, added: Vec::new(), recent: Vec::new() }
@@ -130,13 +176,48 @@ impl Library {
         fs::rename(tmp, file)
     }
 
-    /// Bases du dossier « Mes bases » (sous-dossiers qui sont des bases).
+    /// Bases du dossier « Mes bases » (sous-dossiers qui sont des bases ; pas les dossiers
+    /// de travail d'un compactage ou d'une restauration).
     fn my_bases(&self) -> Vec<PathBuf> {
         let Ok(entries) = fs::read_dir(&self.my_bases_dir) else { return Vec::new() };
-        entries.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| is_base(p)).collect()
+        entries
+            .filter_map(|e| e.ok())
+            .filter(|e| !maintenance::is_work_dir_name(&e.file_name().to_string_lossy()))
+            .map(|e| e.path())
+            .filter(|p| is_base(p))
+            .collect()
     }
 
-    fn location_of(&self, dir: &Path) -> Location {
+    /// Termine ou annule les remplacements de bases interrompus (coupure pendant un
+    /// compactage ou une restauration), au démarrage du programme.
+    pub fn recover_interrupted(&self) {
+        let mut dirs: Vec<PathBuf> = self.added.iter().chain(&self.recent).cloned().collect();
+        if let Ok(entries) = fs::read_dir(&self.my_bases_dir) {
+            dirs.extend(entries.filter_map(|e| e.ok()).filter_map(|e| maintenance::base_of_work_dir(&e.path())));
+        }
+        for dir in dirs {
+            let _ = maintenance::recover(&dir);
+        }
+    }
+
+    /// Dossier proposé pour les copies de sauvegarde : « Sauvegardes », à côté de « Mes bases ».
+    pub fn backup_dir(&self) -> PathBuf {
+        match self.my_bases_dir.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.join("Sauvegardes"),
+            _ => self.my_bases_dir.join("Sauvegardes"),
+        }
+    }
+
+    /// Une base a changé de dossier (renommée) : la liste et les récentes suivent.
+    pub fn moved(&mut self, from: &Path, to: &Path) {
+        for p in self.added.iter_mut().chain(self.recent.iter_mut()) {
+            if p == from {
+                *p = to.to_path_buf();
+            }
+        }
+    }
+
+    pub fn location_of(&self, dir: &Path) -> Location {
         if dir.parent() == Some(self.my_bases_dir.as_path()) { Location::Mine } else { Location::Added }
     }
 

@@ -524,6 +524,7 @@ name = "chess-db"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "crc32fast",
  "encoding_rs",
  "heed",
  "memmap2",
@@ -538,6 +539,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tempfile",
  "thiserror 2.0.21",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -220,7 +220,9 @@
   // Charge les blocs visibles et un peu de marge de chaque côté.
   $effect(() => {
     void attempt;
-    if (total === null) {
+    // Liste vide (base vide, filtre sans résultat) : rien de visible, mais il faut relire
+    // le premier bloc pour savoir si des parties sont arrivées (coller, importer).
+    if (total === null || total === 0) {
       void applied;
       load(0);
       return;

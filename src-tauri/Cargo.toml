@@ -51,6 +51,10 @@ strip = true
 heed = "0.23.1"
 tempfile = "3.27.0"
 
+# Mémoire du processus dans les mesures (examples/scale_bench.rs).
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
 # Mode développement (`npm run tauri dev`, target/debug) : dépendances optimisées
 # (shakmaty, pgn-reader, SQLite…) et code du projet légèrement optimisé, pour que
 # l'import reste rapide sans perdre les assertions de debug.

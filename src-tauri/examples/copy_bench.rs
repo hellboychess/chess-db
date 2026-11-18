@@ -62,7 +62,7 @@ fn compare(label: &str, got: &str, want: &str) -> bool {
 
 fn copy_batches(src: &Database, dst: &mut Database, ids: &[u64]) {
     for chunk in ids.chunks(BATCH) {
-        let games: Vec<ParsedGame> = chunk.iter().map(|&id| src.parsed_game(id).expect("lecture")).collect();
+        let games: Vec<ParsedGame> = src.parsed_games(chunk).expect("lecture");
         dst.append_games(&games).expect("collage");
     }
 }
@@ -145,7 +145,7 @@ fn main() {
     let small = &ids[..ids.len().min(MAX_TRACKED_GAMES / 2)];
     let first = db.len();
     let t = Instant::now();
-    let games: Vec<ParsedGame> = small.iter().map(|&id| db.parsed_game(id).expect("lecture")).collect();
+    let games: Vec<ParsedGame> = db.parsed_games(small).expect("lecture");
     db.append_games(&games).expect("collage");
     println!(
         "5. Collage de {} parties dans la base elle-même : {:.0} ms, index des positions à jour : {}",
@@ -166,7 +166,7 @@ fn main() {
     let src: Vec<u64> = (0..first).step_by((first as usize / wanted).max(1)).take(wanted).collect();
     let t = Instant::now();
     for chunk in src.chunks(BATCH) {
-        let games: Vec<ParsedGame> = chunk.iter().map(|&id| db.parsed_game(id).expect("lecture")).collect();
+        let games: Vec<ParsedGame> = db.parsed_games(chunk).expect("lecture");
         db.append_games(&games).expect("collage");
     }
     println!(

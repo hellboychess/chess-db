@@ -829,12 +829,12 @@ impl Database {
     }
 
     /// Entrée `extras.bin` d'une partie : tags supplémentaires (ids) et flux d'annotations.
-    pub fn extras(&self, rec: &IndexRecord) -> Result<(Vec<(u32, u32)>, &[u8])> {
+    pub fn extras(&self, rec: &IndexRecord) -> Result<Extras<'_>> {
         self.view().extras(rec)
     }
 
     fn tag_strings(&self, tags: &[(u32, u32)]) -> Result<Vec<(String, String)>> {
-        self.view().tag_strings(&self.conn, tags)
+        self.view().tag_strings(&self.conn, tags, &mut ValueCache::new())
     }
 
     pub fn fen(&self, id: u64) -> Result<Option<String>> {
@@ -990,6 +990,17 @@ impl Database {
     /// noms, tags, coups, annotations et FEN, sans passer par le PGN. Une partie marquée en
     /// erreur à l'import le reste ; la marque de suppression n'est pas reprise.
     pub fn parsed_game(&self, id: u64) -> Result<ParsedGame> {
+        self.parsed_game_with(id, &mut ValueCache::new())
+    }
+
+    /// Parties `ids` telles que stockées ([`Self::parsed_game`]), lues en un lot : une valeur
+    /// de tag répétée (PlyCount, Annotator…) n'est lue qu'une fois dans SQLite.
+    pub fn parsed_games(&self, ids: &[u64]) -> Result<Vec<ParsedGame>> {
+        let mut cache = ValueCache::new();
+        ids.iter().map(|&id| self.parsed_game_with(id, &mut cache)).collect()
+    }
+
+    fn parsed_game_with(&self, id: u64, cache: &mut ValueCache) -> Result<ParsedGame> {
         let rec = self.record(id).ok_or(DbError::NotFound(id))?;
         let fen = if rec.flags & FLAG_HAS_FEN != 0 { self.fen(id)? } else { None };
         let (tags, annotations) = self.extras(&rec)?;
@@ -1006,7 +1017,7 @@ impl Database {
             black_elo: rec.black_elo,
             fen,
             moves: self.raw_moves(&rec)?.to_vec(),
-            tags: self.tag_strings(&tags)?,
+            tags: self.view().tag_strings(&self.conn, &tags, cache)?,
             annotations: annotations.to_vec(),
             error: (rec.flags & FLAG_PARSE_ERROR != 0).then(|| "partie tronquée à l'import".to_owned()),
             variation_error: None,
@@ -1151,7 +1162,7 @@ impl Database {
     /// Partie au format PGN : tags, ligne principale, variantes, commentaires et NAG.
     pub fn export_pgn(&self, id: u64) -> Result<String> {
         let mut out = String::new();
-        self.view().pgn(&self.conn, id, &mut out)?;
+        self.view().pgn(&self.conn, id, &mut out, &mut ValueCache::new())?;
         Ok(out)
     }
 
@@ -1165,7 +1176,8 @@ impl Database {
         let view = self.view();
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(ids.len() / PART);
         if threads < 2 {
-            return ids.iter().try_for_each(|&id| view.pgn(&self.conn, id, out).map_err(|e| (id, e)));
+            let mut cache = ValueCache::new();
+            return ids.iter().try_for_each(|&id| view.pgn(&self.conn, id, out, &mut cache).map_err(|e| (id, e)));
         }
         let mut readers = self.readers.lock().unwrap_or_else(PoisonError::into_inner);
         while readers.len() < threads {
@@ -1181,11 +1193,12 @@ impl Database {
                     let (view, parts, next) = (&view, &parts, &next);
                     s.spawn(move || {
                         let mut done = Vec::new();
+                        let mut cache = ValueCache::new();
                         loop {
                             let i = next.fetch_add(1, Ordering::Relaxed);
                             let Some(part) = parts.get(i) else { break };
                             let mut text = String::new();
-                            let r = part.iter().try_for_each(|&id| view.pgn(conn, id, &mut text).map_err(|e| (id, e)));
+                            let r = part.iter().try_for_each(|&id| view.pgn(conn, id, &mut text, &mut cache).map_err(|e| (id, e)));
                             let failed = r.is_err();
                             done.push((i, r.map(|_| text)));
                             if failed {
@@ -1251,7 +1264,7 @@ impl<'a> GameView<'a> {
             .ok_or_else(|| DbError::Corrupt(format!("offset hors de games.bin : {}", rec.offset)))
     }
 
-    fn extras(&self, rec: &IndexRecord) -> Result<(Vec<(u32, u32)>, &'a [u8])> {
+    fn extras(&self, rec: &IndexRecord) -> Result<Extras<'a>> {
         let corrupt = || DbError::Corrupt(format!("entrée extras invalide à l'offset {}", rec.extras));
         let map = self.extras;
         let mut pos = rec.extras as usize;
@@ -1268,16 +1281,24 @@ impl<'a> GameView<'a> {
         Ok((tags, &entry[p..]))
     }
 
-    /// Noms et valeurs des tags supplémentaires (valeur inconnue : « ? »).
-    fn tag_strings(&self, conn: &Connection, tags: &[(u32, u32)]) -> Result<Vec<(String, String)>> {
+    /// Noms et valeurs des tags supplémentaires (valeur inconnue : « ? »). Les valeurs lues
+    /// dans SQLite sont gardées dans `cache`, qui ne vit que le temps d'un lot.
+    fn tag_strings(&self, conn: &Connection, tags: &[(u32, u32)], cache: &mut ValueCache) -> Result<Vec<(String, String)>> {
         let mut out = Vec::with_capacity(tags.len());
         for &(k, v) in tags {
             let value = if v == 0 {
                 None
             } else if let Some(name) = self.tag_values.pending_name(v) {
                 Some(name.to_owned())
+            } else if let Some(name) = cache.get(&v) {
+                Some(name.to_string())
             } else {
-                conn.prepare_cached("SELECT name FROM tag_values WHERE id = ?1")?.query_row([v], |r| r.get(0)).optional()?
+                let name: Option<String> =
+                    conn.prepare_cached("SELECT name FROM tag_values WHERE id = ?1")?.query_row([v], |r| r.get(0)).optional()?;
+                if let Some(name) = &name {
+                    cache.insert(v, name.as_str().into());
+                }
+                name
             };
             out.push((self.tag_names.name(k).to_owned(), value.unwrap_or_else(|| "?".to_owned())));
         }
@@ -1285,7 +1306,7 @@ impl<'a> GameView<'a> {
     }
 
     /// Ajoute à `out` la partie `id` au format PGN (voir [`Database::export_pgn`]).
-    fn pgn(&self, conn: &Connection, id: u64, out: &mut String) -> Result<()> {
+    fn pgn(&self, conn: &Connection, id: u64, out: &mut String, cache: &mut ValueCache) -> Result<()> {
         let rec = self.record(id).ok_or(DbError::NotFound(id))?;
         let fen = if rec.flags & FLAG_HAS_FEN != 0 { game_fen(conn, id)? } else { None };
         let (tags, annotations) = self.extras(&rec)?;
@@ -1315,7 +1336,7 @@ impl<'a> GameView<'a> {
             header.push(("SetUp".into(), "1".into()));
             header.push(("FEN".into(), f.clone()));
         }
-        header.extend(self.tag_strings(conn, &tags)?);
+        header.extend(self.tag_strings(conn, &tags, cache)?);
 
         let start = match &fen {
             Some(f) => parser::position_from_fen(f).map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?,
@@ -1333,6 +1354,12 @@ impl<'a> GameView<'a> {
         Ok(())
     }
 }
+
+/// Entrée `extras.bin` décodée : tags supplémentaires (ids nom, valeur) et flux d'annotations.
+pub type Extras<'a> = (Vec<(u32, u32)>, &'a [u8]);
+
+/// Valeurs de tags déjà lues dans SQLite pendant un lot (copie, export), par id.
+type ValueCache = HashMap<u32, Box<str>>;
 
 /// FEN de départ de la partie `id`, si elle en a une.
 fn game_fen(conn: &Connection, id: u64) -> Result<Option<String>> {
@@ -1949,6 +1976,11 @@ mod tests {
         let mut text = String::new();
         db.export_pgns(&ids, &mut text).unwrap();
         assert_eq!(text, ids.iter().map(|&id| db.export_pgn(id).unwrap()).collect::<String>());
+        // Lecture en lot (cache des valeurs) : les mêmes parties qu'une par une.
+        let batch = db.parsed_games(&ids).unwrap();
+        for (g, &id) in batch.iter().zip(&ids) {
+            assert_eq!(g.tags, db.parsed_game(id).unwrap().tags);
+        }
         let mut text = String::new();
         let err = db.export_pgns(&[1, 2, 999, 3], &mut text).unwrap_err();
         assert_eq!(err.0, 999);

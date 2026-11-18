@@ -762,7 +762,7 @@ fn copy_ids(source: &OpenBase, ids: &[u64], target: &OpenBase, report: &mut Past
     for chunk in ids.chunks(BATCH) {
         let games = {
             let db = lock_db(source)?;
-            chunk.iter().map(|&id| db.parsed_game(id)).collect::<Result<Vec<_>, _>>()
+            db.parsed_games(chunk)
         }
         .map_err(|e| format!("Lecture des parties copiées impossible : {e}"))?;
         append_batch(target, &games, report)?;

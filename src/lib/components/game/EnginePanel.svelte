@@ -1,13 +1,32 @@
+<script lang="ts" module>
+  import type { EngineScore } from "$lib/chess/types";
+
+  /** Évaluation écrite, du point de vue des Blancs, au dixième comme lichess : « +0.3 », « −1.2 », « #3 », « −#2 ». */
+  export function scoreText(s: EngineScore): string {
+    const bound = s.bound === "lower" ? "≥" : s.bound === "upper" ? "≤" : "";
+    if (s.mate !== undefined) return `${bound}${s.mate < 0 ? "−" : ""}#${Math.abs(s.mate)}`;
+    const v = (s.cp ?? 0) / 100;
+    const text = Math.abs(v).toFixed(1);
+    return `${bound}${v > 0 ? "+" : v < 0 ? "−" : ""}${text}`;
+  }
+</script>
+
 <script lang="ts">
-  // Zone Moteur de la fenêtre Partie : le moteur choisi analyse la position
-  // affichée. Chaque ligne donne l'évaluation (du point de vue des Blancs), la
-  // profondeur et les coups. Un clic sur un coup joue la ligne jusqu'à lui ; le
-  // bouton « + » (ou un double-clic sur la ligne) l'ajoute en variante sans
-  // changer la position affichée. Zone fermée : le moteur est arrêté.
+  // Zone Moteur de la fenêtre Partie, sur le modèle de lichess (dessin repris, pas
+  // leur code) : un bandeau avec, de gauche à droite, l'interrupteur qui lance ou
+  // arrête l'analyse, l'évaluation de la meilleure ligne en grand, le nom du
+  // moteur et la profondeur en petit, et l'engrenage des réglages (moteur, nombre
+  // de lignes, gestion des moteurs). Un mince trait vert, au-dessus, montre que
+  // le moteur calcule. Dessous, une ligne par variante : évaluation (du point de
+  // vue des Blancs) puis coups, sur une seule ligne ; ▼ la déplie. Un clic sur un
+  // coup joue la ligne jusqu'à lui ; un double-clic sur la ligne l'ajoute en
+  // variante sans changer la position affichée. Interrupteur coupé ou zone
+  // masquée : le moteur est arrêté.
   import Signs from "./Signs.svelte";
   import { sanParts } from "$lib/chess/notation";
   import { figurineStyle, MAX_ENGINE_LINES } from "$lib/settings.svelte";
-  import type { AnalysisEvent, AnalysisLine, EngineConfig, EngineScore, LegalMove } from "$lib/chess/types";
+  import type { AnalysisEvent, AnalysisLine, EngineConfig, LegalMove } from "$lib/chess/types";
+  import { tick } from "svelte";
 
   type Props = {
     engines: EngineConfig[];
@@ -19,6 +38,9 @@
     analysis: AnalysisEvent | null;
     /** Erreur au lancement du moteur. */
     error?: string;
+    /** Interrupteur : l'analyse est demandée. */
+    on: boolean;
+    ontoggle: () => void;
     onengine: (id: string) => void;
     onlines: (n: number) => void;
     /** Joue les coups de la ligne (jusqu'au coup cliqué). */
@@ -28,7 +50,7 @@
     onmanage: () => void;
     onrestart: () => void;
   };
-  let { engines, engine, lines, fen, analysis, error = "", onengine, onlines, onplay, oninsert, onmanage, onrestart }: Props = $props();
+  let { engines, engine, lines, fen, analysis, error = "", on, ontoggle, onengine, onlines, onplay, oninsert, onmanage, onrestart }: Props = $props();
 
   const style = $derived(figurineStyle());
   const current = $derived(analysis && analysis.fen === fen && analysis.engine === engine ? analysis : null);
@@ -46,173 +68,414 @@
     return i === 0 ? `${n}…` : "";
   }
 
-  function score(s: EngineScore): string {
-    const bound = s.bound === "lower" ? "≥" : s.bound === "upper" ? "≤" : "";
-    if (s.mate !== undefined) return `${bound}${s.mate < 0 ? "−" : ""}#${Math.abs(s.mate)}`;
-    const v = (s.cp ?? 0) / 100;
-    const text = Math.abs(v).toFixed(2);
-    return `${bound}${v > 0 ? "+" : v < 0 ? "−" : ""}${text}`;
-  }
-  /** Couleur de l'évaluation : avantage blanc, noir, ou égalité (moins de 0,30). */
-  function side(s: EngineScore): "white" | "black" | "even" {
-    if (s.mate !== undefined) return s.mate > 0 ? "white" : "black";
-    const cp = s.cp ?? 0;
-    return cp >= 30 ? "white" : cp <= -30 ? "black" : "even";
-  }
+  const score = scoreText;
 
   const fr = (n: number, digits = 1) => n.toLocaleString("fr-FR", { maximumFractionDigits: digits });
-  function nodes(n: number): string {
+  /** Vitesse en nœuds par seconde : « 850 kn/s », « 1,2 Mn/s ». */
+  function speed(nps: number): string {
+    if (nps >= 1e6) return `${fr(nps / 1e6, nps >= 1e7 ? 0 : 1)} Mn/s`;
+    return `${fr(nps / 1e3, 0)} kn/s`;
+  }
+  function count(n: number): string {
     if (n >= 1e9) return `${fr(n / 1e9)} G`;
     if (n >= 1e6) return `${fr(n / 1e6)} M`;
     if (n >= 1e3) return `${fr(n / 1e3, 0)} k`;
     return String(n);
   }
-  const seconds = (ms: number) => (ms < 10_000 ? `${fr(ms / 1000)} s` : ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${String(Math.round((ms % 60_000) / 1000)).padStart(2, "0")}`);
+  const seconds = (ms: number) =>
+    ms < 60_000 ? `${fr(ms / 1000, ms < 10_000 ? 1 : 0)} s` : `${Math.floor(ms / 60_000)} min ${String(Math.round((ms % 60_000) / 1000)).padStart(2, "0")}`;
 
   const name = $derived(engines.find((e) => e.id === engine)?.name ?? "");
+  /** Meilleure ligne de la position affichée, pour l'évaluation en grand. */
+  const best = $derived(on && current && !current.end ? current.lines[0] : undefined);
+  /** Le moteur calcule cette position (trait vert animé). */
+  const computing = $derived(on && !failure && !current?.end);
   const lineLabel = (l: AnalysisLine) => `Ligne ${l.multipv} : ${score(l.score)}, profondeur ${l.depth}, ${l.moves.map((m) => m.san).join(" ")}`;
+
+  /** Lignes dépliées (toutes leurs coups, sur plusieurs lignes), par numéro. */
+  let unfolded = $state<number[]>([]);
+  const toggleWrap = (n: number) => (unfolded = unfolded.includes(n) ? unfolded.filter((k) => k !== n) : [...unfolded, n]);
+
+  // --- Réglages (engrenage) ---
+  let settingsOpen = $state(false);
+  let gear = $state<HTMLButtonElement>();
+  let panel = $state<HTMLDivElement>();
+  async function openSettings() {
+    settingsOpen = !settingsOpen;
+    if (settingsOpen) {
+      await tick();
+      panel?.querySelector<HTMLElement>("select, input")?.focus();
+    }
+  }
+  function closeSettings(refocus = false) {
+    settingsOpen = false;
+    if (refocus) gear?.focus();
+  }
 </script>
 
+<svelte:window
+  onpointerdown={(e) => {
+    if (settingsOpen && !(e.target as Element).closest?.(".settings, .gear")) closeSettings();
+  }}
+/>
+
 <div class="engine">
-  <div class="bar">
-    {#if engines.length > 1}
-      <select aria-label="Moteur" value={engine} onchange={(e) => onengine(e.currentTarget.value)}>
-        {#each engines as e (e.id)}
-          <option value={e.id}>{e.name}</option>
-        {/each}
-      </select>
-    {:else if name}
-      <span class="name" title={name}>{name}</span>
-    {/if}
+  <div class="head" class:off={!on}>
+    <div class="progress" aria-hidden="true"><span class:computing></span></div>
     {#if engines.length}
-      <span class="lines" role="group" aria-label="Nombre de lignes">
-        <button class="step" onclick={() => onlines(lines - 1)} disabled={lines <= 1} aria-label="Une ligne de moins" title="Une ligne de moins">−</button>
-        <span class="tabular" title="Lignes d'analyse">{lines} ligne{lines > 1 ? "s" : ""}</span>
-        <button class="step" onclick={() => onlines(lines + 1)} disabled={lines >= MAX_ENGINE_LINES} aria-label="Une ligne de plus" title="Une ligne de plus">+</button>
-      </span>
+      <button
+        class="switch"
+        role="switch"
+        aria-checked={on}
+        aria-label="Analyse du moteur"
+        title={on ? "Arrêter l'analyse (Alt+F2)" : "Lancer l'analyse (Alt+F2)"}
+        onclick={ontoggle}
+      ></button>
     {/if}
-    {#if current && !current.end && current.depth}
-      <span class="stats tabular" aria-live="off">
-        Prof. {current.depth}{#if current.seldepth > current.depth}/{current.seldepth}{/if} · {nodes(current.nodes)} nœuds · {nodes(current.nps)} n/s · {seconds(current.timeMs)}
+    <span class="pearl tabular" title="Évaluation de la meilleure ligne, du point de vue des Blancs"
+      >{#if on && current?.end}{current.end === "mat" ? "#" : "½"}{:else if best}{score(best.score)}{:else if on && !failure}…{/if}</span
+    >
+    <span class="about">
+      <span class="name" title={name}>{name || "Aucun moteur"}</span>
+      <span class="info tabular">
+        {#if !engines.length}
+          ajoutez-en un dans les réglages
+        {:else if !on}
+          sur cet ordinateur
+        {:else if failure}
+          arrêté sur une erreur
+        {:else if current?.end}
+          {current.end === "mat" ? "mat" : "pat"} sur l'échiquier
+        {:else if current && current.depth}
+          <span title="{count(current.nodes)} nœuds · {seconds(current.timeMs)}"
+            >Profondeur {current.depth}{#if current.seldepth > current.depth}/{current.seldepth}{/if}{#if current.nps}{" · "}{speed(current.nps)}{/if}</span
+          >
+        {:else}
+          calcul des coups…
+        {/if}
       </span>
-    {/if}
-    <button class="manage" onclick={onmanage} title="Moteurs : ajouter, retirer, options" aria-label="Gérer les moteurs">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" /></svg>
+    </span>
+    <button
+      class="gear"
+      class:active={settingsOpen}
+      bind:this={gear}
+      onclick={openSettings}
+      title="Réglages du moteur"
+      aria-label="Réglages du moteur"
+      aria-expanded={settingsOpen}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true"
+        ><circle cx="8" cy="8" r="2.2" /><path
+          d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"
+        /></svg
+      >
     </button>
   </div>
+
+  {#if settingsOpen}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="settings"
+      role="group"
+      aria-label="Réglages du moteur"
+      bind:this={panel}
+      onkeydown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          closeSettings(true);
+        }
+      }}
+    >
+      {#if engines.length}
+        <label class="setting">
+          <span class="label">Moteur</span>
+          <select value={engine} onchange={(e) => onengine(e.currentTarget.value)}>
+            {#each engines as e (e.id)}
+              <option value={e.id}>{e.name}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="setting">
+          <span class="label">Lignes</span>
+          <input type="range" min="1" max={MAX_ENGINE_LINES} step="1" value={lines} oninput={(e) => onlines(Number(e.currentTarget.value))} />
+          <span class="value tabular">{lines} / {MAX_ENGINE_LINES}</span>
+        </label>
+      {/if}
+      <button
+        class="link"
+        onclick={() => {
+          closeSettings();
+          onmanage();
+        }}>{engines.length ? "Gérer les moteurs (ajouter, retirer, options)…" : "Ajouter un moteur…"}</button
+      >
+    </div>
+  {/if}
 
   {#if !engines.length}
     <div class="message">
       <p>Aucun moteur d'analyse. Ajoutez un moteur UCI (Stockfish, Lc0…) : il analysera la position affichée.</p>
       <button class="link" onclick={onmanage}>Ajouter un moteur…</button>
     </div>
+  {:else if !on}
+    <!-- Moteur arrêté : rien d'autre que le bandeau, comme sur lichess. -->
   {:else if failure}
     <div class="message">
       <p>{failure}</p>
       <button class="link" onclick={onrestart}>Relancer le moteur</button>
     </div>
   {:else if current?.end}
-    <p class="message">{current.end === "mat" ? "Mat" : "Pat"} : pas de coup à analyser.</p>
-  {:else if !current || !current.lines.length}
-    <p class="message">Analyse en cours…</p>
+    <!-- Mat ou pat : le bandeau le dit, pas de ligne. -->
   {:else}
-    <ol class="pv" aria-label="Lignes d'analyse">
-      {#each current.lines as l (l.multipv)}
-        <li class="line" aria-label={lineLabel(l)} ondblclick={() => oninsert(l.moves)}>
-          <button class="add" onclick={() => oninsert(l.moves)} title="Ajouter la ligne en variante (double-clic sur la ligne)" aria-label="Ajouter la ligne {l.multipv} en variante">+</button>
-          <span class="score {side(l.score)} tabular" title="Évaluation, du point de vue des Blancs">{score(l.score)}</span>
-          <span class="depth tabular" title="Profondeur">{l.depth}</span>
-          <span class="moves">
-            {#each l.moves as m, i (i)}
-              {#if number(i)}<span class="num">{number(i)}</span>{/if}<button class="mv" onclick={() => onplay(l.moves.slice(0, i + 1))} title="Jouer la ligne jusqu'à ce coup"><Signs parts={sanParts(m.san, style)} /></button>{" "}
-            {/each}
-          </span>
-        </li>
+    <div class="pv-box" role="list" aria-label="Lignes d'analyse">
+      {#each current?.lines.length ? current.lines : [] as l (l.multipv)}
+        {@const wrap = unfolded.includes(l.multipv)}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="pv" class:nowrap={!wrap} role="listitem" aria-label={lineLabel(l)} title="Double-clic : ajouter la ligne en variante" ondblclick={() => oninsert(l.moves)}>
+          <strong class="tabular">{score(l.score)}</strong>
+          {#each l.moves as m, i (i)}
+            {#if number(i)}<span class="num">{number(i)}</span>{/if}<button class="san" onclick={() => onplay(l.moves.slice(0, i + 1))} title="Jouer la ligne jusqu'à ce coup"
+              ><Signs parts={sanParts(m.san, style)} /></button
+            >
+          {/each}
+          <button
+            class="wrap-toggle"
+            class:open={wrap}
+            onclick={() => toggleWrap(l.multipv)}
+            ondblclick={(e) => e.stopPropagation()}
+            title={wrap ? "Replier la ligne" : "Afficher toute la ligne"}
+            aria-label={wrap ? "Replier la ligne" : "Afficher toute la ligne"}
+            aria-expanded={wrap}
+          ></button>
+        </div>
+      {:else}
+        {#each Array.from({ length: lines }, (_, k) => k) as k (k)}
+          <div class="pv nowrap placeholder" aria-hidden="true"><strong>&nbsp;</strong></div>
+        {/each}
       {/each}
-    </ol>
+    </div>
   {/if}
 </div>
 
 <style>
   .engine {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
+    overflow-y: auto;
     font-size: var(--text-sm);
   }
-  .bar {
+
+  /* Bandeau : interrupteur, évaluation en grand, moteur et profondeur, réglages. */
+  .head {
+    position: relative;
     display: flex;
     flex: none;
-    align-items: center;
-    gap: var(--space-3);
-    min-height: 30px;
-    padding: var(--space-1) var(--space-2);
-    border-bottom: 1px solid var(--border-subtle);
+    align-items: stretch;
+    column-gap: 6px;
+    min-height: 44px;
+    padding-top: 3px;
+    background: linear-gradient(to bottom, var(--bg-elevated), var(--bg-surface));
+    border-bottom: 1px solid var(--border);
     white-space: nowrap;
   }
-  .bar select {
-    max-width: 14rem;
+  .progress {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    overflow: hidden;
+  }
+  .progress span {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--success);
+    transition: width 0.6s;
+  }
+  .progress span.computing {
+    width: 100%;
+    background-image: linear-gradient(90deg, transparent 0 40%, rgb(255 255 255 / 0.45) 50%, transparent 60% 100%);
+    background-size: 200% 100%;
+    animation: sweep 1.6s linear infinite;
+  }
+  @keyframes sweep {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: -100% 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress span.computing {
+      animation: none;
+      background-image: none;
+    }
+  }
+
+  /* Interrupteur : gris avec × quand il est coupé, vert avec ✓ quand il est mis. */
+  .switch {
+    position: relative;
+    flex: none;
+    align-self: center;
+    width: 38px;
+    height: 20px;
+    margin-left: 8px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: var(--border-strong);
+    cursor: pointer;
+    transition: background-color 0.15s;
+  }
+  .switch::after {
+    content: "×";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+    color: #777;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    transition: transform 0.15s;
+  }
+  .switch[aria-checked="true"] {
+    background: var(--success);
+  }
+  .switch[aria-checked="true"]::after {
+    content: "✓";
+    color: var(--success);
+    transform: translateX(18px);
+  }
+  .switch:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .pearl {
+    flex: none;
+    min-width: 3.4em;
+    align-self: center;
+    font-size: 1.6em;
+    font-weight: var(--weight-bold);
+    line-height: 38px;
+    text-align: center;
+    color: var(--text-primary);
+  }
+  .head.off .pearl {
+    color: var(--text-muted);
+  }
+  .about {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 16px;
+    user-select: none;
+  }
+  .name {
+    overflow: hidden;
+    color: var(--text-secondary);
+    text-overflow: ellipsis;
+  }
+  .info {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gear {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    margin-right: 4px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .gear:hover {
+    color: var(--text-primary);
+  }
+  .gear.active {
+    background: var(--accent-solid);
+    color: var(--text-on-accent);
+  }
+  .gear svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+  }
+  .gear:focus-visible,
+  .san:focus-visible,
+  .wrap-toggle:focus-visible,
+  .link:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* Réglages : un panneau sous le bandeau, bordé de la couleur d'accent ; il
+     pousse les lignes vers le bas (une zone basse ne le coupe pas). */
+  .settings {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-top: 2px solid var(--accent);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elevated);
+  }
+  .setting {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    white-space: nowrap;
+  }
+  .label {
+    flex: none;
+    width: 4.5rem;
+    color: var(--text-secondary);
+  }
+  .setting select {
+    flex: 1;
+    min-width: 0;
     height: var(--control-h-sm);
     padding: 0 var(--space-1);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    background: var(--bg-input, var(--bg-surface));
+    background: var(--bg-input);
     color: var(--text-primary);
     font: inherit;
   }
-  .name {
-    overflow: hidden;
-    font-weight: var(--weight-medium);
-    text-overflow: ellipsis;
+  .setting input[type="range"] {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--accent);
   }
-  .lines {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
+  .value {
+    flex: none;
+    width: 3rem;
     color: var(--text-secondary);
-  }
-  .step,
-  .manage,
-  .add {
-    display: inline-grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--text-secondary);
-    font: inherit;
-    cursor: pointer;
-  }
-  .step:hover:not(:disabled),
-  .manage:hover,
-  .add:hover {
-    border-color: var(--border);
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-  .step:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-  .manage {
-    margin-left: auto;
-  }
-  .manage svg {
-    width: 15px;
-    height: 15px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.3;
-    stroke-linecap: round;
-  }
-  .stats {
-    overflow: hidden;
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-    text-overflow: ellipsis;
+    text-align: right;
   }
   .message {
     margin: var(--space-3);
@@ -222,6 +485,7 @@
     margin: 0 0 var(--space-2);
   }
   .link {
+    align-self: flex-start;
     padding: 0;
     border: 0;
     background: none;
@@ -230,75 +494,86 @@
     text-decoration: underline;
     cursor: pointer;
   }
-  .pv {
-    flex: 1;
-    min-height: 0;
-    margin: 0;
-    padding: 0;
+
+  /* Lignes d'analyse : une par variante, sur une seule ligne sauf si on la déplie. */
+  .pv-box {
+    flex: 1 0 auto;
     overflow: auto;
-    list-style: none;
+    background: var(--bg-surface);
+    font-size: 13px;
   }
-  .line {
-    display: grid;
-    grid-template-columns: 22px 3.6rem 1.6rem 1fr;
-    align-items: start;
-    gap: var(--space-1-5);
-    padding: var(--space-1) var(--space-2);
+  .pv {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    min-height: 2em;
+    padding-right: 18px;
     border-bottom: 1px solid var(--border-subtle);
-    line-height: 20px;
+    line-height: 2em;
+    font-family: var(--font-sans), "Segoe UI Symbol";
+    cursor: default;
   }
-  .line:hover {
+  .pv.nowrap {
+    display: block;
+    height: 2em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pv:not(.placeholder):hover {
     background: var(--bg-hover);
   }
-  .add {
-    width: 20px;
-    height: 20px;
-    color: var(--text-muted);
-    font-weight: var(--weight-medium);
-  }
-  .score {
-    font-weight: var(--weight-semibold, 600);
-    text-align: right;
-  }
-  .score.even {
-    color: var(--text-secondary);
-  }
-  .depth {
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-    text-align: right;
-  }
-  .moves {
-    min-width: 0;
-    overflow: hidden;
-    font-family: var(--font-sans), "Segoe UI Symbol";
-    /* Deux lignes au plus : les coups lointains comptent moins. */
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
+  .pv strong {
+    display: inline-block;
+    width: 3.4em;
+    color: var(--text-primary);
+    font-weight: var(--weight-bold);
+    text-align: center;
   }
   .num {
-    margin-right: 2px;
+    margin-left: 4px;
     color: var(--text-muted);
   }
-  .mv {
+  .san {
+    margin-left: 3px;
     padding: 0 1px;
     border: 0;
     border-radius: var(--radius-sm);
     background: none;
     color: var(--text-primary);
     font: inherit;
+    line-height: inherit;
     cursor: pointer;
   }
-  .mv:hover {
-    background: var(--bg-selected);
+  .num + .san {
+    margin-left: 2px;
   }
-  .mv:focus-visible,
-  .add:focus-visible,
-  .step:focus-visible,
-  .manage:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
+  .san:hover {
+    color: var(--accent);
+  }
+  .wrap-toggle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 18px;
+    height: 2em;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: 10px;
+    line-height: 2em;
+    cursor: pointer;
+  }
+  .wrap-toggle::before {
+    content: "▼";
+  }
+  .wrap-toggle.open::before {
+    content: "▲";
+  }
+  .wrap-toggle:hover {
+    background: var(--accent-solid);
+    color: var(--text-on-accent);
   }
 </style>

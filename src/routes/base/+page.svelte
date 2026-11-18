@@ -19,13 +19,15 @@
   import PlayerList from "$lib/components/players/PlayerList.svelte";
   import PlayerPanel from "$lib/components/players/PlayerPanel.svelte";
   import ImportDialog from "$lib/components/import/ImportDialog.svelte";
-  import MenuBar, { type Menu } from "$lib/components/shell/MenuBar.svelte";
+  import MenuBar, { type Menu, type MenuItem } from "$lib/components/shell/MenuBar.svelte";
   import { windowMenu } from "$lib/windowMenu.svelte";
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
   import SetupDialog from "$lib/components/shell/SetupDialog.svelte";
   import MaintenanceDialog from "$lib/components/shell/MaintenanceDialog.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
+  import ContextMenu from "$lib/components/ui/ContextMenu.svelte";
+  import CopyToBaseDialog from "$lib/components/games/CopyToBaseDialog.svelte";
   import {
     backupBase,
     buildPositionIndex,
@@ -324,11 +326,20 @@
   const busy = $derived(!!task);
   const pct = (p: { done: number; total: number }) => Math.floor((p.done * 100) / Math.max(1, p.total));
 
+  /** Parties sélectionnées dans la liste de l'onglet affiché (Parties, ou parties du joueur). */
+  function activeSelection(): GameSelection | null {
+    return (playersTab ? playerPanel?.getSelection() : list?.getSelection()) ?? null;
+  }
+  /** Nombre de parties d'une sélection (toute la liste : `total`). */
+  const countOf = (sel: GameSelection | null) =>
+    !sel ? 0 : sel.ranges ? sel.ranges.reduce((n, [a, b]) => n + Math.max(0, b - a), 0) : (total ?? 0);
+
   /** Ctrl+C : les parties sélectionnées, en PGN dans le presse-papiers de Windows. */
   async function copySelection() {
-    const sel = list?.getSelection();
+    const sel = activeSelection();
     if (!base || !sel || busy) return;
-    task = selectedCount > 1 ? `Copie de ${plural(selectedCount, "partie")}…` : "Copie…";
+    const n = countOf(sel);
+    task = n > 1 ? `Copie de ${plural(n, "partie")}…` : "Copie…";
     try {
       const r = await copyGames(base, sel);
       say(
@@ -378,7 +389,7 @@
   /** Exporte en PGN la sélection, la liste affichée (`all`) ou toute la base (`base`). */
   async function exportPgn(what: "selection" | "list" | "base") {
     if (!base || busy) return;
-    const sel = what === "selection" ? list?.getSelection() : what === "list" ? list?.getAll() : null;
+    const sel = what === "selection" ? activeSelection() : what === "list" ? list?.getAll() : null;
     if (what !== "base" && !sel) return;
     const name = info?.name ?? "parties";
     const suggested = what === "base" ? name : what === "list" ? `${name} - recherche` : `${name} - sélection`;
@@ -475,6 +486,44 @@
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     await getCurrentWindow().close();
   }
+
+  // --- Menu contextuel des listes de parties ---
+  let gameMenu = $state<{ x: number; y: number } | null>(null);
+  let copyToOpen = $state(false);
+  let copyToSel = $state.raw<GameSelection | null>(null);
+  let copyToWhat = $state("");
+  function openCopyTo() {
+    const sel = activeSelection();
+    if (!sel) return;
+    const n = countOf(sel);
+    copyToSel = sel;
+    copyToWhat = n > 1 ? `les ${plural(n, "partie")} sélectionnées` : "la partie sélectionnée";
+    copyToOpen = true;
+  }
+  const gameMenuEntries = $derived.by((): MenuItem[] => {
+    const n = gameMenu ? countOf(activeSelection()) : 0;
+    const several = n > 1;
+    const header = playersTab ? null : selectedHeader;
+    return [
+      { label: "Ouvrir la partie", shortcut: "Entrée", run: () => selection && openGame(selection.id), disabled: !selection },
+      "separator",
+      { label: several ? `Copier les ${fmt(n)} parties` : "Copier la partie", shortcut: playersTab ? undefined : "Ctrl+C", run: () => void copySelection(), disabled: busy || n === 0 },
+      ...(playersTab ? [] : [{ label: "Coller des parties", shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base }]),
+      { label: several ? `Copier les ${fmt(n)} parties vers une base…` : "Copier la partie vers une base…", run: openCopyTo, disabled: busy || n === 0 },
+      { label: several ? `Exporter les ${fmt(n)} parties en PGN…` : "Exporter la partie en PGN…", run: () => void exportPgn("selection"), disabled: busy || n === 0 },
+      ...(header
+        ? ([
+            "separator",
+            {
+              label: `${header.deleted ? "Rétablir" : "Supprimer"} ${several ? `les ${fmt(n)} parties` : "la partie"}`,
+              shortcut: "Suppr",
+              run: () => list?.deleteSelection(),
+              disabled: busy,
+            },
+          ] as MenuItem[])
+        : []),
+    ];
+  });
 
   const menus: Menu[] = $derived([
     {
@@ -763,6 +812,7 @@
           bind:selectedCount
           ondelete={(sel, deleted) => void setDeleted(sel, deleted)}
           onopen={(id) => openGame(id)}
+          onmenu={(x, y) => (gameMenu = { x, y })}
         />
       {:else if infoError}
         <p class="error">{infoError}</p>
@@ -797,6 +847,7 @@
             rowHeight={rowHeight(settings.listDensity)}
             onselect={onSelect("players")}
             onopen={openGame}
+            onmenu={(x, y) => (gameMenu = { x, y })}
           />
         </div>
       </div>
@@ -879,6 +930,19 @@
 <Dialog title={alertTitle} bind:open={alertOpen} width="30rem">
   <p>{alertText}</p>
 </Dialog>
+
+{#if gameMenu}
+  <ContextMenu x={gameMenu.x} y={gameMenu.y} entries={gameMenuEntries} label="Parties" onclose={() => (gameMenu = null)} />
+{/if}
+{#if base}
+  <CopyToBaseDialog
+    bind:open={copyToOpen}
+    source={base}
+    selection={copyToSel}
+    what={copyToWhat}
+    ondone={(r, name) => say(`${r.games > 1 ? `${plural(r.games, "partie")} copiées` : "Partie copiée"} à la fin de « ${name} »`)}
+  />
+{/if}
 
 <Dialog title="Raccourcis clavier" bind:open={helpOpen} width="34rem">
   <dl class="shortcuts">

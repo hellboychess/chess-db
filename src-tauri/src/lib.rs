@@ -133,6 +133,7 @@ pub fn run() {
             commands::copy_games,
             commands::copy_text,
             commands::paste_games,
+            commands::copy_games_to,
             commands::clipboard_game,
             commands::export_games,
             commands::write_pgn_file,

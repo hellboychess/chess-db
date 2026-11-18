@@ -38,6 +38,11 @@
     onopen?: (id: number, index: number) => void;
     /** Colonnes réduites (zone Référence) : sans ouverture, nombre de coups ni annotations. */
     compact?: boolean;
+    /**
+     * Clic droit sur une partie (elle est d'abord sélectionnée si elle ne l'était pas),
+     * touche Menu ou Maj+F10 : menu contextuel à ouvrir en (x, y).
+     */
+    onmenu?: (x: number, y: number) => void;
   };
 
   let {
@@ -51,6 +56,7 @@
     onopen,
     compact = false,
     selectedCount = $bindable(0),
+    onmenu,
   }: Props = $props();
   const ROW_H = $derived(rowHeight);
 
@@ -347,8 +353,24 @@
     return g ? { id: g.id, index: i } : null;
   }
 
+  /** Clic droit sur la ligne `i` : la sélection est gardée si la ligne en fait partie. */
+  function rowMenu(e: MouseEvent, i: number) {
+    if (!onmenu) return;
+    e.preventDefault();
+    if (!isSelected(i)) select(i);
+    grid.focus({ preventScroll: true });
+    onmenu(e.clientX, e.clientY);
+  }
+
   function onKeydown(e: KeyboardEvent) {
     if ((e.target as HTMLElement).closest("input, button")) return;
+    if (onmenu && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = document.getElementById(`${uid}-r${selected}`)?.getBoundingClientRect() ?? grid.getBoundingClientRect();
+      onmenu(r.left + 24, r.bottom);
+      return;
+    }
     const page = Math.max(1, Math.floor(viewH / ROW_H) - 1);
     // Maj : la sélection s'étend jusqu'à la nouvelle ligne active.
     const mode = e.shiftKey ? "extend" : "one";
@@ -487,6 +509,7 @@
             style:transform="translateY({i * ROW_H - offsetY}px)"
             onclick={(e) => (select(i, e.shiftKey ? "extend" : e.ctrlKey || e.metaKey ? "toggle" : "one"), grid.focus({ preventScroll: true }))}
             ondblclick={() => open(i)}
+            oncontextmenu={(e) => rowMenu(e, i)}
           >
             {#if g}
               <div role="gridcell" class="cell name">{name(g.white)}</div>

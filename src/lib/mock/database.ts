@@ -215,7 +215,7 @@ function advancedOk(g: GameHeader, q: GameQuery): boolean {
   }
   if (q.eloMin != null || q.eloMax != null) {
     const ok = (e: number) => e > 0 && between(e, q.eloMin, q.eloMax);
-    const avg = g.whiteElo && g.blackElo ? (g.whiteElo + g.blackElo) / 2 : g.whiteElo || g.blackElo;
+    const avg = g.whiteElo && g.blackElo ? (g.whiteElo + g.blackElo) / 2 : 0; // moyenne : les deux Elo connus
     const mode = q.eloMode ?? "both";
     if (mode === "both" && !(ok(g.whiteElo) && ok(g.blackElo))) return false;
     if (mode === "either" && !(ok(g.whiteElo) || ok(g.blackElo))) return false;
@@ -651,6 +651,20 @@ export async function pasteGames(path: string, onProgress: (p: IndexProgress) =>
   statsCache.delete(path);
   onProgress({ base: path, done: clipboard.length, total: clipboard.length, finished: true });
   return { games: clipboard.length, firstId, gamesWithErrors: 0, fromCopy: true };
+}
+
+export async function copyGamesTo(path: string, sel: GameSelection, target: string, onProgress: (p: IndexProgress) => void): Promise<PasteReport> {
+  await delay();
+  const games = selectedRows(path, sel).map((g) => ({ ...g }));
+  if (games.length === 0) throw new Error("Aucune partie à copier.");
+  const rows = all(target);
+  const firstId = rows.length;
+  games.forEach((g, k) => (rows[firstId + k] = { ...g, id: firstId + k, deleted: false }));
+  find(target).games = rows.length;
+  cache.delete(target);
+  statsCache.delete(target);
+  onProgress({ base: target, done: games.length, total: games.length, finished: true });
+  return { games: games.length, firstId, gamesWithErrors: 0, fromCopy: true };
 }
 
 export async function clipboardGame(): Promise<ClipboardGame> {

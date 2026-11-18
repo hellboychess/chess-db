@@ -18,8 +18,10 @@
     /** Partie sélectionnée dans la liste du joueur. */
     onselect?: (id: number, index: number) => void;
     onopen?: (id: number) => void;
+    /** Clic droit sur une partie du joueur (voir GameList). */
+    onmenu?: (x: number, y: number) => void;
   };
-  let { base, player, eventsHeight = $bindable(), defaultEventsHeight, rowHeight = 22, onselect, onopen }: Props = $props();
+  let { base, player, eventsHeight = $bindable(), defaultEventsHeight, rowHeight = 22, onselect, onopen, onmenu }: Props = $props();
 
   let detail = $state.raw<PlayerDetail | null>(null);
   let error = $state("");
@@ -59,6 +61,11 @@
     const p = player;
     if (p) getPlayer(base, p.id).then((d) => (detail = d)).catch(() => {});
     list?.refresh();
+  }
+
+  /** Parties sélectionnées dans la liste du joueur (copier, exporter) ; `null` si aucune. */
+  export function getSelection() {
+    return list?.getSelection() ?? null;
   }
 
   /** Donne le focus clavier à la liste des parties du joueur. */
@@ -205,7 +212,7 @@
         label="Hauteur de la liste des tournois"
       />
       <div class="games">
-        <GameList bind:this={list} {base} bind:query {rowHeight} {onselect} onopen={(id) => onopen?.(id)} />
+        <GameList bind:this={list} {base} bind:query {rowHeight} {onselect} onopen={(id) => onopen?.(id)} {onmenu} />
       </div>
     </div>
   {/if}

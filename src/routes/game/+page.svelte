@@ -1,11 +1,13 @@
 <script lang="ts">
-  // Fenêtre Partie : l'échiquier à gauche, et des zones à droite ou en bas
-  // (notation, arbre d'ouvertures, référence, moteur), groupées en onglets, déplaçables en
+  // Fenêtre Partie, façon lichess : l'échiquier au milieu, des zones à gauche, à droite
+  // ou en bas (notation, arbre d'ouvertures, référence, moteur), groupées en onglets, déplaçables en
   // faisant glisser leur onglet, redimensionnables et fermables (menu Affichage pour
   // les rouvrir). L'arbre et la référence suivent la position affichée, dans la base
   // de référence (Paramètres ; par défaut la base de la partie). Une nouvelle
   // fenêtre s'ouvre pour chaque partie. La zone Moteur analyse la position
-  // affichée tant qu'elle est visible (Moteurs › Analyser, Alt+F2).
+  // affichée quand son interrupteur est mis et qu'elle est visible (Moteurs ›
+  // Analyser, Alt+F2) ; la jauge d'évaluation, à gauche de l'échiquier, la suit.
+  // Présentation façon lichess : joueurs au-dessus et au-dessous de l'échiquier.
   //
   // Clavier : ← → coup par coup, ↑ / Origine début, ↓ / Fin fin de la ligne,
   // Maj+↑ Maj+↓ variante voisine, F retourner, Page↑ Page↓ partie précédente ou
@@ -21,8 +23,8 @@
   // presse-papiers (PGN copié ailleurs, ou parties copiées d'une liste), hors de toute base.
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
-  import BoardPanel from "$lib/components/game/BoardPanel.svelte";
-  import EnginePanel from "$lib/components/game/EnginePanel.svelte";
+  import BoardPanel, { GAUGE_W, PLAYER_H } from "$lib/components/game/BoardPanel.svelte";
+  import EnginePanel, { scoreText } from "$lib/components/game/EnginePanel.svelte";
   import EnginesDialog from "$lib/components/game/EnginesDialog.svelte";
   import NotationPanel from "$lib/components/game/NotationPanel.svelte";
   import ReferencePanel from "$lib/components/game/ReferencePanel.svelte";
@@ -70,12 +72,13 @@
   import { gamePgn } from "$lib/chess/pgn";
   import { GameSession, blankGame } from "$lib/game/session.svelte";
   import { persistedLayout } from "$lib/layout.svelte";
-  import { Zones, zoneIds, zoneTitles, type ZoneId } from "$lib/game/zones.svelte";
+  import { Zones, zoneIds, zoneTitles, type Dock, type ZoneId } from "$lib/game/zones.svelte";
   import { MAX_ENGINE_LINES, settings } from "$lib/settings.svelte";
   import type {
     AnalysisEvent,
     BaseSummary,
     EngineConfig,
+    EngineScore,
     Game,
     GameHeader,
     GameWindowParams,
@@ -369,8 +372,6 @@
     for (let n: number | null = session.current; n !== null && n > 0; n = session.nodes[n]?.parent ?? null) k++;
     return k;
   });
-  /** Suites de la partie depuis la position affichée (la première : ligne en cours). */
-  const gameMoves = $derived((session.node?.children ?? []).map((c) => session.nodes[c].uci));
   const needTree = $derived(zones.shown("tree") || zones.shown("reference"));
 
   let tree = $state.raw<PositionTree | null>(null);
@@ -455,7 +456,7 @@
         : "",
   );
 
-  // --- Moteur : analyse de la position affichée tant que la zone est visible ---
+  // --- Moteur : analyse de la position affichée, interrupteur mis et zone visible ---
   let engines = $state<EngineConfig[]>([]);
   let analysis = $state.raw<AnalysisEvent | null>(null);
   let engineError = $state("");
@@ -464,6 +465,33 @@
   let enginesOpen = $state(false);
   const engineId = $derived(engines.some((e) => e.id === settings.engine) ? settings.engine : (engines[0]?.id ?? ""));
   const engineShown = $derived(zones.shown("engine"));
+  /** Interrupteur de la zone Moteur (propre à la fenêtre, arrêté à l'ouverture, comme lichess). */
+  let engineOn = $state(false);
+  /** Le moteur analyse : interrupteur mis, zone affichée, un moteur configuré. */
+  const engineRunning = $derived(engineOn && engineShown && !!engineId);
+
+  /** Moteurs › Analyser, Alt+F2 : lance l'analyse (zone ouverte au besoin) ou l'arrête. */
+  function toggleAnalysis() {
+    if (engineRunning) {
+      engineOn = false;
+      return;
+    }
+    zones.open("engine");
+    engineOn = true;
+  }
+
+  /** Évaluation de la position affichée (du point de vue des Blancs), pour la jauge. */
+  const evaluation = $derived.by((): EngineScore | null => {
+    const a = analysis;
+    if (!a || a.fen !== fen || a.engine !== engineId || a.error) return null;
+    if (a.end === "pat") return { cp: 0 };
+    // Mat sur l'échiquier : le camp au trait est mat.
+    if (a.end === "mat") return { mate: fen.split(" ")[1] === "w" ? -1 : 1 };
+    return a.lines[0]?.score ?? null;
+  });
+  const evaluationLabel = $derived(
+    analysis?.end === "mat" && evaluation ? "mat" : analysis?.end === "pat" && evaluation ? "pat" : evaluation ? scoreText(evaluation) : "",
+  );
 
   async function loadEngines() {
     try {
@@ -483,22 +511,22 @@
     ];
     return () => {
       stops.forEach((s) => s.then((stop) => stop()));
-      if (engineRunning) void engineStop();
+      if (engineStarted) void engineStop();
     };
   });
 
-  // Une demande par position ; le backend arrête la recherche précédente. Zone
-  // masquée (fermée ou onglet caché) : le moteur est arrêté.
-  let engineRunning = false;
+  // Une demande par position ; le backend arrête la recherche précédente.
+  // Interrupteur coupé, zone masquée (fermée ou onglet caché) : le moteur est arrêté.
+  let engineStarted = false;
   $effect(() => {
     const [id, f, lines] = [engineId, fen, settings.engineLines];
     void engineVersion;
-    if (engineShown && id && f) {
-      engineRunning = true;
+    if (engineRunning && f) {
+      engineStarted = true;
       engineError = "";
       engineAnalyse(id, f, lines).catch((e) => (engineError = String(e)));
-    } else if (engineRunning) {
-      engineRunning = false;
+    } else if (engineStarted) {
+      engineStarted = false;
       analysis = null;
       void engineStop();
     }
@@ -678,7 +706,7 @@
     {
       label: "Moteurs",
       items: [
-        { label: "Analyser", shortcut: "Alt+F2", run: () => zones.toggle("engine"), checked: zones.visible("engine") },
+        { label: "Analyser", shortcut: "Alt+F2", run: toggleAnalysis, checked: engineRunning },
         { label: "Gérer les moteurs…", run: () => (enginesOpen = true) },
         ...(engines.length ? (["separator"] as const) : []),
         ...engines.map((e) => ({ label: e.name, run: () => (settings.engine = e.id), checked: e.id === engineId })),
@@ -764,7 +792,7 @@
     }
     if (e.altKey && !ctrl && e.key === "F2") {
       e.preventDefault();
-      zones.toggle("engine");
+      toggleAnalysis();
       return;
     }
     if (e.altKey && !ctrl && e.key.length === 1 && menubar.openByLetter(e.key)) {
@@ -794,22 +822,27 @@
     }
   }
 
-  // --- Disposition : l'échiquier à gauche, sur toute la hauteur ---
+  // --- Disposition : l'échiquier sur toute la hauteur, au milieu quand il y a des zones des deux côtés ---
   let bodyW = $state(0);
   let bodyH = $state(0);
   const CONTROLS = 34; // boutons sous l'échiquier et marges
-  const RIGHT_MIN = 300;
+  // Bandeaux des joueurs au-dessus et au-dessous, jauge à gauche : l'échiquier reste carré.
+  const BOARD_EXTRA_H = 2 * PLAYER_H;
+  const SIDE_MIN = 300;
   const BOTTOM_MIN = 120;
   const TOP_MIN = 240;
+  const left = $derived(zones.layout.left.length > 0);
   const right = $derived(zones.layout.right.length > 0);
   const bottom = $derived(zones.layout.bottom.length > 0);
   const bottomMax = $derived(Math.max(BOTTOM_MIN, bodyH - TOP_MIN));
   const bottomH = $derived(bottom ? Math.max(BOTTOM_MIN, Math.min(zones.layout.bottomHeight, bottomMax)) : 0);
   const topH = $derived(Math.max(0, bodyH - (bottom ? bottomH + 1 : 0)));
-  const boardMax = $derived(Math.max(280, Math.min(bodyW - (right ? RIGHT_MIN : 0), topH - CONTROLS + 16)));
+  const boardMax = $derived(
+    Math.max(280, Math.min(bodyW - ((left ? 1 : 0) + (right ? 1 : 0)) * SIDE_MIN, topH - CONTROLS - BOARD_EXTRA_H + GAUGE_W + 16)),
+  );
   const boardW = $derived(Math.max(280, Math.min(layout.value.boardWidth, boardMax)));
 
-  const dropping = (dock: "right" | "bottom") => {
+  const dropping = (dock: Dock) => {
     const t = zones.drag?.target;
     return t?.kind === "place" && t.dock === dock;
   };
@@ -855,19 +888,37 @@
 
   <main class="window-body zones-body" bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
     <div class="top" style:height={bottom ? `${topH}px` : null}>
-      <div class="board" class:alone={!right} style:width={right ? `${boardW}px` : null}>
-        <BoardPanel {session} />
-      </div>
-      {#if right}
+      <!-- Zones des deux côtés : elles ont la même largeur, l'échiquier est au milieu ;
+           ses deux barres règlent sa largeur (de part et d'autre, donc deux fois plus vite). -->
+      {#if left}
+        <div class="side left">
+          <ZoneDock {zones} dock="left" length={topH} content={zone} />
+        </div>
         <Splitter
           orientation="vertical"
+          after
+          scale={right ? 2 : 1}
           bind:size={layout.value.boardWidth}
           min={280}
           max={boardMax}
           defaultSize={defaults.boardWidth}
           label="Largeur de l'échiquier"
         />
-        <div class="right">
+      {/if}
+      <div class="board" class:alone={!left && !right} style:width={left || right ? `${boardW}px` : null}>
+        <BoardPanel {session} gauge={engineRunning && !engineError} {evaluation} {evaluationLabel} />
+      </div>
+      {#if right}
+        <Splitter
+          orientation="vertical"
+          scale={left ? 2 : 1}
+          bind:size={layout.value.boardWidth}
+          min={280}
+          max={boardMax}
+          defaultSize={defaults.boardWidth}
+          label="Largeur de l'échiquier"
+        />
+        <div class="side right">
           <ZoneDock {zones} dock="right" length={topH} content={zone} />
         </div>
       {/if}
@@ -887,6 +938,9 @@
       </div>
     {/if}
     {#if zones.drag}
+      {#if !left}
+        <div class="strip left" class:on={dropping("left")} data-drop="empty" data-dock="left">À gauche</div>
+      {/if}
       {#if !right}
         <div class="strip right" class:on={dropping("right")} data-drop="empty" data-dock="right">À droite</div>
       {/if}
@@ -942,6 +996,8 @@
       {fen}
       {analysis}
       error={engineError}
+      on={engineOn}
+      ontoggle={() => (engineOn = !engineOn)}
       onengine={(e) => (settings.engine = e)}
       onlines={setEngineLines}
       onplay={playLine}
@@ -955,7 +1011,6 @@
     <TreePanel
       {tree}
       white={fen.split(" ")[1] !== "b"}
-      {gameMoves}
       {ply}
       message={treeMessage}
       loading={treeLoading}
@@ -969,6 +1024,8 @@
       {tree}
       message={treeMessage}
       onopen={(id) => refBase && openGameWindow({ base: refBase, id })}
+      onmessage={say}
+      onerror={showError}
     />
   {/if}
 {/snippet}
@@ -1029,7 +1086,7 @@
     <dt><kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>Commentaire après le coup affiché</dd>
     <dt><kbd>F</kbd></dt><dd>Retourner l'échiquier</dd>
     <dt><kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Partie précédente, suivante de la base</dd>
-    <dt><kbd>Alt</kbd>+<kbd>F2</kbd></dt><dd>Zone Moteur : analyser la position, ou arrêter le moteur</dd>
+    <dt><kbd>Alt</kbd>+<kbd>F2</kbd></dt><dd>Lancer l'analyse du moteur (zone Moteur ouverte au besoin), ou l'arrêter ; aussi l'interrupteur en haut à droite de la zone</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>Enregistrer la partie dans sa base (partie hors base : choisir la base)</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>S</kbd></dt><dd>Enregistrer sous : ajouter la partie à une base choisie ou nouvelle</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>H</kbd></dt><dd>En-tête de la partie (joueurs, tournoi, date, résultat…)</dd>
@@ -1065,12 +1122,17 @@
   .board.alone {
     flex: 1;
   }
-  .right {
-    flex: 1;
+  .side {
+    flex: 1 1 0;
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+  .side.right {
     border-left: 1px solid var(--border);
+  }
+  .side.left {
+    border-right: 1px solid var(--border);
   }
   .strip {
     position: absolute;
@@ -1083,6 +1145,12 @@
     color: var(--text-secondary);
     font-size: var(--text-sm);
     opacity: 0.92;
+  }
+  .strip.left {
+    top: var(--space-2);
+    left: var(--space-2);
+    bottom: var(--space-2);
+    width: 120px;
   }
   .strip.right {
     top: var(--space-2);

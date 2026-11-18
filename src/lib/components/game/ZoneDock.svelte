@@ -1,12 +1,12 @@
 <script lang="ts">
-  // Un emplacement de zones de la fenêtre Partie (à droite ou en bas) : ses groupes
+  // Un emplacement de zones de la fenêtre Partie (à gauche, à droite ou en bas) : ses groupes
   // d'onglets, séparés par des barres déplaçables. Une zone se déplace en faisant
   // glisser son onglet : sur la barre d'onglets d'un groupe ou au milieu de son
   // contenu, elle rejoint le groupe ; près d'un bord, elle forme un nouveau groupe
   // de ce côté. Le menu ⋯ fait de même au clavier.
   import type { Snippet } from "svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
-  import { MIN_GROUP, zoneIds, zoneTitles, type Dock, type DropTarget, type ZoneId, type Zones } from "$lib/game/zones.svelte";
+  import { MIN_GROUP, dockNames, docks, isColumn, zoneIds, zoneTitles, type Dock, type DropTarget, type ZoneId, type Zones } from "$lib/game/zones.svelte";
 
   type Props = {
     zones: Zones;
@@ -19,7 +19,7 @@
   let { zones, dock, length, content }: Props = $props();
 
   const groups = $derived(zones.layout[dock]);
-  const vertical = $derived(dock === "right");
+  const vertical = $derived(isColumn(dock));
   const SPLITTER = 1; // la barre déborde de 3 px de chaque côté : 1 px occupé
 
   /** Taille la plus grande du groupe `i` : les autres groupes gardent leur minimum. */
@@ -49,7 +49,7 @@
     if (el.dataset.drop === "tabs") return { kind: "join", zone: el.dataset.zone as ZoneId };
     if (el.dataset.drop === "empty") return { kind: "place", dock: d, index: 0 };
     const r = el.getBoundingClientRect();
-    const f = d === "right" ? (y - r.top) / r.height : (x - r.left) / r.width;
+    const f = isColumn(d) ? (y - r.top) / r.height : (x - r.left) / r.width;
     if (f < 0.3) return { kind: "place", dock: d, index };
     if (f > 0.7) return { kind: "place", dock: d, index: index + 1 };
     return { kind: "join", zone: el.dataset.zone as ZoneId };
@@ -110,8 +110,9 @@
     const id = g.active;
     const title = zoneTitles[id];
     const items: Item[] = [];
-    const other: Dock = dock === "right" ? "bottom" : "right";
-    items.push({ label: `Placer « ${title} » ${other === "right" ? "à droite" : "en bas"}`, run: () => zones.place(id, other) });
+    for (const other of docks) {
+      if (other !== dock) items.push({ label: `Placer « ${title} » ${dockNames[other]}`, run: () => zones.place(id, other) });
+    }
     if (g.zones.length > 1) items.push({ label: `Séparer « ${title} » des autres onglets`, run: () => zones.place(id, dock, i + 1) });
     for (const z of zoneIds) {
       if (g.zones.includes(z) || !zones.visible(z)) continue;
@@ -246,7 +247,8 @@
     min-width: 0;
     min-height: 0;
   }
-  .dock.right {
+  .dock.right,
+  .dock.left {
     flex-direction: column;
   }
   .group {
@@ -389,11 +391,13 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-  .drop-mark.before.right {
+  .drop-mark.before.right,
+  .drop-mark.before.left {
     inset: 0 0 auto;
     height: 4px;
   }
-  .drop-mark.after.right {
+  .drop-mark.after.right,
+  .drop-mark.after.left {
     inset: auto 0 0;
     height: 4px;
   }

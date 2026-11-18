@@ -236,6 +236,28 @@ export async function pasteGames(base: string, onProgress: (p: IndexProgress) =>
   }
 }
 
+/**
+ * Copie les parties choisies d'une liste de `base` à la fin de la base `target` (menu
+ * contextuel « Copier vers une base… »), sans passer par le presse-papiers.
+ */
+export async function copyGamesTo(
+  base: string,
+  selection: GameSelection,
+  target: string,
+  onProgress: (p: IndexProgress) => void,
+  index = true,
+): Promise<PasteReport> {
+  if (!inTauri) return (await mock()).copyGamesTo(base, selection, target, onProgress);
+  const stop = await on<IndexProgress>("paste-progress", (p) => {
+    if (p.base === target) onProgress(p);
+  });
+  try {
+    return await invoke<PasteReport>("copy_games_to", { base, selection, target, index });
+  } finally {
+    stop();
+  }
+}
+
 /** Met un texte (le PGN d'une partie) dans le presse-papiers de Windows. */
 export async function copyText(text: string): Promise<void> {
   if (inTauri) return invoke("copy_text", { text });

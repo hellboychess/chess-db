@@ -256,7 +256,9 @@ impl QueryCache {
             match q.elo_mode {
                 EloMode::Both => ok(r.white_elo as u32) && ok(r.black_elo as u32),
                 EloMode::Either => ok(r.white_elo as u32) || ok(r.black_elo as u32),
-                EloMode::Average => ok(average_elo(r)),
+                // Moyenne : seulement les parties où les deux Elo sont connus (un 2300
+                // contre un joueur sans Elo n'a pas de moyenne).
+                EloMode::Average => r.white_elo != 0 && r.black_elo != 0 && ok(average_elo(r)),
             }
         };
         let eco_filtered = q.eco_min.is_some() || q.eco_max.is_some();
@@ -694,7 +696,9 @@ mod tests {
         assert_eq!(run(&db, elo(2700, EloMode::Both)), [1]); // les autres ont un Elo inconnu
         assert_eq!(run(&db, elo(2770, EloMode::Both)), Vec::<u32>::new());
         assert_eq!(run(&db, elo(2770, EloMode::Either)), [0, 1, 2]);
-        assert_eq!(run(&db, elo(2800, EloMode::Average)), [0]);
+        // Moyenne : les deux Elo doivent être connus (la partie 0 n'en a qu'un).
+        assert_eq!(run(&db, elo(2800, EloMode::Average)), Vec::<u32>::new());
+        assert_eq!(run(&db, elo(2700, EloMode::Average)), [1]);
         assert_eq!(run(&db, GameQuery { elo_max: Some(2770), elo_mode: EloMode::Either, ..q() }), [1]);
 
         let eco = |a: &str, b: &str| GameQuery { eco_min: Some(parse_eco(a)), eco_max: Some(parse_eco(b)), ..q() };

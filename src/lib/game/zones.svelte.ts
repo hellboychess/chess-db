@@ -1,11 +1,16 @@
 // Zones de la fenêtre Partie (notation, arbre d'ouvertures, référence, moteur) : où elles
 // sont placées, groupées en onglets, leur taille, et celles qui sont fermées.
-// Deux emplacements : à droite de l'échiquier (groupes empilés de haut en bas) et
-// en bas de la fenêtre (groupes côte à côte). La disposition est mémorisée
+// Trois emplacements : à gauche et à droite de l'échiquier (groupes empilés de haut
+// en bas ; avec les deux, l'échiquier est au milieu) et en bas de la fenêtre
+// (groupes côte à côte). La disposition est mémorisée
 // localement et partagée par toutes les fenêtres Partie.
 
 export type ZoneId = "notation" | "tree" | "reference" | "engine";
-export type Dock = "right" | "bottom";
+export type Dock = "left" | "right" | "bottom";
+export const docks: Dock[] = ["left", "right", "bottom"];
+export const dockNames: Record<Dock, string> = { left: "à gauche", right: "à droite", bottom: "en bas" };
+/** Emplacements où les groupes sont empilés de haut en bas. */
+export const isColumn = (d: Dock) => d !== "bottom";
 
 export const zoneTitles: Record<ZoneId, string> = {
   notation: "Notation",
@@ -19,6 +24,7 @@ export const zoneIds = Object.keys(zoneTitles) as ZoneId[];
 export type ZoneGroup = { zones: ZoneId[]; active: ZoneId; size: number };
 
 export type ZoneLayout = {
+  left: ZoneGroup[];
   right: ZoneGroup[];
   bottom: ZoneGroup[];
   /** Hauteur de l'emplacement du bas, en px. */
@@ -34,17 +40,22 @@ export type DropTarget = { kind: "join"; zone: ZoneId } | { kind: "place"; dock:
 export type ZoneDrag = { id: ZoneId; x: number; y: number; target: DropTarget | null };
 
 export const MIN_GROUP = 90;
-const KEY = "chess-db.layout.game-zones";
+// Clé changée à l'étape 24 (disposition façon lichess) : l'ancienne disposition n'est pas reprise.
+const KEY = "chess-db.layout.game-zones.v2";
 
 export const defaultZones = (): ZoneLayout => ({
+  // Comme lichess : la référence (liste des parties) à gauche, l'échiquier au
+  // milieu, puis à droite le moteur (interrupteur coupé au départ), les coups
+  // dessous et l'arbre d'ouvertures.
+  left: [{ zones: ["reference"], active: "reference", size: 300 }],
   right: [
-    { zones: ["notation"], active: "notation", size: 360 },
-    { zones: ["tree", "reference"], active: "tree", size: 300 },
+    { zones: ["engine"], active: "engine", size: 150 },
+    { zones: ["notation"], active: "notation", size: 380 },
+    { zones: ["tree"], active: "tree", size: 300 },
   ],
   bottom: [],
   bottomHeight: 260,
-  // La zone Moteur est fermée au départ (fermée, le moteur ne tourne pas) ; elle s'ouvre en bas.
-  last: { notation: "right", tree: "right", reference: "right", engine: "bottom" },
+  last: { notation: "right", tree: "right", reference: "left", engine: "right" },
 });
 
 /** Disposition lue, contrôlée : chaque zone au plus une fois, groupes non vides. */
@@ -67,11 +78,12 @@ function parse(raw: unknown): ZoneLayout {
   if (r.last && typeof r.last === "object") {
     for (const z of zoneIds) {
       const v = (r.last as Record<string, unknown>)[z];
-      if (v === "right" || v === "bottom") last[z] = v;
+      if (docks.includes(v as Dock)) last[z] = v as Dock;
     }
   }
   const h = r.bottomHeight;
   return {
+    left: groups(r.left),
     right: groups(r.right),
     bottom: groups(r.bottom),
     bottomHeight: typeof h === "number" && Number.isFinite(h) && h > 0 ? h : d.bottomHeight,
@@ -119,7 +131,7 @@ export class Zones {
 
   /** Emplacement et groupe d'une zone affichée, sinon `null`. */
   find(id: ZoneId): { dock: Dock; index: number } | null {
-    for (const dock of ["right", "bottom"] as const) {
+    for (const dock of docks) {
       const index = this.layout[dock].findIndex((g) => g.zones.includes(id));
       if (index >= 0) return { dock, index };
     }
@@ -156,10 +168,14 @@ export class Zones {
     this.detach(id);
   };
 
-  /** Rouvre la zone à son dernier emplacement (nouveau groupe), ou ouvre son onglet. */
+  /**
+   * Rouvre la zone à son dernier emplacement (nouveau groupe), ou ouvre son onglet.
+   * Le moteur se rouvre au-dessus des autres zones de droite, comme sur lichess.
+   */
   open = (id: ZoneId) => {
     if (this.visible(id)) return this.activate(id);
-    this.place(id, this.layout.last[id]);
+    const dock = this.layout.last[id];
+    this.place(id, dock, id === "engine" && dock === "right" ? 0 : undefined);
   };
 
   toggle = (id: ZoneId) => (this.visible(id) ? this.close(id) : this.open(id));
@@ -167,7 +183,7 @@ export class Zones {
   /** Place la zone dans son propre groupe, à l'emplacement `dock`, à la position `at` (fin par défaut). */
   place(id: ZoneId, dock: Dock, at?: number) {
     const from = this.find(id);
-    const size = from ? this.layout[from.dock][from.index].size : 300;
+    const size = from ? this.layout[from.dock][from.index].size : id === "engine" ? 150 : 300;
     let index = at ?? this.layout[dock].length;
     if (from && this.layout[from.dock][from.index].zones.length === 1) {
       // Seule dans son groupe : le groupe disparaît, les suivants remontent d'un rang.

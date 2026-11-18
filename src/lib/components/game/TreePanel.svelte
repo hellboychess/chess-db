@@ -13,8 +13,6 @@
     tree: PositionTree | null;
     /** Le trait est aux Blancs dans la position affichée. */
     white: boolean;
-    /** Coups de la partie depuis la position affichée (UCI), le premier étant la suite principale. */
-    gameMoves: string[];
     /** Demi-coups joués depuis le début de la partie affichée. */
     ply: number;
     /** Message à la place de l'arbre (pas de base, index absent, erreur). */
@@ -23,7 +21,7 @@
     loading?: boolean;
     onplay: (move: LegalMove) => void;
   };
-  let { tree, white, gameMoves, ply, message = "", loading = false, onplay }: Props = $props();
+  let { tree, white, ply, message = "", loading = false, onplay }: Props = $props();
 
   const style = $derived(figurineStyle());
   const fmt = (n: number) => n.toLocaleString("fr-FR");
@@ -60,16 +58,13 @@
           <span class="end" title="Dernière année où le coup a été joué">Année</span>
         </div>
         {#each tree.moves as m (m.move.uci)}
-          {@const inGame = gameMoves.indexOf(m.move.uci)}
           <button
             class="row move"
-            class:main={inGame === 0}
-            class:variation={inGame > 0}
             aria-label="{m.move.san} : {fmt(m.games)} parties, score {moverScore(m.score)}, Elo moyen {m.averageElo || 'inconnu'}"
-            title={inGame === 0 ? "Coup de la partie" : inGame > 0 ? "Coup d'une variante de la partie" : "Jouer ce coup"}
+            title="Jouer ce coup"
             onclick={() => onplay(m.move)}
           >
-            <span class="san">{#if inGame >= 0}<span class="mark" aria-hidden="true">▸</span>{/if}<Signs parts={sanParts(m.move.san, style)} /></span>
+            <span class="san"><Signs parts={sanParts(m.move.san, style)} /></span>
             <span class="end tabular">{fmt(m.games)}</span>
             <span class="end tabular muted">{share(m.games)}</span>
             <span class="bar"><ScoreBar score={m.score} label={false} /></span>
@@ -160,21 +155,10 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
   }
-  .move.main {
-    background: var(--bg-selected);
-  }
   .san {
     font-family: var(--font-sans), "Segoe UI Symbol";
     font-weight: var(--weight-medium);
     white-space: nowrap;
-  }
-  .mark {
-    margin-right: 2px;
-    color: var(--accent);
-    font-size: 10px;
-  }
-  .variation .mark {
-    color: var(--text-muted);
   }
   .end {
     text-align: right;

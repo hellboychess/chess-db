@@ -1,19 +1,62 @@
+<script lang="ts" module>
+  /** Hauteur d'un bandeau de joueur (au-dessus et au-dessous de l'échiquier), en px. */
+  export const PLAYER_H = 30;
+  /** Largeur réservée à droite de l'échiquier pour la jauge d'évaluation : 14 px d'écart avec l'échiquier, 18 px de jauge, 8 px après. */
+  export const GAUGE_W = 40;
+</script>
+
 <script lang="ts">
-  // Panneau Échiquier : l'échiquier jouable, à la plus grande taille que permet
-  // le panneau, et les boutons de navigation dans la partie.
+  // Panneau Échiquier, façon lichess : l'échiquier jouable, à la plus grande taille
+  // que permet le panneau, les joueurs au-dessus et au-dessous (celui qui a les
+  // Noirs en haut quand l'échiquier est à l'endroit ; ils suivent le retournement),
+  // la jauge d'évaluation du moteur à droite, et les boutons de navigation.
   // Molette sur l'échiquier : vers le bas coup suivant, vers le haut coup précédent.
   // Quand le coup suivant a des variantes, un menu les propose : la molette ou
   // ↑ ↓ choisissent, un clic, Entrée ou → jouent, ← ou Échap referment.
   import Board from "$lib/components/board/Board.svelte";
   import { figurineStyle, settings } from "$lib/settings.svelte";
   import Signs from "./Signs.svelte";
+  import EvalGauge from "./EvalGauge.svelte";
   import { legalMoves } from "$lib/api";
   import { commentShapes, givesCheck, moveParts } from "$lib/chess/notation";
   import { STARTING_FEN } from "$lib/chess/board";
-  import type { PositionMoves } from "$lib/chess/types";
+  import type { EngineScore, GameHeader, PositionMoves } from "$lib/chess/types";
+  import type { Color } from "$lib/chess/board";
   import type { GameSession } from "$lib/game/session.svelte";
 
-  let { session }: { session: GameSession } = $props();
+  type Props = {
+    session: GameSession;
+    /** Jauge d'évaluation affichée (moteur en marche). Sa place reste réservée sinon. */
+    gauge?: boolean;
+    /** Évaluation de la position affichée, du point de vue des Blancs ; `null` : en attente. */
+    evaluation?: EngineScore | null;
+    /** Évaluation écrite (« +0,35 », « #3 »), pour l'infobulle de la jauge. */
+    evaluationLabel?: string;
+  };
+  let { session, gauge = false, evaluation = null, evaluationLabel = "" }: Props = $props();
+
+  // --- Joueurs ---
+  const known = (s: string) => (s && s !== "?" ? s : "");
+  /** Points du joueur `color` d'après le résultat : "1", "0", "½", ou "" (partie en cours, inconnu). */
+  function points(result: string, color: Color): string {
+    const [w, b] = result.replace(/1\/2/g, "½").split("-");
+    if (!b || !["1", "0", "½"].includes(w)) return "";
+    return color === "white" ? w : b;
+  }
+  type Player = { color: Color; name: string; elo: number; points: string };
+  function player(h: GameHeader, color: Color): Player {
+    // Nouvelle partie, position saisie : leur titre est dans le nom des Blancs.
+    const blank = h.id < 0 && !h.black;
+    return {
+      color,
+      name: blank ? "" : known(color === "white" ? h.white : h.black),
+      elo: color === "white" ? h.whiteElo : h.blackElo,
+      points: blank ? "" : points(h.result, color),
+    };
+  }
+  const header = $derived(session.game?.header ?? null);
+  const top = $derived(header ? player(header, session.orientation === "white" ? "black" : "white") : null);
+  const bottom = $derived(header ? player(header, session.orientation) : null);
 
   const node = $derived(session.node);
   const fen = $derived(node?.fen ?? STARTING_FEN);
@@ -74,47 +117,75 @@
   });
 </script>
 
-<section class="board-panel" aria-label="Échiquier">
-  <div class="fit">
-    <div class="board-wrap" bind:this={boardWrap}>
-      <Board
-        {fen}
-        pieceSet={settings.pieceSet}
-        coordinates={settings.coordinates}
-        animate={settings.pieceDuration > 0}
-        orientation={session.orientation}
-        lastMove={!node || session.current === 0 ? null : node.uci}
-        check={!!node && givesCheck(node.san)}
-        arrows={shapes.arrows}
-        circles={shapes.circles}
-        moves={session.game && position?.fen === fen ? position.moves : null}
-        onmove={(m) => session.play(m)}
-        onundo={session.undo}
-        label="Échiquier, {!node || session.current === 0 ? 'position de départ' : `après ${node.san}`}"
-      />
-
-      {#if session.choice}
-        {@const c = session.choice}
-        <div class="choice" role="listbox" aria-label="Variantes">
-          {#each c.options as n, i (n)}
-            <!-- Clavier : ↑ ↓ Entrée gérés par la fenêtre (le focus reste où il est). -->
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <div
-              id="choice-{i}"
-              role="option"
-              tabindex="-1"
-              aria-selected={i === c.index}
-              class="option"
-              class:active={i === c.index}
-              onclick={() => session.confirm(i)}
-              onpointerenter={() => session.moveChoice(i - c.index)}
-            >
-              <span class="san"><Signs parts={moveLabel(n)} /></span>
-              {#if i === 0}<span class="tag">suite</span>{/if}
-            </div>
-          {/each}
-        </div>
+{#snippet playerBar(p: Player | null, where: "top" | "bottom")}
+  <div class="player {where}" aria-label={p ? `${p.color === "white" ? "Blancs" : "Noirs"} : ${p.name || "inconnu"}` : undefined}>
+    {#if p}
+      <span class="side {p.color}" aria-hidden="true"></span>
+      <span class="pname" class:unknown={!p.name} title={p.name}>{p.name || (p.color === "white" ? "Blancs" : "Noirs")}</span>
+      {#if p.points}
+        <span
+          class="points tabular"
+          class:win={p.points === "1"}
+          class:loss={p.points === "0"}
+          class:draw={p.points === "½"}
+          title={p.points === "1" ? "Victoire" : p.points === "0" ? "Défaite" : "Nulle"}>{p.points}</span
+        >
       {/if}
+      {#if p.elo}<span class="pelo tabular" title="Elo">{p.elo}</span>{/if}
+    {/if}
+  </div>
+{/snippet}
+
+<section class="board-panel" aria-label="Échiquier">
+  <div class="fit" style:--player-h="{PLAYER_H}px" style:--gauge-w="{GAUGE_W}px">
+    <div class="stage">
+      {@render playerBar(top, "top")}
+      <div class="gauge-slot">
+        {#if gauge}
+          <EvalGauge score={evaluation} orientation={session.orientation} label={evaluationLabel} />
+        {/if}
+      </div>
+      <div class="board-wrap" bind:this={boardWrap}>
+        <Board
+          {fen}
+          pieceSet={settings.pieceSet}
+          coordinates={settings.coordinates}
+          animate={settings.pieceDuration > 0}
+          orientation={session.orientation}
+          lastMove={!node || session.current === 0 ? null : node.uci}
+          check={!!node && givesCheck(node.san)}
+          arrows={shapes.arrows}
+          circles={shapes.circles}
+          moves={session.game && position?.fen === fen ? position.moves : null}
+          onmove={(m) => session.play(m)}
+          onundo={session.undo}
+          label="Échiquier, {!node || session.current === 0 ? 'position de départ' : `après ${node.san}`}"
+        />
+
+        {#if session.choice}
+          {@const c = session.choice}
+          <div class="choice" role="listbox" aria-label="Variantes">
+            {#each c.options as n, i (n)}
+              <!-- Clavier : ↑ ↓ Entrée gérés par la fenêtre (le focus reste où il est). -->
+              <!-- svelte-ignore a11y_click_events_have_key_events -->
+              <div
+                id="choice-{i}"
+                role="option"
+                tabindex="-1"
+                aria-selected={i === c.index}
+                class="option"
+                class:active={i === c.index}
+                onclick={() => session.confirm(i)}
+                onpointerenter={() => session.moveChoice(i - c.index)}
+              >
+                <span class="san"><Signs parts={moveLabel(n)} /></span>
+                {#if i === 0}<span class="tag">suite</span>{/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      {@render playerBar(bottom, "bottom")}
     </div>
   </div>
 
@@ -155,9 +226,93 @@
     justify-content: center;
     align-items: flex-start;
   }
+  /* Joueur du haut, puis échiquier et jauge, puis joueur du bas ; la jauge ne
+     couvre que la hauteur de l'échiquier. */
+  .stage {
+    display: grid;
+    grid-template-columns: auto var(--gauge-w);
+    grid-template-rows: var(--player-h) auto var(--player-h);
+  }
   .board-wrap {
     position: relative;
-    width: min(100cqw, 100cqh);
+    grid-column: 1;
+    grid-row: 2;
+    width: min(calc(100cqw - var(--gauge-w)), calc(100cqh - 2 * var(--player-h)));
+  }
+  .gauge-slot {
+    grid-column: 2;
+    grid-row: 2;
+    padding: 0 8px 0 14px;
+  }
+
+  .player {
+    grid-column: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: 0 var(--space-1);
+    font-size: var(--text-md);
+    white-space: nowrap;
+  }
+  .player.top {
+    grid-row: 1;
+    align-self: end;
+    padding-bottom: 3px;
+  }
+  .player.bottom {
+    grid-row: 3;
+    align-self: start;
+    padding-top: 3px;
+  }
+  .side {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 50%;
+  }
+  .side.white {
+    background: #f2f1ec;
+  }
+  .side.black {
+    background: #2b2a28;
+  }
+  .pname {
+    overflow: hidden;
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
+  }
+  .pname.unknown {
+    color: var(--text-muted);
+    font-weight: var(--weight-medium);
+  }
+  .pelo {
+    flex: none;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+  /* Résultat en pastille, comme lichess : 1 vert, 0 rouge, ½ gris. */
+  .points {
+    flex: none;
+    min-width: 20px;
+    padding: 0 5px;
+    border-radius: var(--radius-sm);
+    color: #fff;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-bold);
+    line-height: 20px;
+    text-align: center;
+  }
+  .points.win {
+    background: var(--success);
+  }
+  .points.loss {
+    background: var(--danger);
+  }
+  .points.draw {
+    background: var(--text-muted);
   }
 
   /* Menu des variantes, au centre de l'échiquier. */

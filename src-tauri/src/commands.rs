@@ -743,6 +743,84 @@ pub struct PasteReport {
     pub from_copy: bool,
 }
 
+/// Ajoute un lot de parties à la fin de `target` et le compte dans `report`.
+fn append_batch(target: &OpenBase, games: &[ParsedGame], report: &mut PasteReport) -> CmdResult<()> {
+    let mut db = lock_db(target)?;
+    let first = db.append_games(games).map_err(|e| format!("Collage impossible : {e}"))?;
+    if report.games == 0 {
+        report.first_id = first;
+    }
+    report.games += games.len() as u64;
+    report.games_with_errors += games.iter().filter(|g| g.error.is_some()).count() as u64;
+    Ok(())
+}
+
+/// Recopie les parties `ids` de `source` à la fin de `target`, par lots (chaque base n'est
+/// verrouillée que le temps d'un lot ; `source` et `target` peuvent être la même base).
+/// L'appelant tient `target.indexing`.
+fn copy_ids(source: &OpenBase, ids: &[u64], target: &OpenBase, report: &mut PasteReport, emit: &dyn Fn(u64, u64, bool)) -> CmdResult<()> {
+    let total = ids.len() as u64;
+    emit(0, total, false);
+    for chunk in ids.chunks(BATCH) {
+        let games = {
+            let db = lock_db(source)?;
+            chunk.iter().map(|&id| db.parsed_game(id)).collect::<Result<Vec<_>, _>>()
+        }
+        .map_err(|e| format!("Lecture des parties copiées impossible : {e}"))?;
+        append_batch(target, &games, report)?;
+        emit(report.games, total, false);
+    }
+    Ok(())
+}
+
+/// Copie des parties choisies dans une liste vers une autre base (menu contextuel
+/// « Copier vers une base… »), sans passer par le presse-papiers : annotations, FEN et
+/// marques d'erreur gardées. Avancement : évènements `paste-progress` au nom de la base
+/// visée ; son index des positions suit comme pour un collage.
+#[tauri::command]
+pub async fn copy_games_to(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base: String,
+    selection: GameSelection,
+    target: String,
+    index: Option<bool>,
+) -> CmdResult<PasteReport> {
+    let source = self::base(&state, &base)?;
+    let dest = self::base(&state, &target)?;
+    let emitter = app.clone();
+    let target_path = target.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || -> CmdResult<PasteReport> {
+        let ids = {
+            let db = lock_db(&source)?;
+            selection_ids(&source, &db, &selection)?
+        };
+        if ids.is_empty() {
+            return Err("Aucune partie à copier.".to_owned());
+        }
+        let emit = |done: u64, total: u64, finished: bool| {
+            let _ = emitter.emit(PASTE_PROGRESS_EVENT, IndexProgressEvent { base: target_path.clone(), done, total, finished });
+        };
+        let mut report = PasteReport { games: 0, first_id: 0, games_with_errors: 0, from_copy: true };
+        {
+            let _indexing = lock(&dest.indexing);
+            copy_ids(&source, &ids, &dest, &mut report, &emit)?;
+            forget_caches(&dest);
+        }
+        emit(report.games, report.games, true);
+        let _ = emitter.emit(BASE_CHANGED_EVENT, target_path.clone());
+        let _ = emitter.emit(LIBRARY_CHANGED_EVENT, ());
+        if index.unwrap_or(true) {
+            ensure_position_index(&emitter, &dest, &target_path, false)?;
+        }
+        Ok(report)
+    })
+    .await
+    .map_err(|e| format!("Copie interrompue : {e}"))??;
+    let _ = app.emit(BASE_CHANGED_EVENT, target);
+    Ok(report)
+}
+
 /// Colle à la fin de la base les parties du presse-papiers (Ctrl+V) : celles copiées
 /// dans le programme, avec leurs annotations, ou le PGN copié ailleurs. Avancement :
 /// évènements `paste-progress`. L'index des positions suit, ou est reconstruit ensuite
@@ -763,37 +841,17 @@ pub async fn paste_games(app: AppHandle, state: State<'_, AppState>, base: Strin
         {
             // Une construction d'index ou une vérification lit les fichiers : attendre sa fin.
             let _indexing = lock(&target.indexing);
-            let append = |games: &[ParsedGame], report: &mut PasteReport| -> CmdResult<()> {
-                let mut db = lock_db(&target)?;
-                let first = db.append_games(games).map_err(|e| format!("Collage impossible : {e}"))?;
-                if report.games == 0 {
-                    report.first_id = first;
-                }
-                report.games += games.len() as u64;
-                report.games_with_errors += games.iter().filter(|g| g.error.is_some()).count() as u64;
-                Ok(())
-            };
             match copied {
                 Some(clip) => {
                     let source = self::base(&state, &clip.base.to_string_lossy())?;
-                    let total = clip.ids.len() as u64;
-                    emit(0, total, false);
-                    for chunk in clip.ids.chunks(BATCH) {
-                        let games = {
-                            let db = lock_db(&source)?;
-                            chunk.iter().map(|&id| db.parsed_game(id)).collect::<Result<Vec<_>, _>>()
-                        }
-                        .map_err(|e| format!("Lecture des parties copiées impossible : {e}"))?;
-                        append(&games, &mut report)?;
-                        emit(report.games, total, false);
-                    }
+                    copy_ids(&source, &clip.ids, &target, &mut report, &emit)?;
                 }
                 None => {
                     let games = games_from_text(&text)?;
                     let total = games.len() as u64;
                     emit(0, total, false);
                     for chunk in games.chunks(BATCH) {
-                        append(chunk, &mut report)?;
+                        append_batch(&target, chunk, &mut report)?;
                         emit(report.games, total, false);
                     }
                 }

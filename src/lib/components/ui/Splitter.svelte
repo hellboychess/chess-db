@@ -12,9 +12,11 @@
     defaultSize: number;
     /** Le panneau réglé est après la barre (à droite ou en bas) : glisser vers lui le réduit. */
     after?: boolean;
+    /** Variation de la taille pour 1 px de glissement (2 : panneau centré qui grandit des deux côtés). */
+    scale?: number;
     label: string;
   };
-  let { orientation, size = $bindable(), min, max, defaultSize, after = false, label }: Props = $props();
+  let { orientation, size = $bindable(), min, max, defaultSize, after = false, scale = 1, label }: Props = $props();
 
   const clamp = (v: number) => Math.round(Math.max(min, Math.min(Math.max(min, max), v)));
   const shown = $derived(clamp(size));
@@ -33,7 +35,7 @@
   function move(e: PointerEvent) {
     if (!drag) return;
     const delta = pos(e) - drag.start;
-    size = clamp(drag.size + (after ? -delta : delta));
+    size = clamp(drag.size + (after ? -delta : delta) * scale);
   }
   function up() {
     drag = null;

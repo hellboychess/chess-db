@@ -383,10 +383,23 @@
   const canRemove = $derived(!!selected && (selected.location === "added" || group === "recent"));
   const usable = $derived(!!selected && !selected.missing);
   /** Commandes sur la base choisie : menu Base et menu contextuel. */
+  /** Base de référence choisie dans les Paramètres (vide : la base de chaque partie). */
+  const isReference = (b: { path: string }) => !!settings.referenceBase && b.path === settings.referenceBase;
+  function toggleReference(b: typeof selected) {
+    if (!b) return;
+    settings.referenceBase = isReference(b) ? "" : b.path;
+  }
+
   const baseItems: MenuItem[] = $derived([
     { label: "Ouvrir", shortcut: "Entrée", run: () => open(selected), disabled: !usable },
     { label: "Importer un PGN dans cette base…", run: () => importInto(selected), disabled: !usable || !!task },
     { label: "Afficher dans l'Explorateur", run: () => selected && revealFolder(selected.path), disabled: !selected || !inTauri },
+    {
+      label: "Base de référence",
+      run: () => toggleReference(selected),
+      checked: !!selected && isReference(selected),
+      disabled: !usable,
+    },
     "separator",
     { label: "Renommer…", shortcut: "F2", run: () => startRename(selected), disabled: !usable },
     { label: "Copie de sauvegarde…", run: () => void backupSelected(selected), disabled: !usable || !!work },
@@ -465,15 +478,22 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<!-- Icône d'une base : un livre de parties avec un damier. -->
-{#snippet baseIcon(missing: boolean)}
-  <svg viewBox="0 0 48 48" class="icon" class:missing aria-hidden="true">
+<!-- Icône d'une base : un livre de parties avec un damier. La base de référence
+     (arbre d'ouvertures, zone Référence) a une couverture dorée et une médaille étoilée. -->
+{#snippet baseIcon(missing: boolean, reference: boolean)}
+  <svg viewBox="0 0 48 48" class="icon" class:missing class:reference aria-hidden="true">
     <path class="cover" d="M10 6h24l6 6v30H10z" />
     <path class="fold" d="M34 6v6h6" />
     <g class="board">
       <rect x="16" y="20" width="18" height="18" />
       <path d="M16 20h4.5v4.5H16zM25 20h4.5v4.5H25zM20.5 24.5H25V29h-4.5zM29.5 24.5H34V29h-4.5zM16 29h4.5v4.5H16zM25 29h4.5v4.5H25zM20.5 33.5H25V38h-4.5zM29.5 33.5H34V38h-4.5z" />
     </g>
+    {#if reference}
+      <g class="medal">
+        <circle cx="39" cy="39" r="8" />
+        <path d="M39 33.6l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" />
+      </g>
+    {/if}
   </svg>
 {/snippet}
 
@@ -588,17 +608,18 @@
               class:selected={b.path === selectedPath}
               class:missing={b.missing}
               class:opening={opening === b.path}
-              title={b.path}
+              title={isReference(b) ? `${b.path}\nBase de référence : arbre d'ouvertures et zone Référence des parties` : b.path}
               onclick={() => ((selectedPath = b.path), grid?.focus())}
               ondblclick={() => open(b)}
               oncontextmenu={(e) => onTileMenu(e, b)}
             >
-              {@render baseIcon(b.missing)}
+              {@render baseIcon(b.missing, isReference(b))}
               <span class="name">{b.name}</span>
               <span class="meta tabular">
                 {#if b.missing}introuvable{:else if b.games === 0}vide{:else}{fmt(b.games)} partie{b.games > 1 ? "s" : ""}{/if}
               </span>
               {#if b.location === "added"}<span class="badge">ajoutée</span>{/if}
+              {#if isReference(b)}<span class="badge reference">référence</span>{/if}
             </div>
           {/each}
         </div>
@@ -889,6 +910,24 @@
   .icon.missing {
     opacity: 0.4;
   }
+  /* Base de référence : couverture dorée et médaille étoilée. */
+  .icon.reference .cover {
+    fill: var(--warning-subtle);
+    stroke: var(--warning);
+    stroke-width: 2;
+  }
+  .icon.reference .fold {
+    stroke: var(--warning);
+    stroke-width: 2;
+  }
+  .icon .medal circle {
+    fill: var(--warning);
+    stroke: var(--bg-surface);
+    stroke-width: 2;
+  }
+  .icon .medal path {
+    fill: #fff;
+  }
   .name {
     max-width: 100%;
     overflow-wrap: anywhere;
@@ -908,6 +947,13 @@
     background: var(--accent-subtle);
     color: var(--accent);
     font-size: var(--text-2xs);
+  }
+  /* « ajoutée » est en haut à droite : « référence » va en haut à gauche. */
+  .badge.reference {
+    right: auto;
+    left: var(--space-1-5);
+    background: var(--warning-subtle);
+    color: var(--warning);
   }
 
   .empty {

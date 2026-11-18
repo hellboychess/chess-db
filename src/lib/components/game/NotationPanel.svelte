@@ -29,8 +29,8 @@
   import Signs from "./Signs.svelte";
   import { lineItems, mainBlocks, visibleComments, type LineItem } from "$lib/chess/tree";
   import type { GameSession } from "$lib/game/session.svelte";
-  import type { NotationStyle } from "$lib/settings.svelte";
   import type { GameHeader } from "$lib/chess/types";
+  import type { NotationStyle } from "$lib/settings.svelte";
   import { openingTitle } from "$lib/chess/opening";
   import OpeningLabel from "$lib/components/games/OpeningLabel.svelte";
 
@@ -185,10 +185,9 @@
       : "Commentaire avant le premier coup",
   );
 
-  const name = (s: string) => (s && s !== "?" ? s : "Inconnu");
   const resultText = (r: string) => r.replace("1/2", "½").replace("1/2", "½");
 
-  /** Sous les joueurs : tournoi (ronde), lieu, date — seulement ce qui est connu. */
+  /** Sous l'ouverture : tournoi (ronde), lieu, date — seulement ce qui est connu. */
   function gameEvent(h: GameHeader) {
     const known = (s: string) => (s && s !== "?" ? s : "");
     // `1982.10.07` → `07.10.1982` ; `1982.??.??` → `1982`.
@@ -276,25 +275,19 @@
 <section class="notation" aria-label="Notation">
   {#if game}
     {@const h = game.header}
-    <header class="players">
-      {#if session.blank}
-        <p class="line names"><span class="name">{h.white}</span></p>
-      {:else}
-        {@const e = gameEvent(h)}
-        <p class="line names">
-          <span class="name">{name(h.white)}</span>{#if h.whiteElo}<span class="elo tabular">{h.whiteElo}</span>{/if}
-          <span class="dash">–</span>
-          <span class="name">{name(h.black)}</span>{#if h.blackElo}<span class="elo tabular">{h.blackElo}</span>{/if}
-          {#if h.result && h.result !== "*"}<span class="result tabular">{resultText(h.result)}</span>{/if}
-        </p>
-        {#if e.length}
-          <p class="line event">{#each e as f, i (i)}<span title={f.title}>{f.text}</span>{/each}</p>
-        {/if}
+    <!-- Les joueurs sont au-dessus et au-dessous de l'échiquier : ici, l'ouverture,
+         puis en petit et en italique le tournoi, le lieu et la date. -->
+    {@const e = session.blank ? [] : gameEvent(h)}
+    {#if !session.blank && (h.eco || h.opening || e.length)}
+      <header class="players">
         {#if h.eco || h.opening}
           <p class="line eco" title={openingTitle(h) || "Ouverture et code ECO"}><OpeningLabel {h} /></p>
         {/if}
-      {/if}
-    </header>
+        {#if e.length}
+          <p class="line event">{#each e as f, i (i)}<span title={f.title}>{f.text}</span>{/each}</p>
+        {/if}
+      </header>
+    {/if}
     {#if session.edited}
       <p class="edited" role="status">Modifications non enregistrées (coups ajoutés en italique) : Ctrl+S pour les enregistrer.</p>
     {/if}
@@ -379,7 +372,7 @@
     background: var(--bg-surface);
   }
 
-  /* En-tête centré, façon ChessBase : joueurs et résultat, tournoi, ECO. */
+  /* En-tête centré : l'ouverture et son code ECO, puis tournoi, lieu et date. */
   .players {
     flex: none;
     display: flex;
@@ -396,30 +389,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .names {
-    font-size: var(--text-lg);
-  }
-  .name {
-    font-weight: var(--weight-bold);
-  }
-  .elo {
-    margin-left: var(--space-1-5);
-    color: var(--text-secondary);
-  }
-  .dash {
-    margin: 0 var(--space-2);
-    color: var(--text-muted);
-  }
   .result {
     margin-left: var(--space-4);
     font-weight: var(--weight-bold);
   }
   .event {
     color: var(--text-secondary);
-    font-size: var(--text-md);
+    font-size: var(--text-xs);
+    font-style: italic;
   }
   .event span + span {
-    margin-left: var(--space-4);
+    margin-left: var(--space-3);
   }
   .eco {
     font-size: var(--text-md);

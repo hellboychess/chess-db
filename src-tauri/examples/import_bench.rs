@@ -178,6 +178,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (idx + games + extras + sql) as f64 * 100.0 / pgn_size as f64
     );
     println!("    Variantes tronquées : {} partie(s)", fmt_int(report.games_with_variation_errors));
+    println!("    Journal SQLite (meta.sqlite-wal), base ouverte : {:.2} Mo", mb(size("meta.sqlite-wal")));
     drop(db);
 
     // 3. Vérification

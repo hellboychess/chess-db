@@ -275,6 +275,7 @@ impl Database {
         self.positions = None;
         self.openings = None;
         self.delta = Default::default();
+        self.close_readers();
         let old = std::mem::replace(&mut self.conn, Connection::open_in_memory()?);
         old.close().map_err(|(_, e)| DbError::from(e))
     }
@@ -292,7 +293,10 @@ impl Database {
         let swapped = swap_in(&self.dir);
         let reopened = self.reopen();
         swapped?;
-        reopened
+        reopened?;
+        // Nouveau fichier écrit en entier : son journal ne doit pas traîner.
+        super::checkpoint(&self.conn);
+        Ok(())
     }
 
     /// Compacte la base en une fois (tests, outils de mesure ; le programme passe par les

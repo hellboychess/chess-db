@@ -29,7 +29,12 @@ fn ms(t: Instant) -> f64 {
 }
 
 fn export(db: &Database, ids: impl Iterator<Item = u64>) -> String {
-    ids.map(|id| db.export_pgn(id).expect("export")).collect()
+    let ids: Vec<u64> = ids.collect();
+    let mut text = String::new();
+    for chunk in ids.chunks(2000) {
+        db.export_pgns(chunk, &mut text).map_err(|(id, e)| format!("partie {} : {e}", id + 1)).expect("export");
+    }
+    text
 }
 
 /// Première différence entre deux textes : position et un extrait de chaque côté.

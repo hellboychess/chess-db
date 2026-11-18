@@ -634,10 +634,8 @@ fn export_batches(open: &OpenBase, ids: &[u64], mut each: impl FnMut(&str, u64) 
         text.clear();
         {
             let db = lock_db(open)?;
-            for &id in chunk {
-                let pgn = db.export_pgn(id).map_err(|e| format!("Partie {} : {e}", id + 1))?;
-                text.push_str(&pgn);
-            }
+            // Fabriqué sur tous les cœurs, écrit dans l'ordre.
+            db.export_pgns(chunk, &mut text).map_err(|(id, e)| format!("Partie {} : {e}", id + 1))?;
         }
         done += chunk.len() as u64;
         each(&text, done)?;

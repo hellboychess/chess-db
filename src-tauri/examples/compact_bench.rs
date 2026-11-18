@@ -28,11 +28,14 @@ fn mb(bytes: u64) -> f64 {
 fn export_print(db: &Database, ids: impl Iterator<Item = u64>) -> (u32, u64, u64) {
     let mut crc = crc32fast::Hasher::new();
     let (mut games, mut bytes) = (0u64, 0u64);
-    for id in ids {
-        let pgn = db.export_pgn(id).unwrap_or_else(|e| panic!("export de la partie {} : {e}", id + 1));
+    let ids: Vec<u64> = ids.collect();
+    let mut pgn = String::new();
+    for chunk in ids.chunks(2000) {
+        pgn.clear();
+        db.export_pgns(chunk, &mut pgn).unwrap_or_else(|(id, e)| panic!("export de la partie {} : {e}", id + 1));
         crc.update(pgn.as_bytes());
         bytes += pgn.len() as u64;
-        games += 1;
+        games += chunk.len() as u64;
     }
     (crc.finalize(), games, bytes)
 }

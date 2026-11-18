@@ -50,7 +50,16 @@ export type Settings = {
   engine: string;
   /** Lignes d'analyse de la zone Moteur. */
   engineLines: number;
+  /** Son à chaque coup (coup joué ou coup suivant). */
+  sound: boolean;
+  /** Volume du son des coups, de 0 à 100. */
+  soundVolume: number;
+  /** Fichiers son choisis par l'utilisateur, par sorte ; vide : son intégré. */
+  soundFiles: Record<SoundKind, string>;
 };
+
+/** Sons des pièces : coup simple, prise. */
+export type SoundKind = "move" | "capture";
 
 /** Lignes d'analyse au plus (comme côté Rust, engine::MAX_LINES). */
 export const MAX_ENGINE_LINES = 8;
@@ -77,6 +86,9 @@ export const defaults: Settings = {
   referenceBase: "",
   engine: "",
   engineLines: 3,
+  sound: true,
+  soundVolume: 70,
+  soundFiles: { move: "", capture: "" },
 };
 
 /** Hauteur d'une ligne de la liste de parties, en px. */
@@ -84,6 +96,16 @@ export const rowHeight = (d: ListDensity) => (d === "compact" ? 22 : 28);
 
 const oneOf = <T extends string>(v: unknown, values: readonly T[], fallback: T): T =>
   values.includes(v as T) ? (v as T) : fallback;
+
+function loadSoundFiles(raw: Record<string, unknown>): Record<SoundKind, string> {
+  const files = (raw.soundFiles ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return {
+    // `soundFile` : réglage d'un seul son, d'avant les sons par sorte.
+    move: str(files.move) || str(raw.soundFile),
+    capture: str(files.capture),
+  };
+}
 
 function load(): Settings {
   let raw: Record<string, unknown> = {};
@@ -116,6 +138,12 @@ function load(): Settings {
       Number.isInteger(raw.engineLines) && (raw.engineLines as number) >= 1 && (raw.engineLines as number) <= MAX_ENGINE_LINES
         ? (raw.engineLines as number)
         : defaults.engineLines,
+    sound: typeof raw.sound === "boolean" ? raw.sound : defaults.sound,
+    soundVolume:
+      Number.isInteger(raw.soundVolume) && (raw.soundVolume as number) >= 0 && (raw.soundVolume as number) <= 100
+        ? (raw.soundVolume as number)
+        : defaults.soundVolume,
+    soundFiles: loadSoundFiles(raw),
   };
 }
 

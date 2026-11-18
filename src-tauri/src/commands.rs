@@ -970,6 +970,24 @@ pub async fn write_pgn_file(path: String, pgn: String) -> CmdResult<()> {
         .map_err(|e| format!("Export interrompu : {e}"))?
 }
 
+/// Son des coups choisi par l'utilisateur (Paramètres) : ses octets bruts, décodés
+/// par la fenêtre. Limité à 5 Mo, un son de coup en fait quelques dizaines de Ko.
+#[tauri::command]
+pub async fn read_sound_file(path: String) -> CmdResult<tauri::ipc::Response> {
+    const MAX: u64 = 5 * 1024 * 1024;
+    tauri::async_runtime::spawn_blocking(move || {
+        let len = std::fs::metadata(&path).map_err(|e| format!("Impossible de lire « {path} » : {e}"))?.len();
+        if len > MAX {
+            return Err(format!("« {path} » est trop gros pour un son de coup (5 Mo au plus)."));
+        }
+        std::fs::read(&path)
+            .map(tauri::ipc::Response::new)
+            .map_err(|e| format!("Impossible de lire « {path} » : {e}"))
+    })
+    .await
+    .map_err(|e| format!("Lecture interrompue : {e}"))?
+}
+
 /// Supprime les parties choisies dans une liste (ou annule leur suppression).
 #[tauri::command]
 pub async fn set_selection_deleted(

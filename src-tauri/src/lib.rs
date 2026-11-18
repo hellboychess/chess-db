@@ -137,6 +137,7 @@ pub fn run() {
             commands::clipboard_game,
             commands::export_games,
             commands::write_pgn_file,
+            commands::read_sound_file,
             commands::get_players,
             commands::get_player,
             commands::legal_moves,

@@ -4,7 +4,8 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Board from "$lib/components/board/Board.svelte";
   import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
-  import { getLibrary } from "$lib/api";
+  import { getLibrary, inTauri, pickSoundFile } from "$lib/api";
+  import { decodeSound, playSound, soundKinds, soundNames } from "$lib/sound";
   import type { BaseSummary } from "$lib/chess/types";
   import {
     boardColorNames,
@@ -14,6 +15,7 @@
     pieceSpeeds,
     settings,
     type BoardColors,
+    type SoundKind,
   } from "$lib/settings.svelte";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
@@ -33,6 +35,24 @@
   // Curseur de vitesse : un cran par vitesse proposée.
   const speedIndex = $derived(Math.max(0, pieceSpeeds.findIndex((s) => s.ms === settings.pieceDuration)));
   const setSpeed = (i: number) => (settings.pieceDuration = pieceSpeeds[i]?.ms ?? defaults.pieceDuration);
+
+  // --- Sons des pièces ---
+  let soundError = $state("");
+  const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+  // Toujours un nouvel objet : `defaults.soundFiles` ne doit jamais être modifié.
+  const setSoundFile = (kind: SoundKind, path: string) => (settings.soundFiles = { ...settings.soundFiles, [kind]: path });
+  async function chooseSound(kind: SoundKind) {
+    const path = await pickSoundFile(soundNames[kind]);
+    if (!path) return;
+    try {
+      await decodeSound(kind, path); // refusé tout de suite s'il est illisible
+      soundError = "";
+      setSoundFile(kind, path);
+      void playSound(kind, true);
+    } catch (e) {
+      soundError = e instanceof Error ? e.message : String(e);
+    }
+  }
 
   const swatches: Record<BoardColors, [string, string]> = {
     brown: ["#ecdab9", "#ae8a68"],
@@ -123,6 +143,44 @@
       </fieldset>
 
       <fieldset>
+        <legend>Son</legend>
+        <label class="check"><input type="checkbox" bind:checked={settings.sound} /> Son à chaque coup</label>
+        <label class="row">
+          <span>Volume</span>
+          <span class="speed">
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              bind:value={settings.soundVolume}
+              disabled={!settings.sound}
+              onchange={() => playSound("move", true)}
+              aria-valuetext={`${settings.soundVolume} %`}
+            />
+            <span class="speed-name tabular">{settings.soundVolume} %</span>
+          </span>
+        </label>
+        {#each soundKinds as kind (kind)}
+          {@const file = settings.soundFiles[kind]}
+          <div class="row">
+            <span>{soundNames[kind]}</span>
+            <span class="sound-file">
+              <span class="file-name" title={file || "Son intégré"}>{file ? fileName(file) : "Intégré (bois)"}</span>
+              <Button compact variant="ghost" onclick={() => playSound(kind, true)}>Essayer</Button>
+              {#if inTauri}
+                <Button compact variant="ghost" onclick={() => chooseSound(kind)}>Choisir…</Button>
+              {/if}
+              {#if file}
+                <Button compact variant="ghost" onclick={() => (setSoundFile(kind, ""), (soundError = ""))}>Son intégré</Button>
+              {/if}
+            </span>
+          </div>
+        {/each}
+        {#if soundError}<p class="hint warn">{soundError}</p>{/if}
+      </fieldset>
+
+      <fieldset>
         <legend>Navigation</legend>
         <label class="check">
           <input type="checkbox" bind:checked={settings.variationMenu} />
@@ -181,7 +239,7 @@
   </div>
 
   {#snippet actions()}
-    <Button variant="ghost" onclick={() => Object.assign(settings, defaults)}>Valeurs par défaut</Button>
+    <Button variant="ghost" onclick={() => Object.assign(settings, structuredClone(defaults))}>Valeurs par défaut</Button>
   {/snippet}
 </Dialog>
 
@@ -288,6 +346,20 @@
   .speed-name {
     min-width: 5.5rem;
     color: var(--text-secondary);
+  }
+  .sound-file {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .file-name {
+    min-width: 0;
+    margin-right: var(--space-1);
+    overflow: hidden;
+    color: var(--text-secondary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .sample {
     display: flex;

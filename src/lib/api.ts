@@ -627,6 +627,28 @@ export async function pickPgnFile(): Promise<string | null> {
   return typeof path === "string" ? path : null;
 }
 
+/** Choix d'un fichier son (coup, prise) ; `null` si l'utilisateur annule (ou hors de l'app). */
+export async function pickSoundFile(name: string): Promise<string | null> {
+  if (!inTauri) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const path = await open({
+    title: `Choisir le son « ${name} »`,
+    multiple: false,
+    directory: false,
+    filters: [
+      { name: "Sons", extensions: ["wav", "mp3", "ogg", "flac"] },
+      { name: "Tous les fichiers", extensions: ["*"] },
+    ],
+  });
+  return typeof path === "string" ? path : null;
+}
+
+/** Contenu d'un fichier son choisi par l'utilisateur. */
+export async function readSoundFile(path: string): Promise<ArrayBuffer> {
+  if (!inTauri) throw new Error("Son personnalisé indisponible dans l'aperçu.");
+  return invoke<ArrayBuffer>("read_sound_file", { path });
+}
+
 /** Choix d'un dossier ; `null` si l'utilisateur annule. */
 export async function pickFolder(title: string): Promise<string | null> {
   if (!inTauri) return (await mock()).pickFolder();

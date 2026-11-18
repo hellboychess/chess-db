@@ -11,13 +11,16 @@
   // Noirs en haut quand l'échiquier est à l'endroit ; ils suivent le retournement),
   // la jauge d'évaluation du moteur à droite, et les boutons de navigation.
   // Molette sur l'échiquier : vers le bas coup suivant, vers le haut coup précédent.
-  // Quand le coup suivant a des variantes, un menu les propose : la molette ou
-  // ↑ ↓ choisissent, un clic, Entrée ou → jouent, ← ou Échap referment.
+  // Quand le coup suivant a des variantes, un menu les propose :
+  // ↑ ↓ choisissent, un clic, Entrée ou → jouent, ← ou Échap referment. Molette
+  // vers le bas : la suite sous la souris, sinon la suite principale ; vers le
+  // haut : le menu se referme.
   import Board from "$lib/components/board/Board.svelte";
   import { figurineStyle, settings } from "$lib/settings.svelte";
   import Signs from "./Signs.svelte";
   import EvalGauge from "./EvalGauge.svelte";
   import { legalMoves } from "$lib/api";
+  import { playSound, preloadSounds, soundOf } from "$lib/sound";
   import { commentShapes, givesCheck, moveParts } from "$lib/chess/notation";
   import { STARTING_FEN } from "$lib/chess/board";
   import type { EngineScore, GameHeader, PositionMoves } from "$lib/chess/types";
@@ -91,9 +94,31 @@
       .catch(() => n === request && (position = { fen: f, moves: [] }));
   });
 
+  // --- Sons des pièces (coup, prise) : seulement quand on avance d'un coup (coup joué, coup suivant) ---
+  // Le nœud affiché est l'enfant du précédent : un pas en avant. Rien au chargement
+  // d'une partie, en reculant, ni en sautant plus loin (clic dans la notation).
+  let shownGame: unknown = null;
+  let shownNode = 0;
+  $effect(() => {
+    const c = session.current;
+    const g = session.game;
+    const n = session.nodes[c];
+    const stepped = shownGame !== null && g !== null && c > 0 && n?.parent === shownNode;
+    shownGame = g;
+    shownNode = c;
+    if (stepped) void playSound(soundOf(n.san));
+  });
+  preloadSounds();
+
   // --- Molette ---
   let boardWrap: HTMLDivElement;
   let wheelAcc = 0;
+  /** Suite du menu des variantes sous la souris (`null` : aucune). */
+  let hovered: number | null = null;
+  // Menu refermé (clavier, clic) : ses suites ont disparu sans « pointerleave ».
+  $effect(() => {
+    if (!session.choice) hovered = null;
+  });
   $effect(() => {
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return; // zoom du navigateur
@@ -106,9 +131,11 @@
       wheelAcc = 0;
       const c = session.choice;
       if (c) {
-        // Menu ouvert : la molette parcourt les variantes ; vers le haut depuis la première, il se referme.
-        if (!down && c.index === 0) session.cancelChoice();
-        else session.moveChoice(down ? 1 : -1);
+        // Menu ouvert : un cran vers le bas joue la suite sous la souris, sinon la
+        // suite principale (en haut de la liste) ; vers le haut, il se referme.
+        if (down) session.confirm(hovered ?? 0);
+        else session.cancelChoice();
+        hovered = null;
       } else if (down) session.forward();
       else session.back();
     };
@@ -176,7 +203,8 @@
                 class="option"
                 class:active={i === c.index}
                 onclick={() => session.confirm(i)}
-                onpointerenter={() => session.moveChoice(i - c.index)}
+                onpointerenter={() => ((hovered = i), session.moveChoice(i - c.index))}
+                onpointerleave={() => hovered === i && (hovered = null)}
               >
                 <span class="san"><Signs parts={moveLabel(n)} /></span>
                 {#if i === 0}<span class="tag">suite</span>{/if}

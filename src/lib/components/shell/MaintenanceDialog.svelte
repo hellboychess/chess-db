@@ -329,7 +329,7 @@
           {#if nothingToCompact}
             Rien à retirer : la base est déjà compacte.
           {:else if estimate.deleted > 0}
-            {plural(estimate.deleted, "partie supprimée")} à retirer sur {fmt(estimate.games)}, environ {size(estimate.reclaimable)} à
+            {fmt(estimate.deleted)} partie{estimate.deleted > 1 ? "s" : ""} supprimée{estimate.deleted > 1 ? "s" : ""} à retirer sur {fmt(estimate.games)}, environ {size(estimate.reclaimable)} à
             récupérer.
           {:else}
             Aucune partie supprimée ; environ {size(estimate.reclaimable)} pris par d'anciennes versions de parties enregistrées.

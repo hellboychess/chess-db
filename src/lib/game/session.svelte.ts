@@ -373,6 +373,44 @@ export class GameSession {
   }
 
   /**
+   * Champ qui porte le commentaire « avant le coup n ». En PGN il est le même texte que le
+   * commentaire après le coup précédent p, sauf quand des variantes s'impriment entre p et n.
+   */
+  private beforeTarget(n: number): { node: number; field: "commentsBefore" | "commentsAfter" } {
+    const p = this.nodes[n]?.parent ?? null;
+    if (p === null) return { node: 0, field: "commentsAfter" };
+    // Commentaire « avant » déjà présent (partie importée) : c'est lui qu'on modifie.
+    if (visibleComments(this.nodes[n].commentsBefore).length) return { node: n, field: "commentsBefore" };
+    const isMain = this.nodes[p].children[0] === n;
+    const pp = this.nodes[p].parent;
+    const variantsAfterP = pp !== null && this.nodes[pp].children[0] === p && this.nodes[pp].children.length > 1;
+    if (isMain && !variantsAfterP) return { node: p, field: "commentsAfter" };
+    return { node: n, field: "commentsBefore" };
+  }
+
+  /** Commentaire avant le coup `n`, sans les commandes `[%…]`. */
+  commentBefore(n: number): string {
+    const { node, field } = this.beforeTarget(n);
+    return visibleComments(this.nodes[node]?.[field]).join(" ");
+  }
+
+  /** Remplace le texte du commentaire avant le coup `n` ; commandes `[%…]` gardées. */
+  setCommentBefore(n: number, text: string) {
+    const t = text.replace(/\s+/g, " ").trim();
+    if (t === this.commentBefore(n)) return;
+    const { node, field } = this.beforeTarget(n);
+    this.edit((nodes) => {
+      const cur = nodes[node];
+      const commands = commentCommands(cur[field]);
+      const values = [t, commands].filter(Boolean);
+      nodes[node] =
+        field === "commentsBefore"
+          ? { ...cur, commentsBefore: values.length ? values : undefined }
+          : { ...cur, commentsAfter: values };
+    });
+  }
+
+  /**
    * Flèches et cercles dessinés sur la position du coup `n` (0 : position de départ) :
    * rangés dans son commentaire en `[%cal …]` / `[%csl …]`, comme ChessBase et lichess,
    * donc enregistrés et exportés avec la partie. Le texte du commentaire est gardé.

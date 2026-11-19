@@ -136,6 +136,7 @@
         shortcut: "Ctrl+A",
         run: () => editComment(n),
       },
+      ...(n > 0 ? [{ label: "Commentaire avant le coup…", shortcut: "Ctrl+Maj+A", run: () => editCommentBefore(n) }] : []),
       "separator",
       { label: "Promouvoir la variante", run: session.promoteVariation, disabled: start === null },
       { label: "Supprimer la variante", run: session.deleteVariation, disabled: start === null },
@@ -193,24 +194,38 @@
   let commentNode = $state(0);
   let commentText = $state("");
   let commentField = $state<HTMLTextAreaElement>();
+  let commentMode = $state<"after" | "before">("after");
 
   /** Ctrl+A (ou menu) : commentaire après le coup affiché, ou avant le premier coup. */
   export function editComment(n = session.current) {
     if (!game) return;
     commentNode = n;
+    commentMode = "after";
     commentText = session.commentAfter(n);
     commentOpen = true;
     tick().then(() => commentField?.select());
   }
 
+  /** Ctrl+Maj+A (ou menu) : commentaire avant le coup affiché ; sur la position de départ, celui d'introduction. */
+  export function editCommentBefore(n = session.current) {
+    if (n <= 0) return editComment(0);
+    if (!game) return;
+    commentNode = n;
+    commentMode = "before";
+    commentText = session.commentBefore(n);
+    commentOpen = true;
+    tick().then(() => commentField?.select());
+  }
+
   function saveComment() {
-    session.setCommentAfter(commentNode, commentText);
+    if (commentMode === "before") session.setCommentBefore(commentNode, commentText);
+    else session.setCommentAfter(commentNode, commentText);
     commentOpen = false;
   }
 
   const commentTitle = $derived(
     commentNode > 0 && nodes[commentNode]
-      ? `Commentaire après ${nodes[commentNode].number}${nodes[commentNode].white ? "." : "..."} ${figurine(nodes[commentNode].san)}`
+      ? `Commentaire ${commentMode === "before" ? "avant" : "après"} ${nodes[commentNode].number}${nodes[commentNode].white ? "." : "..."} ${figurine(nodes[commentNode].san)}`
       : "Commentaire avant le premier coup",
   );
 

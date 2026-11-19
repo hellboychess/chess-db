@@ -886,6 +886,7 @@
           checked: settings.rightClickUndo,
         },
         { label: "Commentaire après le coup…", shortcut: "Ctrl+A", run: () => notationPanel?.editComment(), disabled: !hasGame },
+        { label: "Commentaire avant le coup…", shortcut: "Ctrl+Maj+A", run: () => notationPanel?.editCommentBefore(), disabled: !hasGame || session.current === 0 },
         { label: "Replier toutes les variantes", run: session.foldAll, disabled: !hasGame },
         { label: "Déplier toutes les variantes", run: session.unfoldAll, disabled: session.folded.size === 0 },
         "separator",
@@ -1012,6 +1013,8 @@
         ? {}
         : {
             "Ctrl+a": () => notationPanel?.editComment(),
+            "Ctrl+Shift+A": () => notationPanel?.editCommentBefore(),
+            "Ctrl+Shift+a": () => notationPanel?.editCommentBefore(),
             "Ctrl+v": pasteGame,
             // Du texte sélectionné (un commentaire…) est copié tel quel.
             ...(window.getSelection()?.toString() ? {} : { "Ctrl+c": () => void copyGame() }),
@@ -1419,6 +1422,7 @@
     <dt>Clic droit sur un coup</dt><dd>Menu de la notation : signes, commentaire, variantes (promouvoir, supprimer, replier), nettoyage. Aussi <kbd>Menu</kbd> ou <kbd>Maj</kbd>+<kbd>F10</kbd></dd>
     <dt>Triangle au début d'une variante</dt><dd>Replier la variante (seul son premier coup reste) ou la déplier</dd>
     <dt><kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>Commentaire après le coup affiché</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>A</kbd></dt><dd>Commentaire avant le coup affiché</dd>
     <dt><kbd>F</kbd></dt><dd>Retourner l'échiquier</dd>
     <dt><kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Partie précédente, suivante de la base</dd>
     <dt><kbd>Alt</kbd>+<kbd>F2</kbd></dt><dd>Lancer l'analyse du moteur (zone Moteur ouverte au besoin), ou l'arrêter ; aussi l'interrupteur en haut à droite de la zone</dd>

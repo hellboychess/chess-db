@@ -1,7 +1,7 @@
 //! Analyse de toute une partie par un moteur UCI (étape 25), à la manière de lichess.
 //!
 //! Le moteur évalue chaque position de la ligne principale avec une limite fixe (un
-//! nombre de nœuds pour la qualité « Standard », sinon un temps par coup). Pour les moteurs
+//! nombre de nœuds selon le profil d'analyse, sinon un temps par coup). Pour les moteurs
 //! à réseau de neurones (Lc0), le nombre de nœuds est plus petit : voir [`is_neural`]. On en tire :
 //! - la courbe : chances de gain des Blancs à chaque demi-coup ;
 //! - le jugement de chaque coup (imprécision, erreur, gaffe) selon la baisse des chances
@@ -29,15 +29,40 @@ use crate::parser::annot::{self, AnnotWriter, Token, read_varint, write_varint};
 use crate::parser::movecode::{self, NULL_MOVE};
 use crate::position::{LegalMove, legal_move};
 
-/// Nœuds par position pour la qualité « Standard » des moteurs classiques (Stockfish) : le
+/// Profil d'analyse : combien de nœuds le moteur cherche par position (voir [`profile_nodes`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Profile {
+    /// Rapide : survol de la partie ; les petites erreurs peuvent échapper.
+    Fast,
+    /// Équilibrée : comme lichess.
+    #[default]
+    Balanced,
+    /// Profonde : environ 10 fois plus long, pour les parties importantes.
+    Deep,
+}
+
+/// Nœuds par position pour le profil Équilibrée des moteurs classiques (Stockfish) : le
 /// résultat ne dépend pas de la vitesse de l'ordinateur. Les moteurs à réseau de neurones
 /// ont leur propre budget, [`STANDARD_NODES_NEURAL`].
 pub const STANDARD_NODES: u64 = 1_000_000;
-/// Nœuds par position pour la qualité « Standard » des moteurs à réseau de neurones (Lc0,
+/// Nœuds par position pour le profil Équilibrée des moteurs à réseau de neurones (Lc0,
 /// Leela) : un nœud y est une évaluation du réseau, bien plus coûteuse qu'un nœud de
 /// Stockfish. 20 000 nœuds valent à peu près la force de 1 000 000 nœuds de Stockfish, soit
 /// environ 0,3 s par position sur une carte graphique.
 pub const STANDARD_NODES_NEURAL: u64 = 20_000;
+
+/// Nœuds par position pour un profil, selon que le moteur est à réseau de neurones ou non.
+pub fn profile_nodes(profile: Profile, neural: bool) -> u64 {
+    match (profile, neural) {
+        (Profile::Fast, false) => 200_000,
+        (Profile::Balanced, false) => STANDARD_NODES,
+        (Profile::Deep, false) => 10_000_000,
+        (Profile::Fast, true) => 4_000,
+        (Profile::Balanced, true) => STANDARD_NODES_NEURAL,
+        (Profile::Deep, true) => 200_000,
+    }
+}
 /// Temps par coup au plus, en secondes.
 pub const MAX_SECONDS: u32 = 300;
 /// Demi-coups au plus dans la ligne du moteur ajoutée en variante.
@@ -53,12 +78,14 @@ const READY_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct ReviewSettings {
     /// Identifiant du moteur (liste des moteurs).
     pub engine: String,
-    /// Temps par coup en secondes ; 0 = Standard (nombre fixe de nœuds).
+    /// Temps par coup en secondes ; 0 = nombre fixe de nœuds, celui du profil.
     pub seconds: u32,
     /// Cœurs donnés au moteur (option `Threads`).
     pub threads: u32,
     /// Mémoire du moteur en Mo (option `Hash`).
     pub hash: u32,
+    /// Profil d'analyse, utilisé quand `seconds` vaut 0. Absent : Équilibrée.
+    pub profile: Profile,
 }
 
 /// Moteur à réseau de neurones (Lc0, Leela), d'après son nom ou le nom de son programme.
@@ -71,10 +98,10 @@ pub fn is_neural(config: &EngineConfig) -> bool {
 }
 
 impl ReviewSettings {
-    /// Commande `go` : `standard_nodes` nœuds pour la qualité Standard, sinon un temps.
-    fn go(&self, standard_nodes: u64) -> String {
+    /// Commande `go` : le nombre de nœuds du profil si `seconds` vaut 0, sinon un temps.
+    fn go(&self, neural: bool) -> String {
         if self.seconds == 0 {
-            format!("go nodes {standard_nodes}")
+            format!("go nodes {}", profile_nodes(self.profile, neural))
         } else {
             format!("go movetime {}", self.seconds.min(MAX_SECONDS) as u64 * 1000)
         }
@@ -82,7 +109,12 @@ impl ReviewSettings {
 
     /// Durée au-delà de laquelle une recherche qui ne finit pas est arrêtée.
     fn deadline(&self) -> Duration {
-        if self.seconds == 0 { Duration::from_secs(120) } else { Duration::from_secs(self.seconds.min(MAX_SECONDS) as u64 + 30) }
+        if self.seconds == 0 {
+            // Le profil Profonde peut durer plusieurs minutes sur un moteur lent.
+            Duration::from_secs(if self.profile == Profile::Deep { 600 } else { 120 })
+        } else {
+            Duration::from_secs(self.seconds.min(MAX_SECONDS) as u64 + 30)
+        }
     }
 }
 
@@ -238,8 +270,8 @@ pub struct Runner {
     stdin: Option<ChildStdin>,
     rx: Receiver<String>,
     name: String,
-    /// Nœuds par position en qualité Standard (voir [`is_neural`]).
-    standard_nodes: u64,
+    /// Moteur à réseau de neurones (voir [`is_neural`]) : il a son propre nombre de nœuds.
+    neural: bool,
 }
 
 impl Runner {
@@ -255,8 +287,7 @@ impl Runner {
                 }
             }
         });
-        let standard_nodes = if is_neural(config) { STANDARD_NODES_NEURAL } else { STANDARD_NODES };
-        let mut r = Runner { child, stdin: Some(stdin), rx, name: config.name.clone(), standard_nodes };
+        let mut r = Runner { child, stdin: Some(stdin), rx, name: config.name.clone(), neural: is_neural(config) };
         r.send("uci");
         let mut known: HashMap<String, String> = HashMap::new();
         r.wait(READY_TIMEOUT, |line| {
@@ -315,7 +346,7 @@ impl Runner {
     /// Cherche une position ; renvoie l'évaluation du camp au trait, la profondeur et la ligne.
     fn search(&mut self, position: &str, settings: &ReviewSettings, cancel: &AtomicBool) -> Result<Option<(EngineScore, u32, Vec<String>)>, String> {
         self.send(position);
-        self.send(&settings.go(self.standard_nodes));
+        self.send(&settings.go(self.neural));
         let deadline = Instant::now() + settings.deadline();
         let mut best: Option<(EngineScore, u32, Vec<String>)> = None;
         let (mut stopped, mut cancelled) = (false, false);
@@ -1162,11 +1193,48 @@ mod tests {
 
     #[test]
     fn moteurs_neuronaux() {
-        let moteur = |name: &str, path: &str| EngineConfig { id: String::new(), name: name.into(), path: path.into(), options: Default::default() };
+        let moteur = |name: &str, path: &str| EngineConfig {
+            id: String::new(),
+            name: name.into(),
+            path: path.into(),
+            options: Default::default(),
+            profile: Profile::default(),
+        };
         assert!(is_neural(&moteur("Lc0 v0.32.1", "C:\\lc0\\lc0.exe")));
         assert!(is_neural(&moteur("Mon moteur", "C:\\x\\lc0.exe")));
         assert!(is_neural(&moteur("Moteur", "/opt/leela/leela-chess")));
         assert!(!is_neural(&moteur("Stockfish 19", "C:\\sf\\stockfish.exe")));
+    }
+
+    #[test]
+    fn nombre_de_noeuds_par_profil() {
+        assert_eq!(profile_nodes(Profile::Fast, false), 200_000);
+        assert_eq!(profile_nodes(Profile::Balanced, false), 1_000_000);
+        assert_eq!(profile_nodes(Profile::Deep, false), 10_000_000);
+        assert_eq!(profile_nodes(Profile::Fast, true), 4_000);
+        assert_eq!(profile_nodes(Profile::Balanced, true), 20_000);
+        assert_eq!(profile_nodes(Profile::Deep, true), 200_000);
+    }
+
+    #[test]
+    fn reglages_sans_profil_sont_equilibres() {
+        let r: ReviewSettings = serde_json::from_str(r#"{"engine":"sf","seconds":0,"threads":2,"hash":64}"#).unwrap();
+        assert_eq!(r.profile, Profile::Balanced);
+        let r: ReviewSettings = serde_json::from_str(r#"{"engine":"sf","seconds":0,"threads":2,"hash":64,"profile":"deep"}"#).unwrap();
+        assert_eq!(r.profile, Profile::Deep);
+    }
+
+    #[test]
+    fn commande_go_selon_le_profil() {
+        let rapide = ReviewSettings { seconds: 0, profile: Profile::Fast, ..Default::default() };
+        assert_eq!(rapide.go(false), "go nodes 200000");
+        assert_eq!(rapide.go(true), "go nodes 4000");
+        assert_eq!(rapide.deadline(), Duration::from_secs(120));
+        let profonde = ReviewSettings { profile: Profile::Deep, ..rapide.clone() };
+        assert_eq!(profonde.go(false), "go nodes 10000000");
+        assert_eq!(profonde.deadline(), Duration::from_secs(600));
+        let temps = ReviewSettings { seconds: 3, ..rapide };
+        assert_eq!(temps.go(false), "go movetime 3000");
     }
 
     #[test]

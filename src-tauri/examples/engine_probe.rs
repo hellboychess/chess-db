@@ -53,6 +53,7 @@ fn main() {
             name: info.name.clone(),
             path: path.clone(),
             options: BTreeMap::from([("Hash".into(), "128".into())]),
+            profile: Default::default(),
         }])
         .unwrap();
     let id = saved[0].id.clone();

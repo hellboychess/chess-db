@@ -22,6 +22,7 @@ use shakmaty::{Chess, Color, Position};
 
 use crate::parser::position_from_fen;
 use crate::position::{LegalMove, legal_move};
+use crate::review::Profile;
 
 /// Lignes d'analyse au plus (MultiPV).
 pub const MAX_LINES: u32 = 8;
@@ -50,6 +51,9 @@ pub struct EngineConfig {
     /// gardent la valeur par défaut du moteur.
     #[serde(default)]
     pub options: BTreeMap<String, String>,
+    /// Profil d'analyse par défaut de ce moteur. Absent d'un fichier ancien : Équilibrée.
+    #[serde(default)]
+    pub profile: Profile,
 }
 
 /// Une option déclarée par le moteur (`option name Hash type spin default 16 min 1 max 33554432`).
@@ -745,12 +749,13 @@ mod tests {
                 name: " ".into(),
                 path: r"C:\moteurs\stockfish.exe".into(),
                 options: BTreeMap::from([("Hash".into(), "256".into())]),
+                profile: Profile::default(),
             }])
             .unwrap();
         assert!(!saved[0].id.is_empty());
         assert_eq!(saved[0].name, "stockfish");
         assert_eq!(Engines::load(file).list(), saved);
-        assert!(engines.save(vec![EngineConfig { id: "x".into(), name: "x".into(), path: "".into(), options: BTreeMap::new() }]).is_err());
+        assert!(engines.save(vec![EngineConfig { id: "x".into(), name: "x".into(), path: "".into(), options: BTreeMap::new(), profile: Profile::default() }]).is_err());
     }
 
     #[test]

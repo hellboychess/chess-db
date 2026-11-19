@@ -1,7 +1,7 @@
 //! Analyse d'une partie entière par un moteur (étape 25), en dehors de l'application.
 //!
 //! ```text
-//! cargo run --release --example review_probe -- <moteur.exe> [secondes par coup, 0 = Standard] [cœurs] [fichier.pgn]
+//! cargo run --release --example review_probe -- <moteur.exe> [secondes par coup, 0 = nombre de nœuds du profil] [cœurs] [fichier.pgn]
 //! ```
 //! Sans PGN, la partie de l'Opéra (Morphy, 1858). Affiche la durée, les coups jugés et le
 //! bilan des deux joueurs.
@@ -24,8 +24,8 @@ fn main() {
     let game = parse_all(pgn.as_bytes()).unwrap().into_iter().next().expect("une partie");
     let start = game.fen.as_deref().map(|f| position_from_fen(f).unwrap()).unwrap_or_default();
     let line = MainLine::new(start, &game.moves).unwrap();
-    let config = EngineConfig { id: "e".into(), name: "moteur".into(), path: path.clone(), options: Default::default() };
-    let settings = ReviewSettings { engine: "e".into(), seconds, threads, hash: 256 };
+    let config = EngineConfig { id: "e".into(), name: "moteur".into(), path: path.clone(), options: Default::default(), profile: Default::default() };
+    let settings = ReviewSettings { engine: "e".into(), seconds, threads, hash: 256, ..Default::default() };
     let t = Instant::now();
     let mut runner = Runner::start(&config, threads, 256).unwrap();
     println!("Moteur prêt en {:?}", t.elapsed());

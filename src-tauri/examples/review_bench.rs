@@ -4,7 +4,7 @@
 //! base TEMPORAIRE, importée depuis un PGN.
 //!
 //! ```text
-//! cargo run --release --example review_bench -- <moteur.exe> <fichier.pgn> [parties] [moteurs] [secondes, 0 = Standard]
+//! cargo run --release --example review_bench -- <moteur.exe> <fichier.pgn> [parties] [moteurs] [secondes, 0 = nombre de nœuds du profil]
 //! ```
 
 use std::sync::atomic::AtomicBool;
@@ -50,8 +50,8 @@ fn main() {
     let before: Vec<String> = (0..n).map(|id| db.export_pgn(id).unwrap()).collect();
     println!("{n} parties importées dans {}", dir.display());
 
-    let config = EngineConfig { id: "e".into(), name: "moteur".into(), path: engine, options: Default::default() };
-    let settings = ReviewSettings { engine: "e".into(), seconds, threads: 1, hash: 64 };
+    let config = EngineConfig { id: "e".into(), name: "moteur".into(), path: engine, options: Default::default(), profile: Default::default() };
+    let settings = ReviewSettings { engine: "e".into(), seconds, threads: 1, hash: 64, ..Default::default() };
     let lines: Vec<(Option<String>, Vec<u8>)> = (0..n).map(|id| db.main_line(id).unwrap()).collect();
     let queue = Arc::new(Mutex::new((0..n).collect::<Vec<u64>>()));
     let results = Arc::new(Mutex::new(Vec::new()));

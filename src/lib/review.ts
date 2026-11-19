@@ -1,7 +1,7 @@
 // Analyse de toute une partie par un moteur (étape 25) : qualités proposées, durée
 // estimée, signes des jugements et annotations à ajouter à la partie.
 
-import type { Judgment, MoveNode, ReviewNote, ReviewView } from "$lib/chess/types";
+import type { EngineConfig, Judgment, MoveNode, ReviewNote, ReviewView } from "$lib/chess/types";
 import { settings } from "$lib/settings.svelte";
 
 /** Qualités proposées : 0 = Standard (nombre fixe de nœuds), puis secondes par coup. */
@@ -17,20 +17,41 @@ export const HASH_SIZES = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192];
 
 /** Durée d'une position en qualité Standard avec un cœur, tant qu'aucune analyse ne l'a mesurée. */
 const STANDARD_MS = 800;
+/** Durée d'une position en Standard pour un moteur à réseau de neurones, avant mesure. */
+const STANDARD_MS_NEURAL = 400;
+/** Nombre de nœuds par position en Standard pour un moteur à réseau de neurones (voir Rust). */
+const STANDARD_NODES_NEURAL = 20000;
+
+/** Moteur à réseau de neurones (Lc0, Leela), d'après son nom ou le nom de son programme. */
+export function isNeural(e: EngineConfig | undefined): boolean {
+  if (!e) return false;
+  const file = e.path.split(/[/\\]/).pop() ?? "";
+  return [e.name, file].some((s) => {
+    const l = s.toLowerCase();
+    return l.includes("lc0") || l.includes("leela");
+  });
+}
+
+/** Clé des vitesses mesurées : un moteur neuronal est mesuré avec son propre budget de nœuds. */
+const speedKey = (e: EngineConfig) => (isNeural(e) ? `${e.id}@${STANDARD_NODES_NEURAL}` : e.id);
 
 /** Durée estimée d'une position, en ms. */
-export function msPerPosition(engine: string, seconds: number, threads: number): number {
+export function msPerPosition(engine: EngineConfig | undefined, seconds: number, threads: number): number {
   if (seconds > 0) return seconds * 1000 + 30;
-  const one = settings.reviewSpeed[engine] ?? STANDARD_MS;
+  if (!engine) return STANDARD_MS;
+  if (isNeural(engine)) return settings.reviewSpeed[speedKey(engine)] ?? STANDARD_MS_NEURAL;
+  const one = settings.reviewSpeed[engine.id] ?? STANDARD_MS;
   // Plusieurs cœurs n'accélèrent pas tout à fait en proportion.
   return one / Math.pow(Math.max(1, threads), 0.8);
 }
 
 /** Retient la vitesse mesurée d'une analyse Standard (pour les estimations suivantes). */
-export function rememberSpeed(engine: string, threads: number, positions: number, elapsedMs: number) {
-  if (positions < 10 || elapsedMs <= 0) return;
-  const one = (elapsedMs / positions) * Math.pow(Math.max(1, threads), 0.8);
-  settings.reviewSpeed = { ...settings.reviewSpeed, [engine]: Math.round(one) };
+export function rememberSpeed(engine: EngineConfig | undefined, threads: number, positions: number, elapsedMs: number) {
+  if (!engine || positions < 10 || elapsedMs <= 0) return;
+  // Un moteur neuronal n'accélère pas avec les cœurs (il tourne sur la carte graphique).
+  const neural = isNeural(engine);
+  const one = (elapsedMs / positions) * (neural ? 1 : Math.pow(Math.max(1, threads), 0.8));
+  settings.reviewSpeed = { ...settings.reviewSpeed, [speedKey(engine)]: Math.round(one) };
 }
 
 /** « 45 s », « 3 min », « 1 h 20 min », « 3 j 4 h ». */

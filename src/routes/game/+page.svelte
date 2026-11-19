@@ -669,7 +669,7 @@
       } else {
         say(ev.view?.saved ? "Analyse terminée et enregistrée dans la base" : "Analyse terminée (elle sera enregistrée avec la partie)");
         const s = reviewSettings;
-        if (s && s.seconds === 0) rememberSpeed(s.engine, s.threads, ev.total, ev.elapsedMs);
+        if (s && s.seconds === 0) rememberSpeed(engines.find((e) => e.id === s.engine), s.threads, ev.total, ev.elapsedMs);
       }
     });
     return () => {

@@ -1,7 +1,8 @@
 //! Analyse de toute une partie par un moteur UCI (étape 25), à la manière de lichess.
 //!
 //! Le moteur évalue chaque position de la ligne principale avec une limite fixe (un
-//! nombre de nœuds pour la qualité « Standard », sinon un temps par coup). On en tire :
+//! nombre de nœuds pour la qualité « Standard », sinon un temps par coup). Pour les moteurs
+//! à réseau de neurones (Lc0), le nombre de nœuds est plus petit : voir [`is_neural`]. On en tire :
 //! - la courbe : chances de gain des Blancs à chaque demi-coup ;
 //! - le jugement de chaque coup (imprécision, erreur, gaffe) selon la baisse des chances
 //!   de gain du joueur qui l'a joué, avec des règles propres aux mats ;
@@ -28,9 +29,15 @@ use crate::parser::annot::{self, AnnotWriter, Token, read_varint, write_varint};
 use crate::parser::movecode::{self, NULL_MOVE};
 use crate::position::{LegalMove, legal_move};
 
-/// Nœuds par position pour la qualité « Standard » : le résultat ne dépend pas de la
-/// vitesse de l'ordinateur.
+/// Nœuds par position pour la qualité « Standard » des moteurs classiques (Stockfish) : le
+/// résultat ne dépend pas de la vitesse de l'ordinateur. Les moteurs à réseau de neurones
+/// ont leur propre budget, [`STANDARD_NODES_NEURAL`].
 pub const STANDARD_NODES: u64 = 1_000_000;
+/// Nœuds par position pour la qualité « Standard » des moteurs à réseau de neurones (Lc0,
+/// Leela) : un nœud y est une évaluation du réseau, bien plus coûteuse qu'un nœud de
+/// Stockfish. 20 000 nœuds valent à peu près la force de 1 000 000 nœuds de Stockfish, soit
+/// environ 0,3 s par position sur une carte graphique.
+pub const STANDARD_NODES_NEURAL: u64 = 20_000;
 /// Temps par coup au plus, en secondes.
 pub const MAX_SECONDS: u32 = 300;
 /// Demi-coups au plus dans la ligne du moteur ajoutée en variante.
@@ -54,10 +61,20 @@ pub struct ReviewSettings {
     pub hash: u32,
 }
 
+/// Moteur à réseau de neurones (Lc0, Leela), d'après son nom ou le nom de son programme.
+pub fn is_neural(config: &EngineConfig) -> bool {
+    let file = config.path.rsplit(['/', '\\']).next().unwrap_or("");
+    [config.name.as_str(), file].iter().any(|s| {
+        let s = s.to_lowercase();
+        s.contains("lc0") || s.contains("leela")
+    })
+}
+
 impl ReviewSettings {
-    fn go(&self) -> String {
+    /// Commande `go` : `standard_nodes` nœuds pour la qualité Standard, sinon un temps.
+    fn go(&self, standard_nodes: u64) -> String {
         if self.seconds == 0 {
-            format!("go nodes {STANDARD_NODES}")
+            format!("go nodes {standard_nodes}")
         } else {
             format!("go movetime {}", self.seconds.min(MAX_SECONDS) as u64 * 1000)
         }
@@ -221,6 +238,8 @@ pub struct Runner {
     stdin: Option<ChildStdin>,
     rx: Receiver<String>,
     name: String,
+    /// Nœuds par position en qualité Standard (voir [`is_neural`]).
+    standard_nodes: u64,
 }
 
 impl Runner {
@@ -236,7 +255,8 @@ impl Runner {
                 }
             }
         });
-        let mut r = Runner { child, stdin: Some(stdin), rx, name: config.name.clone() };
+        let standard_nodes = if is_neural(config) { STANDARD_NODES_NEURAL } else { STANDARD_NODES };
+        let mut r = Runner { child, stdin: Some(stdin), rx, name: config.name.clone(), standard_nodes };
         r.send("uci");
         let mut known: HashMap<String, String> = HashMap::new();
         r.wait(READY_TIMEOUT, |line| {
@@ -295,7 +315,7 @@ impl Runner {
     /// Cherche une position ; renvoie l'évaluation du camp au trait, la profondeur et la ligne.
     fn search(&mut self, position: &str, settings: &ReviewSettings, cancel: &AtomicBool) -> Result<Option<(EngineScore, u32, Vec<String>)>, String> {
         self.send(position);
-        self.send(&settings.go());
+        self.send(&settings.go(self.standard_nodes));
         let deadline = Instant::now() + settings.deadline();
         let mut best: Option<(EngineScore, u32, Vec<String>)> = None;
         let (mut stopped, mut cancelled) = (false, false);
@@ -1138,6 +1158,15 @@ mod tests {
             Some(vec![Some("0.20".into()), Some("-0.15".into()), Some("#3".into()), None])
         );
         assert_eq!(stored_evals(&blob, None, &line.codes[..3]), None);
+    }
+
+    #[test]
+    fn moteurs_neuronaux() {
+        let moteur = |name: &str, path: &str| EngineConfig { id: String::new(), name: name.into(), path: path.into(), options: Default::default() };
+        assert!(is_neural(&moteur("Lc0 v0.32.1", "C:\\lc0\\lc0.exe")));
+        assert!(is_neural(&moteur("Mon moteur", "C:\\x\\lc0.exe")));
+        assert!(is_neural(&moteur("Moteur", "/opt/leela/leela-chess")));
+        assert!(!is_neural(&moteur("Stockfish 19", "C:\\sf\\stockfish.exe")));
     }
 
     #[test]

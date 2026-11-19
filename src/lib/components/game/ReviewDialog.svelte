@@ -6,7 +6,7 @@
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { settings } from "$lib/settings.svelte";
-  import { HASH_SIZES, LONG_REVIEW_MS, QUALITIES, formatDuration, msPerPosition, qualityLabel } from "$lib/review";
+  import { HASH_SIZES, LONG_REVIEW_MS, QUALITIES, formatDuration, isNeural, msPerPosition, qualityLabel } from "$lib/review";
   import type { EngineConfig, ReviewEstimate, ReviewSettings } from "$lib/chess/types";
 
   type Props = {
@@ -53,10 +53,12 @@
   );
   const games = $derived(estimate ? (redo ? estimate.games : estimate.games - estimate.upToDate) : 0);
   // Des moteurs en parallèle se gênent un peu (mémoire, cœurs logiques), comme les cœurs d'un seul moteur.
+  const config = $derived(engines.find((e) => e.id === engine));
+  // Un moteur neuronal tourne sur la carte graphique : les analyses en parallèle ne s'accélèrent pas.
   const duration = $derived(
     mode === "game"
-      ? toDo * msPerPosition(engine, seconds, threads)
-      : (toDo * msPerPosition(engine, seconds, 1)) / Math.pow(Math.max(1, workers), 0.8),
+      ? toDo * msPerPosition(config, seconds, threads)
+      : (toDo * msPerPosition(config, seconds, 1)) / (isNeural(config) ? 1 : Math.pow(Math.max(1, workers), 0.8)),
   );
   const long = $derived(mode === "base" && duration > LONG_REVIEW_MS);
   const memory = $derived(mode === "base" ? hash * workers : hash);

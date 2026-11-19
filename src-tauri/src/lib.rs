@@ -161,6 +161,7 @@ pub fn run() {
             commands::rebuild_position_index,
             commands::delete_position_index,
             commands::verify_base,
+            commands::find_duplicates,
             commands::compact_estimate,
             commands::compact_base,
             commands::backup_dir,

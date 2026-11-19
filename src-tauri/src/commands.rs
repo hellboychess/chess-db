@@ -20,6 +20,7 @@
 //! await invoke('rebuild_position_index', { base });
 //! await invoke('delete_position_index', { base });
 //! await invoke('verify_base', { base });
+//! await invoke('find_duplicates', { base }); // ne modifie rien : marquer ensuite avec set_games_deleted
 //! await invoke('search_position', { base, fen: 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2' });
 //! await invoke('get_games', { base, query: { position: fen }, offset: 0, limit: 200 });
 //! await invoke('get_position_tree', { base, fen });
@@ -39,7 +40,8 @@
 //! ```
 //! Évènements : `import-progress` (voir [`ImportProgressEvent`]), `index-progress`
 //! (construction de l'index des positions, voir [`IndexProgressEvent`]), `verify-progress`
-//! (vérification d'une base, même forme), `library-changed`
+//! (vérification d'une base, même forme), `duplicates-progress` (recherche de doublons,
+//! même forme), `library-changed`
 //! (la liste des bases a changé) et `base-changed` (des parties ont été ajoutées
 //! à une base ; la charge utile est son chemin). Moteurs : `engines-changed` (liste
 //! des moteurs modifiée) et `engine-analysis` (analyse en cours, envoyée à la seule
@@ -75,6 +77,7 @@ use crate::storage::explorer::PositionTree;
 use crate::storage::maintenance::{self, BackupInfo, CompactEstimate, CompactReport, Compactor};
 use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow};
 use crate::storage::positions::{self, BuildReport, IndexStatus};
+use crate::storage::duplicates::DuplicateScan;
 use crate::storage::verify::{self, VerifyReport};
 use crate::storage::query::{GameQuery, NameKind, NameSuggestion, QueryCache, Score};
 use crate::parser::ParsedGame;
@@ -86,6 +89,7 @@ pub const LIBRARY_CHANGED_EVENT: &str = "library-changed";
 pub const BASE_CHANGED_EVENT: &str = "base-changed";
 pub const INDEX_PROGRESS_EVENT: &str = "index-progress";
 pub const VERIFY_PROGRESS_EVENT: &str = "verify-progress";
+pub const DUPLICATES_PROGRESS_EVENT: &str = "duplicates-progress";
 pub const ENGINES_CHANGED_EVENT: &str = "engines-changed";
 pub const ENGINE_ANALYSIS_EVENT: &str = "engine-analysis";
 pub const MAX_PAGE_SIZE: usize = 1000;
@@ -1201,6 +1205,34 @@ pub async fn verify_base(app: AppHandle, state: State<'_, AppState>, base: Strin
     })
     .await
     .map_err(|e| format!("Vérification interrompue : {e}"))?
+}
+
+/// Recherche les doublons de la base (évènements `duplicates-progress`). Ne modifie rien :
+/// le front marque les parties renvoyées avec `set_games_deleted`.
+#[tauri::command]
+pub async fn find_duplicates(app: AppHandle, state: State<'_, AppState>, base: String) -> CmdResult<DuplicateScan> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = lock_db(&open)?;
+        let total = db.len();
+        let last = AtomicU64::new(u64::MAX);
+        let emit = |done: u64, finished: bool| {
+            let _ = app.emit(DUPLICATES_PROGRESS_EVENT, IndexProgressEvent { base: base.clone(), done, total, finished });
+        };
+        emit(0, false);
+        let scan = db
+            .find_duplicates(&|done, total| {
+                let pct = done * 100 / total.max(1);
+                if last.swap(pct, Ordering::Relaxed) != pct {
+                    emit(done, false);
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        emit(total, true);
+        Ok(scan)
+    })
+    .await
+    .map_err(|e| format!("Recherche interrompue : {e}"))?
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -22,6 +22,7 @@
 
 pub mod analyses;
 pub mod cadence;
+pub mod duplicates;
 pub mod explorer;
 pub mod interner;
 pub mod maintenance;

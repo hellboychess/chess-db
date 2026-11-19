@@ -31,6 +31,7 @@ pub mod players;
 pub mod positions;
 pub mod query;
 pub mod record;
+pub mod tournaments;
 pub mod verify;
 
 use std::cell::Cell;

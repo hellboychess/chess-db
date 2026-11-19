@@ -102,7 +102,7 @@ fn sync_file(path: &Path) -> io::Result<()> {
 }
 
 /// Marque la nouvelle version `staging` comme complète (tous ses fichiers synchronisés).
-fn mark_complete(staging: &Path) -> io::Result<()> {
+pub fn mark_complete(staging: &Path) -> io::Result<()> {
     let mark = staging.join(COMPLETE_MARK);
     fs::write(&mark, b"Version complete de la base, prete a remplacer l'ancienne.\n")?;
     sync_file(&mark)

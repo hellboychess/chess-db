@@ -19,6 +19,7 @@ use super::Database;
 use super::cadence::Cadence;
 use super::interner::Interner;
 use super::record::{FLAG_DELETED, IndexRecord};
+use super::tournaments::{TournamentKey, edition_codes};
 use crate::parser::fields::GameResult;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -90,6 +91,8 @@ pub struct GameQuery {
     pub player_id: Option<u32>,
     /// Parties d'un tournoi précis (identifiant de nom).
     pub event_id: Option<u32>,
+    /// Parties d'une édition précise d'un tournoi (onglet Tournois, voir [`super::tournaments`]).
+    pub tournament: Option<TournamentKey>,
     /// Parties annotées seulement (variantes, commentaires ou symboles).
     pub annotated: bool,
     /// Ne pas montrer les parties supprimées (réglage de la fenêtre Base, pas un critère).
@@ -131,6 +134,7 @@ impl GameQuery {
         [&self.player, &self.white, &self.black, &self.event, &self.site].iter().any(|s| !s.trim().is_empty())
             || self.player_id.is_some()
             || self.event_id.is_some()
+            || self.tournament.is_some()
             || self.annotated
             || self.position.is_some()
             || (self.outcome.is_some() && searched)
@@ -174,6 +178,8 @@ pub struct QueryCache {
     annotations: PerGame,
     /// Cadence de chaque partie, calculée au premier besoin.
     cadences: PerGame,
+    /// Code d'édition du tournoi de chaque partie (voir [`super::tournaments`]).
+    editions: Option<(ContentVersion, Arc<Vec<u32>>)>,
     /// Nombre de parties par nom (joueurs, tournois, lieux), pour l'autocomplétion.
     name_counts: Option<(u64, Arc<NameCounts>)>,
 }
@@ -292,6 +298,10 @@ impl QueryCache {
             }
         };
         let plies_ok = |r: &IndexRecord| in_range(r.plycount as u32, q.plies_min.map(u32::from), q.plies_max.map(u32::from));
+        let editions = q.tournament.map(|t| (t, self.editions(db)));
+        let tournament_ok = |id: u32, r: &IndexRecord| {
+            editions.as_ref().is_none_or(|(t, e)| r.event_id == t.event && e.get(id as usize) == Some(&t.edition))
+        };
         let cadence_filter = q.cadence_filtered();
         let cadences = cadence_filter.then(|| self.cadence_list(db));
         let cadence_ok = |id: u32| {
@@ -310,6 +320,7 @@ impl QueryCache {
                 && player.as_ref().is_none_or(|m| m[r.white_id as usize] || m[r.black_id as usize])
                 && q.player_id.is_none_or(|p| r.white_id == p || r.black_id == p)
                 && q.event_id.is_none_or(|e| r.event_id == e)
+                && tournament_ok(id, r)
                 && (!q.annotated || annotations.as_ref().is_some_and(|a| a[id as usize] != 0))
                 && outcome_ok(r)
                 && position.as_ref().is_none_or(|m| m[id as usize])
@@ -442,6 +453,19 @@ impl QueryCache {
     }
 
     /// Cadence de toutes les parties (une passe sur `index.bin` et `extras.bin`).
+    /// Code d'édition du tournoi de chaque partie, calculé au premier besoin.
+    pub fn editions(&mut self, db: &Database) -> Arc<Vec<u32>> {
+        let version = (db.len(), db.content_version());
+        if let Some((v, e)) = &self.editions
+            && *v == version
+        {
+            return e.clone();
+        }
+        let e = Arc::new(edition_codes(db));
+        self.editions = Some((version, e.clone()));
+        e
+    }
+
     fn cadence_list(&mut self, db: &Database) -> Arc<Vec<u8>> {
         let version = (db.len(), db.content_version());
         if let Some((v, c)) = &self.cadences

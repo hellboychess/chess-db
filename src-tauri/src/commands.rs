@@ -76,10 +76,11 @@ use crate::library::{self, BaseSummary, Library, LibraryView, Location};
 use crate::storage::explorer::PositionTree;
 use crate::storage::maintenance::{self, BackupInfo, CompactEstimate, CompactReport, Compactor};
 use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow};
+use crate::storage::tournaments::{self, TournamentCache, TournamentKey, TournamentQuery, TournamentRow};
 use crate::storage::positions::{self, BuildReport, IndexStatus};
 use crate::storage::duplicates::DuplicateScan;
 use crate::storage::verify::{self, VerifyReport};
-use crate::storage::query::{GameQuery, NameKind, NameSuggestion, QueryCache, Score};
+use crate::storage::query::{GameQuery, NameKind, NameSuggestion, QueryCache, Score, SortKey};
 use crate::parser::ParsedGame;
 use crate::storage::{Database, DbError, FLAG_DELETED, Game, GameHeader, ImportProgress, ImportReport};
 use crate::windows::{self, Windows};
@@ -100,6 +101,8 @@ pub struct OpenBase {
     pub query_cache: Mutex<QueryCache>,
     /// Statistiques par joueur et liste des joueurs (onglet Joueurs).
     pub player_cache: Mutex<PlayerCache>,
+    /// Statistiques par tournoi et liste des tournois (onglet Tournois).
+    pub tournament_cache: Mutex<TournamentCache>,
     /// Arbres d'ouvertures récents (fenêtres Partie).
     pub tree_cache: Mutex<TreeCache>,
     /// Un import est en cours : les lectures sont refusées au lieu d'attendre sa fin.
@@ -206,6 +209,7 @@ fn base(state: &AppState, path: &str) -> CmdResult<Arc<OpenBase>> {
         db: Mutex::new(db),
         query_cache: Mutex::default(),
         player_cache: Mutex::default(),
+        tournament_cache: Mutex::default(),
         tree_cache: Mutex::default(),
         importing: AtomicBool::new(false),
         indexing: Mutex::default(),
@@ -286,8 +290,11 @@ pub async fn open_base_window(app: AppHandle, state: State<'_, AppState>, path: 
     }
     let title = {
         let mut lib = lock(&state.library);
-        lib.touch(&dir);
-        save_library(&state, &lib)?;
+        // Le presse-papiers n'entre pas dans les bases récentes.
+        if dir != clipboard_dir(&state) {
+            lib.touch(&dir);
+            save_library(&state, &lib)?;
+        }
         library::summary(&dir, Location::Added).name
     };
     let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
@@ -500,6 +507,7 @@ pub struct SavedGame {
 fn forget_caches(open: &OpenBase) {
     *lock(&open.query_cache) = QueryCache::default();
     *lock(&open.player_cache) = PlayerCache::default();
+    *lock(&open.tournament_cache) = TournamentCache::default();
     *lock(&open.tree_cache) = Default::default();
 }
 
@@ -1079,6 +1087,192 @@ pub async fn get_player(state: State<'_, AppState>, base: String, id: u32) -> Cm
     let db = lock_db(&open)?;
     let detail = lock(&open.player_cache).detail(&db, id);
     detail.ok_or_else(|| format!("Joueur introuvable (n° {id})."))
+}
+
+// --- Tournois ---
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TournamentsPage {
+    /// Nombre de tournois satisfaisant la requête.
+    pub total: u64,
+    pub offset: u64,
+    pub tournaments: Vec<TournamentRow>,
+}
+
+/// Tranche `[offset, offset + limit)` de la liste des tournois (un tournoi = un nom et
+/// une édition, voir `storage::tournaments`). Ses parties se lisent avec `get_games`
+/// et `query.tournament`.
+#[tauri::command]
+pub async fn get_tournaments(
+    state: State<'_, AppState>,
+    base: String,
+    query: Option<TournamentQuery>,
+    offset: u64,
+    limit: usize,
+) -> CmdResult<TournamentsPage> {
+    let limit = limit.clamp(1, MAX_PAGE_SIZE);
+    let open = self::base(&state, &base)?;
+    let db = lock_db(&open)?;
+    let editions = lock(&open.query_cache).editions(&db);
+    let (total, tournaments) =
+        lock(&open.tournament_cache).page(&db, &editions, &query.unwrap_or_default(), offset as usize, limit);
+    Ok(TournamentsPage { total, offset, tournaments })
+}
+
+// --- Base temporaire « Presse-papiers » ---
+
+/// Dossier de la base temporaire « Presse-papiers », dans le dossier de données du
+/// programme (ni dans Mes bases, ni dans les bases récentes).
+fn clipboard_dir(state: &AppState) -> PathBuf {
+    state.library_file.parent().map_or_else(|| PathBuf::from("Presse-papiers"), |d| d.join("Presse-papiers"))
+}
+
+/// Ce qu'on envoie dans la base « Presse-papiers ».
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ClipboardSource {
+    /// Un tournoi de l'onglet Tournois.
+    Tournament { key: TournamentKey },
+    /// Le tournoi de la partie `game` (même édition).
+    TournamentOf { game: u64 },
+    /// Un joueur (identifiant de nom), avec les Blancs et les Noirs.
+    Player { id: u32 },
+    /// Le joueur des Blancs (`white`) ou des Noirs de la partie `game`.
+    PlayerOf { game: u64, white: bool },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardBaseReport {
+    pub path: String,
+    pub name: String,
+    pub games: u64,
+}
+
+/// Chemin de la base « Presse-papiers » (elle n'existe qu'une fois remplie).
+#[tauri::command]
+pub async fn clipboard_base_path(state: State<'_, AppState>) -> CmdResult<String> {
+    Ok(clipboard_dir(&state).display().to_string())
+}
+
+/// Écrit à côté de `dir` (dossier de travail du remplacement) une base nommée `name` avec
+/// les parties `ids` de `source`, par lots, et la marque complète ; elle reste à mettre en
+/// place (`replace_with_staging` si la base est ouverte, sinon `maintenance::swap_in`).
+/// En cas d'erreur, le dossier de travail est effacé.
+fn write_clipboard(source: &OpenBase, dir: &Path, name: &str, ids: &[u64], emit: &dyn Fn(u64, bool)) -> CmdResult<()> {
+    let staging = maintenance::staging_dir(dir);
+    maintenance::discard_staging(dir);
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Impossible de créer « {} » : {e}", parent.display()))?;
+    }
+    let written = (|| -> CmdResult<()> {
+        let mut db = Database::open(&staging).map_err(|e| format!("Presse-papiers impossible à créer : {e}"))?;
+        db.set_name(name).map_err(|e| e.to_string())?;
+        emit(0, false);
+        let mut done = 0;
+        for chunk in ids.chunks(BATCH) {
+            let games = lock_db(source)?.parsed_games(chunk).map_err(|e| format!("Lecture des parties impossible : {e}"))?;
+            db.append_games(&games).map_err(|e| format!("Copie dans le presse-papiers impossible : {e}"))?;
+            done += games.len() as u64;
+            emit(done, false);
+        }
+        drop(db);
+        maintenance::mark_complete(&staging).map_err(|e| format!("Presse-papiers impossible à créer : {e}"))
+    })();
+    if written.is_err() {
+        maintenance::discard_staging(dir);
+    }
+    written
+}
+
+/// Requête et libellé d'un tournoi : « Tata Steel 2024 », « Hastings 2023/24 ».
+fn tournament_query(db: &Database, key: TournamentKey) -> (GameQuery, String) {
+    (GameQuery { tournament: Some(key), ..Default::default() }, tournaments::label(db, key))
+}
+
+/// Requête et libellé des parties d'un joueur, avec les deux couleurs.
+fn player_query(db: &Database, id: u32) -> CmdResult<(GameQuery, String)> {
+    if id == 0 {
+        return Err("Ce joueur n'a pas de nom.".to_owned());
+    }
+    Ok((GameQuery { player_id: Some(id), ..Default::default() }, tournaments::player_name(db, id)))
+}
+
+/// Remplace le contenu de la base « Presse-papiers » par les parties d'un tournoi ou d'un
+/// joueur de `base` (parties supprimées exclues), dans l'ordre des dates. La nouvelle
+/// version est écrite à côté puis mise en place comme une restauration : `base` peut être
+/// le presse-papiers lui-même. Évènements `paste-progress` (au nom du presse-papiers),
+/// puis `base-renumbered` et `base-changed` s'il était ouvert ; son index des positions suit.
+#[tauri::command]
+pub async fn fill_clipboard_base(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base: String,
+    source: ClipboardSource,
+) -> CmdResult<ClipboardBaseReport> {
+    let open = self::base(&state, &base)?;
+    let dir = clipboard_dir(&state);
+    let emitter = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<ClipboardBaseReport> {
+        let state = emitter.state::<AppState>();
+        let path = dir.display().to_string();
+        // Parties visées et nom du presse-papiers.
+        let (ids, label) = {
+            let db = lock_db(&open)?;
+            let (query, label) = match source {
+                ClipboardSource::Tournament { key } => tournament_query(&db, key),
+                ClipboardSource::TournamentOf { game } => {
+                    let editions = lock(&open.query_cache).editions(&db);
+                    let key = tournaments::tournament_of(&db, &editions, game).ok_or("Cette partie n'a pas de nom de tournoi.")?;
+                    tournament_query(&db, key)
+                }
+                ClipboardSource::Player { id } => player_query(&db, id)?,
+                ClipboardSource::PlayerOf { game, white } => {
+                    let r = db.record(game).ok_or("Partie introuvable.")?;
+                    player_query(&db, if white { r.white_id } else { r.black_id })?
+                }
+            };
+            let query = GameQuery { hide_deleted: true, sort: SortKey::Date, ..query };
+            let ids: Vec<u64> = lock(&open.query_cache).run(&db, &query).iter().map(|&id| id as u64).collect();
+            (ids, label)
+        };
+        if ids.is_empty() {
+            return Err("Aucune partie à envoyer dans le presse-papiers.".to_owned());
+        }
+        let name = format!("Presse-papiers – {label}");
+        let total = ids.len() as u64;
+        let emit = |done: u64, finished: bool| {
+            let _ = emitter.emit(PASTE_PROGRESS_EVENT, IndexProgressEvent { base: path.clone(), done, total, finished });
+        };
+        if let Err(e) = write_clipboard(&open, &dir, &name, &ids, &emit) {
+            emit(0, true);
+            return Err(e);
+        }
+        // Mise en place : base ouverte remplacée (fenêtres prévenues), sinon simple échange.
+        let opened = lock(&state.bases).get(&dir).cloned();
+        let placed = match &opened {
+            Some(clip) => {
+                let _busy = lock(&clip.indexing);
+                replace_open_base(&state, clip, &dir)
+            }
+            None => maintenance::swap_in(&dir).map_err(|e| {
+                maintenance::discard_staging(&dir);
+                format!("Presse-papiers impossible à mettre en place : {e}")
+            }),
+        };
+        emit(total, true);
+        placed?;
+        if opened.is_some() {
+            let _ = emitter.emit(BASE_RENUMBERED_EVENT, BaseRenumbered { base: path.clone(), removed: None });
+            let _ = emitter.emit(BASE_CHANGED_EVENT, path.clone());
+        }
+        let clip = self::base(&state, &path)?;
+        ensure_position_index(&emitter, &clip, &path, false)?;
+        Ok(ClipboardBaseReport { path, name, games: total })
+    })
+    .await
+    .map_err(|e| format!("Presse-papiers interrompu : {e}"))?
 }
 
 // --- Index des positions ---
@@ -2321,11 +2515,43 @@ mod tests {
             db: Mutex::new(Database::open(dir).unwrap()),
             query_cache: Mutex::default(),
             player_cache: Mutex::default(),
+            tournament_cache: Mutex::default(),
             tree_cache: Mutex::default(),
             importing: AtomicBool::new(false),
             indexing: Mutex::default(),
             notice: None,
         })
+    }
+
+    #[test]
+    fn presse_papiers_ecrit_a_cote_puis_remplace() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = open_base(&tmp.path().join("Source"));
+        let pgn: String = (0..5)
+            .map(|i| format!("[Event \"T{}\"]
+[White \"A\"]
+[Black \"B\"]
+[Result \"1-0\"]
+
+1. e4 1-0
+
+", i % 2))
+            .collect();
+        lock(&source.db).import_pgn(pgn.as_bytes(), |_| {}).unwrap();
+        let dir = tmp.path().join("Presse-papiers");
+        let none = |_: u64, _: bool| {};
+        // Première fois : le presse-papiers n'existe pas encore.
+        write_clipboard(&source, &dir, "Presse-papiers – T0", &[0, 2, 4], &none).unwrap();
+        maintenance::swap_in(&dir).unwrap();
+        let clip = open_base(&dir);
+        assert_eq!(lock(&clip.db).len(), 3);
+        assert_eq!(lock(&clip.db).name(), "Presse-papiers – T0");
+        // Presse-papiers ouvert, rempli depuis lui-même : remplacé sur place.
+        write_clipboard(&clip, &dir, "Presse-papiers – T1", &[1], &none).unwrap();
+        lock(&clip.db).replace_with_staging().unwrap();
+        assert_eq!(lock(&clip.db).len(), 1);
+        assert_eq!(lock(&clip.db).name(), "Presse-papiers – T1");
+        assert!(!maintenance::staging_dir(&dir).exists());
     }
 
     #[test]

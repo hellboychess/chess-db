@@ -32,6 +32,7 @@
   import ReviewDialog from "$lib/components/game/ReviewDialog.svelte";
   import EnginesDialog from "$lib/components/game/EnginesDialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import ToolButton from "$lib/components/ui/ToolButton.svelte";
   import { formatDuration } from "$lib/review";
   import type { BaseReviewEvent, EngineConfig, ReviewEstimate, ReviewSettings } from "$lib/chess/types";
   import {
@@ -811,23 +812,60 @@
   <header class="window-top">
     <MenuBar bind:this={menubar} {menus} />
     <div class="toolbar" role="toolbar" aria-label="Outils">
-      <button class="tool labelled" onclick={showHome} title="Revenir à l'accueil (liste des bases)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h8V6.5" /></svg>
-        Accueil
-      </button>
-      <button class="tool labelled" onclick={() => importer.start(base, info?.name)} disabled={!!task || !base} title="Importer un PGN dans cette base (Ctrl+I)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
-        Importer
-      </button>
+      <ToolButton icon="home" label="Accueil" text="wide" title="Revenir à l'accueil (liste des bases)" onclick={showHome} />
+      <ToolButton
+        icon="import"
+        label="Importer un PGN dans cette base"
+        short="Importer"
+        text="wide"
+        shortcut="Ctrl+I"
+        disabled={!!task || !base}
+        onclick={() => importer.start(base, info?.name)}
+      />
       <span class="tool-sep" aria-hidden="true"></span>
-      <button class="tool labelled" onclick={() => selection && openGame(selection.id)} disabled={!selection} title="Ouvrir la partie dans une nouvelle fenêtre (Entrée)">
-        Ouvrir la partie
-      </button>
-      <button class="tool labelled" onclick={() => openGameWindow({})} title="Jouer une partie depuis la position initiale (Ctrl+N)">
-        Nouvelle partie
-      </button>
+      <ToolButton
+        icon="open"
+        label="Ouvrir la partie"
+        text="wide"
+        shortcut="Entrée"
+        title="Ouvrir la partie dans une nouvelle fenêtre"
+        disabled={!selection}
+        onclick={() => selection && openGame(selection.id)}
+      />
+      <ToolButton icon="newGame" label="Nouvelle partie" shortcut="Ctrl+N" title="Jouer une partie depuis la position initiale" onclick={() => openGameWindow({})} />
 
       {#if !playersTab}
+        <span class="tool-sep" aria-hidden="true"></span>
+        <ToolButton
+          icon="copy"
+          label={selectedCount > 1 ? `Copier les ${fmt(selectedCount)} parties` : "Copier la partie"}
+          shortcut="Ctrl+C"
+          disabled={busy || selectedCount === 0}
+          onclick={() => void copySelection()}
+        />
+        <ToolButton icon="paste" label="Coller des parties" shortcut="Ctrl+V" disabled={busy || !base} onclick={() => void paste()} />
+        <ToolButton icon="copyTo" label="Copier vers une base…" disabled={busy || selectedCount === 0} onclick={openCopyTo} />
+        <ToolButton
+          icon="export"
+          label="Exporter la sélection en PGN…"
+          disabled={busy || selectedCount === 0}
+          onclick={() => void exportPgn("selection")}
+        />
+        <ToolButton
+          icon="review"
+          label={selectedCount > 1 ? `Analyser les ${fmt(selectedCount)} parties…` : "Analyser la partie…"}
+          disabled={reviewRunning || !base || selectedCount === 0}
+          onclick={() => void openReview(activeSelection())}
+        />
+        <ToolButton
+          icon="trash"
+          label={selectedHeader?.deleted ? "Rétablir la sélection" : "Supprimer la sélection"}
+          shortcut="Suppr"
+          disabled={busy || !selectedHeader}
+          onclick={() => list?.deleteSelection()}
+        />
+        <span class="tool-sep" aria-hidden="true"></span>
+
         <label class="searchbox">
           <span class="visually-hidden">Rechercher un joueur</span>
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
@@ -845,23 +883,32 @@
           <option value="loss">Défaites uniquement</option>
           <option value="draw">Parties nulles</option>
         </select>
-        <span class="tool-sep" aria-hidden="true"></span>
-        <button class="tool labelled" onclick={() => (searchOpen = true)} disabled={!base} title="Recherche multi-critères : joueurs, tournoi, dates, Elo, ECO, position… (F3)">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11l-4.25 5v4.5l-2.5 1.25V8z" /></svg>
-          Rechercher…
-        </button>
-        <button
-          class="tool labelled"
-          onclick={searchPreview}
+        <ToolButton
+          icon="filter"
+          label="Rechercher…"
+          text="wide"
+          shortcut="F3"
+          title="Recherche multi-critères : joueurs, tournoi, dates, Elo, ECO, position…"
+          disabled={!base}
+          onclick={() => (searchOpen = true)}
+        />
+        <ToolButton
+          icon="fen"
+          label="Position"
+          text="wide"
+          shortcut="Ctrl+Maj+F"
+          title="Parties qui atteignent la position affichée dans l'aperçu, transpositions comprises"
           disabled={!previewPosition || !layout.value.showPreview}
-          title="Parties qui atteignent la position affichée dans l'aperçu, transpositions comprises (Ctrl+Maj+F)"
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 8h11M8 2.5v11" /></svg>
-          Position
-        </button>
-        <button class="tool labelled" onclick={() => (setupOpen = true)} title="Saisir une position à rechercher (Ctrl+E)">
-          Saisir…
-        </button>
+          onclick={searchPreview}
+        />
+        <ToolButton
+          icon="board"
+          label="Saisir une position à rechercher"
+          short="Saisir…"
+          text="wide"
+          shortcut="Ctrl+E"
+          onclick={() => (setupOpen = true)}
+        />
       {/if}
 
       <button class="tool push" onclick={() => (settingsOpen = true)} aria-label="Paramètres" title="Paramètres (Ctrl+,)">

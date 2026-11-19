@@ -11,6 +11,7 @@
   import ImportDialog from "$lib/components/import/ImportDialog.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
+  import ToolButton from "$lib/components/ui/ToolButton.svelte";
   import {
     addBase,
     backupBase,
@@ -501,25 +502,25 @@
   <header class="window-top">
     <MenuBar bind:this={menubar} {menus} />
     <div class="toolbar" role="toolbar" aria-label="Outils">
-      <button class="tool labelled" onclick={() => startCreate()} title="Créer une base vide dans Mes bases (Ctrl+N)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
-        Nouvelle base
-      </button>
-      <button class="tool labelled" onclick={addExisting} title="Ajouter à la liste une base située dans un autre dossier (Ctrl+O)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z" /></svg>
-        Ajouter
-      </button>
-      <button class="tool labelled" onclick={() => startCreate(true)} disabled={!!task} title="Importer un fichier PGN dans une nouvelle base (Ctrl+I)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" /></svg>
-        Importer un PGN
-      </button>
+      <ToolButton icon="plus" label="Nouvelle base" shortcut="Ctrl+N" text="wide" title="Créer une base vide dans Mes bases" onclick={() => startCreate()} />
+      <ToolButton icon="folder" label="Ajouter une base existante" short="Ajouter" text="wide" shortcut="Ctrl+O" title="Ajouter à la liste une base située dans un autre dossier" onclick={addExisting} />
+      <ToolButton icon="import" label="Importer un PGN" text="wide" shortcut="Ctrl+I" title="Importer un fichier PGN dans une nouvelle base" disabled={!!task} onclick={() => startCreate(true)} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <button class="tool labelled" onclick={() => open(selected)} disabled={!selected || selected.missing} title="Ouvrir la base choisie (Entrée)">
-        Ouvrir
-      </button>
-      <button class="tool labelled" onclick={() => openGameWindow({})} title="Jouer une partie depuis la position initiale (Ctrl+Maj+N)">
-        Nouvelle partie
-      </button>
+      <ToolButton icon="open" label="Ouvrir la base" short="Ouvrir" text="wide" shortcut="Entrée" disabled={!usable} onclick={() => open(selected)} />
+      <ToolButton icon="import" label="Importer un PGN dans cette base" disabled={!usable || !!task} onclick={() => importInto(selected)} />
+      <ToolButton
+        icon="star"
+        label="Base de référence"
+        title="Base de référence : l'arbre d'ouvertures et la zone Référence des fenêtres Partie la consultent"
+        pressed={!!selected && isReference(selected)}
+        disabled={!usable}
+        onclick={() => toggleReference(selected)}
+      />
+      <ToolButton icon="rename" label="Renommer la base" shortcut="F2" disabled={!usable} onclick={() => startRename(selected)} />
+      <ToolButton icon="backup" label="Copie de sauvegarde de la base" disabled={!usable || !!work} onclick={() => void backupSelected(selected)} />
+      <ToolButton icon="trash" label="Supprimer la base" shortcut="Maj+Suppr" disabled={!usable} onclick={() => startDelete(selected)} />
+      <span class="tool-sep" aria-hidden="true"></span>
+      <ToolButton icon="newGame" label="Nouvelle partie" text="wide" shortcut="Ctrl+Maj+N" title="Jouer une partie depuis la position initiale" onclick={() => openGameWindow({})} />
 
       <label class="searchbox">
         <span class="visually-hidden">Filtrer les bases</span>

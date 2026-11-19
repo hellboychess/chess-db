@@ -16,7 +16,8 @@
   // Échiquier SVG.
   // Jeu (`moves` fourni) : clic sur une pièce puis sur sa case d'arrivée, ou
   // glisser-déposer ; les arrivées possibles sont marquées ; une promotion
-  // propose le choix de la pièce.
+  // propose le choix de la pièce. Une pièce qui n'a qu'une seule case d'arrivée joue
+  // son coup dès qu'on clique dessus.
   // Par la case d'arrivée : un clic sur une case où une seule pièce peut aller joue
   // le coup aussitôt ; si plusieurs le peuvent, elles sont entourées et l'on glisse
   // de la case d'arrivée vers celle qui doit s'y rendre (ou on la clique ensuite).
@@ -433,6 +434,16 @@
     if (d.moved && target !== null && target !== d.from && targets.includes(target)) {
       dropped = true;
       play(d.from, target);
+    } else if (!d.moved && !d.wasSelected) {
+      // Simple clic sur une pièce qu'on vient de choisir : si elle n'a qu'une case
+      // d'arrivée, le coup est joué tout de suite (sinon la pièce reste choisie).
+      const dests = [
+        ...new Set((byFrom.get(d.from) ?? []).map((mv) => parseSquare(mv.to)).filter((s): s is Square => s !== null)),
+      ];
+      if (dests.length === 1) {
+        dropped = false;
+        play(d.from, dests[0]);
+      }
     } else if (!d.moved && d.wasSelected) {
       selected = null; // clic sur la pièce déjà choisie : on la repose
     }

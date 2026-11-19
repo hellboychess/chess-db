@@ -37,6 +37,8 @@
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
+  import ToolButton from "$lib/components/ui/ToolButton.svelte";
+  import AnnotationBar from "$lib/components/game/AnnotationBar.svelte";
   import HeaderDialog from "$lib/components/game/HeaderDialog.svelte";
   import ReviewChart, { REVIEW_CHART_H } from "$lib/components/game/ReviewChart.svelte";
   import ReviewDialog from "$lib/components/game/ReviewDialog.svelte";
@@ -71,6 +73,7 @@
     onEnginesChanged,
     onIndexProgress,
     onSaveRequest,
+    openBaseWindow,
     openGameWindow,
     pickSaveFile,
     renumbered,
@@ -85,7 +88,7 @@
   import { GameSession, blankGame } from "$lib/game/session.svelte";
   import { persistedLayout } from "$lib/layout.svelte";
   import { Zones, zoneIds, zoneTitles, type Dock, type ZoneId } from "$lib/game/zones.svelte";
-  import { MAX_ENGINE_LINES, settings } from "$lib/settings.svelte";
+  import { figurineStyle, MAX_ENGINE_LINES, settings } from "$lib/settings.svelte";
   import type {
     AnalysisEvent,
     BaseSummary,
@@ -902,6 +905,12 @@
       items: [
         ...zoneIds.map((id) => ({ label: zoneTitles[id], run: () => zones.toggle(id), checked: zones.visible(id) })),
         "separator",
+        {
+          label: "Barre des signes d'annotation",
+          run: () => (settings.annotationBar = !settings.annotationBar),
+          checked: settings.annotationBar,
+        },
+        "separator",
         { label: "Notation en colonnes", run: () => (settings.notation = "columns"), checked: settings.notation === "columns" },
         { label: "Notation en ligne", run: () => (settings.notation = "inline"), checked: settings.notation === "inline" },
         "separator",
@@ -1090,34 +1099,81 @@
   <header class="window-top">
     <MenuBar bind:this={menubar} {menus} />
     <div class="toolbar" role="toolbar" aria-label="Outils">
-      <button class="tool labelled" onclick={showHome} title="Revenir à l'accueil (liste des bases)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h8V6.5" /></svg>
-        Accueil
-      </button>
+      <ToolButton icon="home" label="Accueil" text="wide" title="Revenir à l'accueil (liste des bases)" onclick={showHome} />
+      <ToolButton
+        icon="base"
+        label="Ouvrir la base"
+        short="Base"
+        text="wide"
+        title={base ? `Ouvrir la fenêtre de la base${baseName ? ` « ${baseName} »` : ""}` : "Ouvrir la base de la partie (partie hors base)"}
+        disabled={!base}
+        onclick={() => base && void openBaseWindow(base)}
+      />
+      <ToolButton icon="up" label="Partie précédente de la base" shortcut="Page↑" disabled={!hasPrev} onclick={() => stepGame(-1)} />
+      <ToolButton icon="down" label="Partie suivante de la base" shortcut="Page↓" disabled={!hasNext} onclick={() => stepGame(1)} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <button class="tool" onclick={() => stepGame(-1)} disabled={!hasPrev} aria-label="Partie précédente de la base" title="Partie précédente de la base (Page↑)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10 8 5.5l4.5 4.5" /></svg>
-      </button>
-      <button class="tool" onclick={() => stepGame(1)} disabled={!hasNext} aria-label="Partie suivante de la base" title="Partie suivante de la base (Page↓)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6" /></svg>
-      </button>
+      <ToolButton icon="newGame" label="Nouvelle partie" shortcut="Ctrl+N" title="Nouvelle partie dans une autre fenêtre" onclick={() => openGameWindow({})} />
+      <ToolButton
+        icon="save"
+        label={session.blank ? "Enregistrer…" : "Enregistrer"}
+        text="wide"
+        shortcut="Ctrl+S"
+        title={base && currentId !== null ? "Enregistrer la partie dans sa base (la remplace)" : "Enregistrer la partie dans une base"}
+        disabled={!hasGame || saving}
+        onclick={() => void save()}
+      />
+      <ToolButton
+        icon="saveAs"
+        label="Enregistrer sous…"
+        shortcut="Ctrl+Maj+S"
+        title="Enregistrer sous : ajouter la partie à une base choisie ou nouvelle"
+        disabled={!hasGame || saving}
+        onclick={() => void openHeader("save")}
+      />
+      <ToolButton icon="header" label="En-tête de la partie…" shortcut="Ctrl+H" disabled={!hasGame} onclick={() => void openHeader("edit")} />
+      <ToolButton icon="export" label="Exporter la partie en PGN…" disabled={!hasGame} onclick={() => void exportGame()} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <button class="tool" onclick={session.flip} aria-label="Retourner l'échiquier" title="Retourner l'échiquier (F)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.5v10.5M2.5 10.5 5 13l2.5-2.5M11 13.5V3M8.5 5.5 11 3l2.5 2.5" /></svg>
-      </button>
-      <button class="tool" onclick={() => (setupOpen = true)} aria-label="Saisir une position" title="Saisir une position (Ctrl+E)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11" /></svg>
-      </button>
-      <button class="tool" onclick={copyFen} disabled={!hasGame} aria-label="Copier la position (FEN)" title="Copier la position, en FEN (Ctrl+Maj+C)">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5" /></svg>
-      </button>
+      <ToolButton icon="copy" label="Copier la partie (PGN)" shortcut="Ctrl+C" disabled={!hasGame} onclick={() => void copyGame()} />
+      <ToolButton icon="paste" label="Coller une partie (PGN)" shortcut="Ctrl+V" onclick={pasteGame} />
+      <ToolButton icon="fen" label="Copier la position (FEN)" shortcut="Ctrl+Maj+C" disabled={!hasGame} onclick={copyFen} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <button class="tool labelled" onclick={() => openGameWindow({})} title="Nouvelle partie dans une autre fenêtre (Ctrl+N)">Nouvelle partie</button>
+      <ToolButton icon="flip" label="Retourner l'échiquier" shortcut="F" onclick={session.flip} />
+      <ToolButton icon="board" label="Saisir une position…" shortcut="Ctrl+E" onclick={() => (setupOpen = true)} />
+      <ToolButton
+        icon="findPosition"
+        label="Rechercher cette position dans la base"
+        shortcut="Ctrl+Maj+F"
+        disabled={!base || !session.node}
+        onclick={searchInBase}
+      />
+      <span class="tool-sep" aria-hidden="true"></span>
+      <ToolButton
+        icon="engine"
+        label="Analyser la position"
+        short="Moteur"
+        text="wide"
+        shortcut="Alt+F2"
+        title={engineRunning ? "Arrêter le moteur" : "Lancer le moteur sur la position affichée (zone Moteur)"}
+        pressed={engineRunning}
+        onclick={toggleAnalysis}
+      />
+      <ToolButton
+        icon="review"
+        label={reviewing ? "Analyse de la partie en cours…" : "Analyser la partie…"}
+        short="Analyser la partie"
+        text="wide"
+        title={reviewing ? "Analyse de la partie en cours" : "Analyser toute la partie : courbe, bilan, imprécisions, erreurs et gaffes"}
+        disabled={!hasGame || reviewing || mainNodes.length < 2}
+        onclick={openReviewDialog}
+      />
 
       <button class="tool push" onclick={() => (settingsOpen = true)} aria-label="Paramètres" title="Paramètres (Ctrl+,)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" /></svg>
       </button>
     </div>
+    {#if settings.annotationBar}
+      <AnnotationBar {session} style={figurineStyle()} oncomment={() => notationPanel?.editComment()} />
+    {/if}
   </header>
 
   <main class="window-body zones-body" bind:clientWidth={bodyW} bind:clientHeight={bodyH}>

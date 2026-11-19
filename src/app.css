@@ -415,7 +415,24 @@ kbd {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.tool[aria-pressed="true"] {
+  background: var(--accent-subtle);
+  color: var(--text-primary);
+}
+/* Libellés « wide » (ToolButton) : cachés quand la barre est étroite, l'icône et l'infobulle restent. */
+.toolbar {
+  container-type: inline-size;
+}
+@container (max-width: 1180px) {
+  .tool.wide {
+    padding: 0 var(--space-1-5);
+  }
+  .tool.wide .tool-label {
+    display: none;
+  }
+}
 .tool-sep {
+  flex: none;
   width: 1px;
   height: 18px;
   margin: 0 var(--space-1-5);

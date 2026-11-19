@@ -297,6 +297,19 @@ export type VerifyReport = {
   elapsedMs: number;
 };
 
+/**
+ * Recherche de doublons (fenêtre Base). `marked` : numéros des parties à marquer
+ * (croissants) ; `keptSeveral` : groupes où plusieurs versions annotées différentes sont gardées.
+ * Rien n'est modifié : le marquage se fait ensuite par `setGamesDeleted`.
+ */
+export type DuplicateScan = {
+  games: number;
+  groups: number;
+  marked: number[];
+  keptSeveral: number;
+  elapsedMs: number;
+};
+
 // --- Joueurs (onglet Joueurs de la fenêtre Base) ---
 
 export type PlayerSortKey = "name" | "games" | "maxElo" | "firstYear" | "lastYear";

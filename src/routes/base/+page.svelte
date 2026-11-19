@@ -24,6 +24,7 @@
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
   import SetupDialog from "$lib/components/shell/SetupDialog.svelte";
   import MaintenanceDialog from "$lib/components/shell/MaintenanceDialog.svelte";
+  import DuplicatesDialog from "$lib/components/shell/DuplicatesDialog.svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
   import ContextMenu from "$lib/components/ui/ContextMenu.svelte";
@@ -183,6 +184,7 @@
   let previewPosition = $state<{ fen: string; label: string } | null>(null);
   let setupOpen = $state(false);
   let maintenanceOpen = $state(false);
+  let duplicatesOpen = $state(false);
   /** Compactage, copie de sauvegarde ou restauration en cours (barre d'état). */
   let maintenanceStatus = $state("");
   const MAINTENANCE_STEPS: Record<string, string> = {
@@ -655,6 +657,7 @@
         "separator",
         { label: "Copie de sauvegarde de la base…", run: () => void backupNow(), disabled: busy || !base },
         { label: "Maintenance (vérifier, compacter, restaurer)…", run: () => (maintenanceOpen = true), disabled: !base },
+        { label: "Rechercher les doublons…", run: () => (duplicatesOpen = true), disabled: busy || !base || !info?.games },
         "separator",
         { label: "Paramètres…", shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
         "separator",
@@ -1038,6 +1041,17 @@
     previewVersion++;
     list?.refresh();
     if (query.position) query = { ...query, position: null };
+  }}
+/>
+<DuplicatesDialog
+  bind:open={duplicatesOpen}
+  {base}
+  name={info?.name}
+  onchanged={() => {
+    previewVersion++;
+    list?.refresh();
+    playerList?.refresh();
+    playerPanel?.refresh();
   }}
 />
 <SearchDialog

@@ -24,6 +24,7 @@ import type {
   ClipboardGame,
   CopyReport,
   DatabaseInfo,
+  DuplicateScan,
   EngineConfig,
   EngineInfo,
   ExportReport,
@@ -379,6 +380,18 @@ export async function verifyBase(base: string, onProgress: (p: IndexProgress) =>
   } finally {
     stop();
   }
+}
+
+/** Recherche les doublons de la base (ne modifie rien : voir `setGamesDeleted` pour marquer). */
+export async function findDuplicates(base: string): Promise<DuplicateScan> {
+  if (inTauri) return invoke<DuplicateScan>("find_duplicates", { base });
+  return (await mock()).findDuplicates(base);
+}
+
+/** Avancement de la recherche de doublons (même forme que la vérification). */
+export async function onDuplicatesProgress(handler: (p: IndexProgress) => void): Promise<() => void> {
+  if (inTauri) return on<IndexProgress>("duplicates-progress", handler);
+  return (await mock()).onDuplicatesProgress(handler);
 }
 
 // --- Entretien des bases : compactage, sauvegarde, restauration, renommer, supprimer ---

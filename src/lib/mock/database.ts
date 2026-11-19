@@ -6,6 +6,7 @@
 import type {
   BackupInfo,
   BaseSummary,
+  DuplicateScan,
   CompactEstimate,
   CompactReport,
   Cadence,
@@ -494,6 +495,30 @@ export async function verifyBase(path: string, onProgress: (p: IndexProgress) =>
       : "Index des positions absent ou périmé : non contrôlé (il sera reconstruit).",
     elapsedMs: 2000,
   };
+}
+
+const duplicateListeners = new Set<(p: IndexProgress) => void>();
+export async function onDuplicatesProgress(handler: (p: IndexProgress) => void): Promise<() => void> {
+  duplicateListeners.add(handler);
+  return () => duplicateListeners.delete(handler);
+}
+
+/**
+ * Simule la recherche de doublons en 1,5 s : une partie sur 40 environ (non supprimée)
+ * est marquée, de façon déterministe ; quelques groupes gardent plusieurs versions annotées.
+ */
+export async function findDuplicates(path: string): Promise<DuplicateScan> {
+  const examined = all(path).filter((g) => !g.deleted && g.plycount > 0);
+  const total = examined.length;
+  for (let i = 0; i <= 10; i++) {
+    const done = Math.round((total * i) / 10);
+    duplicateListeners.forEach((h) => h({ base: path, done, total, finished: false }));
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  duplicateListeners.forEach((h) => h({ base: path, done: total, total, finished: true }));
+  const marked = examined.filter((g) => (Math.imul(g.id + 3, 2654435761) >>> 0) % 40 === 0).map((g) => g.id);
+  const groups = Math.round(marked.length * 0.9);
+  return { games: total, groups, marked, keptSeveral: Math.floor(groups / 12), elapsedMs: 1500 };
 }
 
 export async function searchPosition(path: string, fen: string): Promise<PositionSearch> {

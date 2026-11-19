@@ -1,5 +1,8 @@
 // Types des données renvoyées par les commandes Tauri (voir src-tauri/src/commands.rs).
 
+/** Cadence de jeu d'une partie (longue = `classical`, aussi quand elle est inconnue). */
+export type Cadence = "classical" | "rapid" | "blitz";
+
 export type GameHeader = {
   id: number;
   white: string;
@@ -22,6 +25,8 @@ export type GameHeader = {
   hasError: boolean;
   /** Colonne VCS : symboles (1), variantes (2), commentaires (4). */
   annotations: number;
+  /** Cadence, lue dans le tag TimeControl ; longue si inconnue. */
+  cadence: Cadence;
   /** Partie supprimée : barrée dans la liste, retirée au compactage. */
   deleted?: boolean;
 };
@@ -122,6 +127,10 @@ export type GameQuery = {
   /** `white` et `black` désignent les deux joueurs, quelle que soit leur couleur. */
   ignoreColors?: boolean;
   result?: ResultFilter | null;
+  /** Cadences retenues ; vide ou les trois : pas de filtre. */
+  cadences?: Cadence[];
+  /** Masquer les parties qui répondent aux critères : la liste garde les autres (sans effet sans critère). */
+  invert?: boolean;
   /** Dates AAAAMMJJ, bornes comprises (mois ou jour inconnu : 00) ; date inconnue exclue. */
   dateMin?: number | null;
   dateMax?: number | null;

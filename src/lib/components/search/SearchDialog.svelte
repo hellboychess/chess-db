@@ -1,15 +1,18 @@
 <script lang="ts">
   // Fenêtre Rechercher (recherche multi-critères) de la fenêtre Base : joueurs
   // (couleurs ignorées au besoin), tournoi, lieu, résultat, dates, Elo, codes ECO,
-  // longueur, position et parties annotées. Tous les critères se combinent ; la
-  // liste de la base ne garde que les parties qui les remplissent tous.
+  // longueur, position, cadence et parties annotées. Tous les critères se combinent ; la
+  // liste de la base ne garde que les parties qui les remplissent tous (ou, avec
+  // « Masquer les parties trouvées », celles qui ne les remplissent pas).
   // Les recherches lancées d'ici sont gardées (recherches récentes).
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import SetupDialog from "$lib/components/shell/SetupDialog.svelte";
   import NameField from "./NameField.svelte";
-  import type { EloMode, GameQuery, ResultFilter } from "$lib/chess/types";
+  import type { Cadence, EloMode, GameQuery, ResultFilter } from "$lib/chess/types";
   import {
+    CADENCE_LABELS,
+    CADENCES,
     criteriaOf,
     describe,
     ecoNumber,
@@ -59,7 +62,9 @@
   let eco = $state("");
   let movesMin = $state("");
   let movesMax = $state("");
+  let cadenceOn = $state<Record<Cadence, boolean>>({ blitz: true, rapid: true, classical: true });
   let annotated = $state(false);
+  let invert = $state(false);
   let position = $state<Position | null>(null);
 
   let recent = $state<RecentSearch[]>([]);
@@ -83,6 +88,10 @@
     movesMin = c.pliesMin == null ? "" : String(movesFromPliesMin(c.pliesMin));
     movesMax = c.pliesMax == null ? "" : String(movesFromPliesMax(c.pliesMax));
     annotated = !!c.annotated;
+    // Pas de cadences données : les trois cochées (pas de filtre).
+    const cad = c.cadences?.length ? c.cadences : CADENCES;
+    for (const k of CADENCES) cadenceOn[k] = cad.includes(k);
+    invert = !!c.invert;
     position = c.position ? { fen: c.position, label: label || "position saisie" } : null;
   }
 
@@ -145,6 +154,14 @@
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
 
+  // Au moins une cadence reste cochée : décocher la dernière est refusé (case désactivée).
+  const cadenceCount = $derived(CADENCES.filter((k) => cadenceOn[k]).length);
+  /** Cadences retenues ; vide quand les trois le sont (pas de filtre). */
+  function cadenceList(): Cadence[] {
+    const on = CADENCES.filter((k) => cadenceOn[k]);
+    return on.length === CADENCES.length ? [] : on;
+  }
+
   function criteria(): SearchCriteria {
     return {
       white: white.trim(),
@@ -164,6 +181,8 @@
       pliesMax: parsed.movesMax == null ? null : pliesFromMovesMax(parsed.movesMax),
       annotated,
       position: position?.fen ?? null,
+      cadences: cadenceList(),
+      invert,
     };
   }
 
@@ -298,6 +317,17 @@
     {#if submitted && errors.moves}<p class="error">{errors.moves}</p>{/if}
 
     <div class="row">
+      <span class="label">Cadence</span>
+      <div class="line">
+        {#each CADENCES as k (k)}
+          <label class="check" title={cadenceOn[k] && cadenceCount === 1 ? "Au moins une cadence reste cochée" : undefined}>
+            <input type="checkbox" bind:checked={cadenceOn[k]} disabled={cadenceOn[k] && cadenceCount === 1} /> {CADENCE_LABELS[k]}
+          </label>
+        {/each}
+      </div>
+    </div>
+
+    <div class="row">
       <span class="label">Position</span>
       <div class="line">
         <span class="position grow" title={position ? "Parties qui atteignent cette position (60 premiers demi-coups), transpositions comprises" : ""}>
@@ -316,6 +346,11 @@
     <div class="row">
       <span></span>
       <label class="check"><input type="checkbox" bind:checked={annotated} /> Parties annotées seulement (variantes, commentaires ou symboles)</label>
+    </div>
+
+    <div class="row">
+      <span></span>
+      <label class="check" title="Montre toutes les parties sauf celles qui répondent aux critères"><input type="checkbox" bind:checked={invert} /> Masquer les parties trouvées</label>
     </div>
 
     <div class="row foot">

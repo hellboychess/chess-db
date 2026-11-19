@@ -8,6 +8,7 @@ import type {
   BaseSummary,
   CompactEstimate,
   CompactReport,
+  Cadence,
   MaintenanceProgress,
   ClipboardGame,
   CopyReport,
@@ -117,6 +118,7 @@ function all(path: string): GameHeader[] {
   const pick = <T>(a: T[]) => a[Math.floor(r() * a.length)];
   const games = Array.from({ length: base.games }, (_, id): GameHeader => {
     const year = 1990 + Math.floor(r() * 36);
+    // (la cadence ne tire pas au sort : elle se déduit du tournoi ou de l'id)
     const unknownDay = r() < 0.05;
     const month = 1 + Math.floor(r() * 12);
     const day = 1 + Math.floor(r() * 28);
@@ -127,7 +129,7 @@ function all(path: string): GameHeader[] {
     const elo = () => (r() < 0.04 ? 0 : 1800 + Math.floor(r() * 1000));
     const opening = pick(OPENINGS);
     const ecoDeduced = r() < 0.1;
-    return {
+    const header = {
       id,
       white,
       black,
@@ -147,6 +149,7 @@ function all(path: string): GameHeader[] {
       // Une partie sur douze environ est annotée (sans toucher au tirage des autres champs).
       annotations: (Math.imul(id + 1, 2654435761) >>> 0) % 12 === 0 ? 1 + (id % 7) : 0,
     };
+    return { ...header, cadence: cadenceOf(id, header.event) };
   });
   generated.set(path, games);
   return games;
@@ -232,7 +235,20 @@ function advancedOk(g: GameHeader, q: GameQuery): boolean {
 function isFiltered(q: GameQuery): boolean {
   const text = [q.player, q.white, q.black, q.event, q.site].some((s) => s?.trim());
   const range = [q.dateMin, q.dateMax, q.eloMin, q.eloMax, q.ecoMin, q.ecoMax, q.pliesMin, q.pliesMax].some((v) => v != null);
-  return text || range || q.playerId != null || q.eventId != null || !!q.annotated || !!q.position || !!q.result;
+  return text || range || q.playerId != null || q.eventId != null || !!q.annotated || !!q.position || !!q.result || cadenceSet(q) !== null;
+}
+
+/** Cadences retenues, ou `null` sans filtre (aucune cadence ou les trois). */
+function cadenceSet(q: GameQuery): Set<Cadence> | null {
+  return q.cadences && q.cadences.length > 0 && q.cadences.length < 3 ? new Set(q.cadences) : null;
+}
+
+/** Cadence fictive : d'après le nom du tournoi s'il le dit, sinon selon l'id (environ 60 % longues, 20 % rapides, 20 % blitz). */
+function cadenceOf(id: number, event: string): Cadence {
+  if (/blitz/i.test(event)) return "blitz";
+  if (/rapid/i.test(event)) return "rapid";
+  const x = (Math.imul(id + 5, 2246822519) >>> 0) % 10;
+  return x < 6 ? "classical" : x < 8 ? "rapid" : "blitz";
 }
 
 export async function suggestNames(path: string, kind: NameKind, text: string, limit: number): Promise<NameSuggestion[]> {
@@ -268,20 +284,23 @@ function run(path: string, q: GameQuery): GameHeader[] {
   const pname = pid === null ? null : (players[pid - 1] ?? "");
   const events = eventIds(path);
   const eid = q.eventId ?? null;
-  let rows = all(path).filter(
-    (g) =>
-      (pname === null || g.white === pname || g.black === pname) &&
-      (eid === null || (events.get(g.event) ?? 0) === eid) &&
-      (!q.annotated || g.annotations > 0) &&
-      (!q.hideDeleted || !g.deleted) &&
-      (!q.position || positionOk(g, q.position)) &&
-      outcomeOk(g, q, player, pname) &&
-      (!player || fold(g.white).includes(player) || fold(g.black).includes(player)) &&
-      (!event || fold(g.event).includes(event)) &&
-      (!site || fold(g.site).includes(site)) &&
-      colorsOk(g) &&
-      advancedOk(g, q),
-  );
+  const cadences = cadenceSet(q);
+  const matches = (g: GameHeader) =>
+    (pname === null || g.white === pname || g.black === pname) &&
+    (eid === null || (events.get(g.event) ?? 0) === eid) &&
+    (!q.annotated || g.annotations > 0) &&
+    (!q.position || positionOk(g, q.position)) &&
+    outcomeOk(g, q, player, pname) &&
+    (!player || fold(g.white).includes(player) || fold(g.black).includes(player)) &&
+    (!event || fold(g.event).includes(event)) &&
+    (!site || fold(g.site).includes(site)) &&
+    colorsOk(g) &&
+    (!cadences || cadences.has(g.cadence)) &&
+    advancedOk(g, q);
+  // Masquer les parties trouvées : la liste garde les autres (sans effet sans critère).
+  // Les parties supprimées masquées le restent dans les deux cas.
+  const inverted = !!q.invert && isFiltered(q);
+  let rows = all(path).filter((g) => (!q.hideDeleted || !g.deleted) && matches(g) !== inverted);
   const k = keyOf[q.sort ?? "id"];
   const dir = q.descending ? -1 : 1;
   rows = rows

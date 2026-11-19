@@ -2,7 +2,7 @@
 // codes ECO, longueur), résumé lisible d'une recherche et recherches récentes
 // (gardées dans le navigateur de l'app, communes à toutes les bases).
 
-import type { EloMode, GameQuery, ResultFilter } from "$lib/chess/types";
+import type { Cadence, EloMode, GameQuery, ResultFilter } from "$lib/chess/types";
 
 // --- Codes ECO (1 = A00 … 500 = E99) ---
 
@@ -112,9 +112,19 @@ export const SEARCH_FIELDS = [
   "pliesMax",
   "annotated",
   "position",
+  "cadences",
+  "invert",
 ] as const satisfies readonly (keyof GameQuery)[];
 
 export type SearchCriteria = Pick<GameQuery, (typeof SEARCH_FIELDS)[number]>;
+
+/** Cadences dans l'ordre d'affichage. */
+export const CADENCES: Cadence[] = ["blitz", "rapid", "classical"];
+export const CADENCE_LABELS: Record<Cadence, string> = {
+  blitz: "Blitz",
+  rapid: "Rapide",
+  classical: "Longue",
+};
 
 /** Critères vides : toutes les parties. */
 export function emptyCriteria(): Required<SearchCriteria> {
@@ -136,6 +146,8 @@ export function emptyCriteria(): Required<SearchCriteria> {
     pliesMax: null,
     annotated: false,
     position: null,
+    cadences: [],
+    invert: false,
   };
 }
 
@@ -148,8 +160,13 @@ export function criteriaOf(q: GameQuery): Required<SearchCriteria> {
 /** Au moins un critère de la fenêtre Rechercher est donné. */
 export function hasCriteria(q: GameQuery): boolean {
   const c = criteriaOf(q);
+  // Une cadence filtre seulement si certaines (pas aucune, pas les trois) sont retenues.
+  if (c.cadences.length > 0 && c.cadences.length < CADENCES.length) return true;
   const e = emptyCriteria();
-  return SEARCH_FIELDS.some((k) => k !== "eloMode" && k !== "ignoreColors" && (typeof c[k] === "string" ? !!(c[k] as string).trim() : c[k] !== e[k]));
+  // `invert` ne compte pas seul : il n'a d'effet que sur les autres critères.
+  return SEARCH_FIELDS.some(
+    (k) => k !== "eloMode" && k !== "ignoreColors" && k !== "cadences" && k !== "invert" && (typeof c[k] === "string" ? !!(c[k] as string).trim() : c[k] !== e[k]),
+  );
 }
 
 export const RESULT_LABELS: Record<ResultFilter, string> = {
@@ -201,8 +218,12 @@ export function describe(q: GameQuery, positionLabel = ""): string[] {
     const z = c.pliesMax == null ? "" : String(movesFromPliesMax(c.pliesMax));
     out.push(range(a, z, " coups"));
   }
+  if (c.cadences.length > 0 && c.cadences.length < CADENCES.length) {
+    out.push(CADENCES.filter((k) => c.cadences.includes(k)).map((k) => CADENCE_LABELS[k]).join(", "));
+  }
   if (c.annotated) out.push("Annotées");
   if (c.position) out.push(`Position : ${positionLabel || "saisie"}`);
+  if (c.invert && hasCriteria(q)) out.push("(parties trouvées masquées)");
   return out;
 }
 

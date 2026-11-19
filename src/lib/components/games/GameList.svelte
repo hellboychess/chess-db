@@ -507,7 +507,15 @@
             class:active={i === selected}
             class:odd={i % 2 === 1}
             class:deleted={!!g?.deleted}
-            title={g?.deleted ? "Partie supprimée : elle disparaîtra au compactage de la base (Suppr pour la rétablir)" : undefined}
+            class:rapid={g?.cadence === "rapid"}
+            class:blitz={g?.cadence === "blitz"}
+            title={g?.deleted
+              ? "Partie supprimée : elle disparaîtra au compactage de la base (Suppr pour la rétablir)"
+              : g?.cadence === "rapid"
+                ? "Rapide"
+                : g?.cadence === "blitz"
+                  ? "Blitz"
+                  : undefined}
             style:transform="translateY({i * ROW_H - offsetY}px)"
             onclick={(e) => (select(i, e.shiftKey ? "extend" : e.ctrlKey || e.metaKey ? "toggle" : "one"), grid.focus({ preventScroll: true }))}
             ondblclick={() => open(i)}
@@ -721,11 +729,25 @@
   .row.odd {
     background: var(--bg-surface);
   }
+  /* Cadence rapide : fond à peine teinté ; blitz : texte estompé. Sélection, survol et
+     partie supprimée gardent leur lisibilité (déclarés après, ils l'emportent). */
+  .row.rapid {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .row.blitz .cell {
+    opacity: 0.6;
+  }
   .row:hover {
     background: var(--bg-hover);
   }
   .row.selected {
     background: var(--bg-selected);
+  }
+  .row.blitz:hover .cell,
+  .row.blitz.selected .cell,
+  .row.blitz.active .cell,
+  .row.blitz.deleted .cell {
+    opacity: 1;
   }
   /* Partie supprimée : barrée et estompée, comme dans ChessBase. */
   .row.deleted .cell {

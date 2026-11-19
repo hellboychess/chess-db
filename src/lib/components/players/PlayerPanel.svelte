@@ -3,7 +3,7 @@
   // ses tournois (parties, score) et ses parties, dans deux zones séparées par
   // une barre déplaçable. Choisir un tournoi restreint la liste à ses parties.
   import { untrack } from "svelte";
-  import GameList from "$lib/components/games/GameList.svelte";
+  import GameList, { type MenuTarget } from "$lib/components/games/GameList.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
   import { getPlayer } from "$lib/api";
   import type { GameQuery, PlayerDetail, PlayerEvent, PlayerRow, Score } from "$lib/chess/types";
@@ -19,7 +19,7 @@
     onselect?: (id: number, index: number) => void;
     onopen?: (id: number) => void;
     /** Clic droit sur une partie du joueur (voir GameList). */
-    onmenu?: (x: number, y: number) => void;
+    onmenu?: (x: number, y: number, target?: MenuTarget) => void;
   };
   let { base, player, eventsHeight = $bindable(), defaultEventsHeight, rowHeight = 22, onselect, onopen, onmenu }: Props = $props();
 

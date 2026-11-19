@@ -115,6 +115,8 @@ export type GameQuery = {
   playerId?: number | null;
   /** Parties d'un tournoi précis (identifiant de la fiche d'un joueur). */
   eventId?: number | null;
+  /** Parties d'une édition précise d'un tournoi (onglet Tournois). */
+  tournament?: TournamentKey | null;
   /** Parties annotées seulement (variantes, commentaires ou symboles). */
   annotated?: boolean;
   /** Ne pas montrer les parties supprimées (réglage de la fenêtre Base). */
@@ -351,6 +353,44 @@ export type PlayerDetail = {
   /** Du plus récent au plus ancien. */
   events: PlayerEvent[];
 };
+
+// --- Tournois (onglet Tournois de la fenêtre Base) ---
+
+/**
+ * Un tournoi : nom (identifiant) et édition. L'édition est l'année (`2023`, 0 si inconnue),
+ * ou la date de la première partie (`20231228`) d'une édition à cheval sur deux années.
+ */
+export type TournamentKey = { event: number; edition: number };
+
+export type TournamentSortKey = "name" | "year" | "site" | "games" | "averageElo";
+
+/** Filtre (sous-chaîne du nom du tournoi ou du lieu) et tri de la liste des tournois. */
+export type TournamentQuery = { name?: string; sort?: TournamentSortKey; descending?: boolean };
+
+export type TournamentRow = {
+  key: TournamentKey;
+  name: string;
+  /** « 2023 », « 2023/24 », vide si l'année est inconnue. */
+  year: string;
+  site: string;
+  games: number;
+  /** Moyenne des Elo connus (0 : aucun). */
+  averageElo: number;
+  /** `AAAA.MM.JJ`, `????.??.??` si inconnue. */
+  firstDate: string;
+  lastDate: string;
+};
+
+export type TournamentsPage = { total: number; offset: number; tournaments: TournamentRow[] };
+
+/** Ce qu'on envoie dans la base temporaire « Presse-papiers ». */
+export type ClipboardSource =
+  | { kind: "tournament"; key: TournamentKey }
+  | { kind: "tournamentOf"; game: number }
+  | { kind: "player"; id: number }
+  | { kind: "playerOf"; game: number; white: boolean };
+
+export type ClipboardBaseReport = { path: string; name: string; games: number };
 
 /** Évènement `import-progress` (toutes les 4096 parties et à la fin). */
 export type ImportProgress = {

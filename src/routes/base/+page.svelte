@@ -14,10 +14,11 @@
   // Ctrl+V colle à la fin de la base les parties copiées ou un PGN copié ailleurs.
   import { goto } from "$app/navigation";
   import { onMount } from "svelte";
-  import GameList from "$lib/components/games/GameList.svelte";
+  import GameList, { type MenuTarget } from "$lib/components/games/GameList.svelte";
   import PreviewPanel from "$lib/components/game/PreviewPanel.svelte";
   import PlayerList from "$lib/components/players/PlayerList.svelte";
   import PlayerPanel from "$lib/components/players/PlayerPanel.svelte";
+  import TournamentList from "$lib/components/tournaments/TournamentList.svelte";
   import ImportDialog from "$lib/components/import/ImportDialog.svelte";
   import MenuBar, { type Menu, type MenuItem } from "$lib/components/shell/MenuBar.svelte";
   import { windowMenu } from "$lib/windowMenu.svelte";
@@ -60,16 +61,38 @@
     showHome,
     suggestedBackupPath,
     windowParams,
+    clipboardBasePath,
+    fillClipboardBase,
+    openBaseWindow,
   } from "$lib/api";
   import { persistedLayout } from "$lib/layout.svelte";
   import { rowHeight, settings } from "$lib/settings.svelte";
-  import type { DatabaseInfo, Game, GameHeader, GameQuery, GameSelection, PlayerRow, ResultScore } from "$lib/chess/types";
+  import type {
+    ClipboardSource,
+    DatabaseInfo,
+    Game,
+    GameHeader,
+    GameQuery,
+    GameSelection,
+    PlayerRow,
+    ResultScore,
+    TournamentRow,
+  } from "$lib/chess/types";
   import { onPositionSearch, takePositionSearch } from "$lib/positionSearch";
   import SearchDialog from "$lib/components/search/SearchDialog.svelte";
   import { describe, isFiltered, rememberSearch, withoutFilters, type SearchCriteria } from "$lib/search";
 
   const fmt = (n: number) => n.toLocaleString("fr-FR");
-  const defaults = { previewWidth: 340, showPreview: true, playersTab: false, playersWidth: 400, eventsHeight: 200 };
+  type Tab = "games" | "players" | "tournaments";
+  const TABS: Tab[] = ["games", "players", "tournaments"];
+  const defaults = {
+    previewWidth: 340,
+    showPreview: true,
+    tab: "games" as string,
+    playersWidth: 400,
+    tournamentsWidth: 680,
+    eventsHeight: 200,
+  };
   const layout = persistedLayout("base", defaults);
 
   // --- Base affichée ---
@@ -141,6 +164,8 @@
         list?.refresh();
         playerList?.refresh();
         playerPanel?.refresh();
+        tournamentList?.refresh();
+        tournamentGames?.refresh();
       }
     });
     return () => {
@@ -165,7 +190,7 @@
   });
 
   async function applySearch(criteria: SearchCriteria, label: string) {
-    showTab(false);
+    showTab("games");
     if (criteria.position && !info?.positionIndex) {
       await ensureIndex();
       if (!info?.positionIndex) return;
@@ -232,7 +257,7 @@
   }
 
   async function searchPosition(fen: string, label: string) {
-    showTab(false);
+    showTab("games");
     if (!info?.positionIndex) {
       await ensureIndex();
       if (!info?.positionIndex) return;
@@ -260,20 +285,98 @@
   let task = $state("");
 
   // --- Onglets ---
-  const playersTab = $derived(layout.value.playersTab);
-  // L'onglet Joueurs n'est construit qu'à sa première ouverture (statistiques calculées à ce moment).
+  const tab = $derived<Tab>(TABS.includes(layout.value.tab as Tab) ? (layout.value.tab as Tab) : "games");
+  const gamesTab = $derived(tab === "games");
+  const playersTab = $derived(tab === "players");
+  const tournamentsTab = $derived(tab === "tournaments");
+  // Les onglets Joueurs et Tournois ne sont construits qu'à leur première ouverture
+  // (statistiques calculées à ce moment).
   let playersVisited = $state(false);
+  let tournamentsVisited = $state(false);
   $effect(() => {
     if (playersTab) playersVisited = true;
+    if (tournamentsTab) tournamentsVisited = true;
   });
-  const showTab = (players: boolean) => (layout.value.playersTab = players);
+  const showTab = (t: Tab) => (layout.value.tab = t);
 
   /** Flèches gauche / droite entre les onglets (motif ARIA « tabs »). */
   function tabKey(e: KeyboardEvent) {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    showTab(!playersTab);
-    document.getElementById(layout.value.playersTab ? "tab-players" : "tab-games")?.focus();
+    const next = TABS[(TABS.indexOf(tab) + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+    showTab(next);
+    document.getElementById(`tab-${next}`)?.focus();
+  }
+
+  // --- Onglet Tournois ---
+  let tournamentList = $state<TournamentList>();
+  let tournamentGames = $state<GameList>();
+  let tournament = $state.raw<TournamentRow | null>(null);
+  let tournamentQuery = $state<GameQuery>({ sort: "date" });
+  let tournamentTimer: ReturnType<typeof setTimeout> | undefined;
+  function onSelectTournament(t: TournamentRow) {
+    clearTimeout(tournamentTimer);
+    // Petite attente : en maintenant ↓ dans la liste, seul le dernier tournoi est chargé.
+    tournamentTimer = setTimeout(() => {
+      const same = tournament && tournament.key.event === t.key.event && tournament.key.edition === t.key.edition;
+      if (!same) {
+        tournament = t;
+        selections.tournaments = null;
+        tournamentQuery = { ...tournamentQuery, tournament: t.key };
+      }
+    }, 60);
+  }
+  $effect(() => {
+    const hide = settings.hideDeleted;
+    if (!!tournamentQuery.hideDeleted !== hide) tournamentQuery = { ...tournamentQuery, hideDeleted: hide };
+  });
+  /** Dates d'un tournoi, du premier au dernier jour connus (JJ.MM.AAAA). */
+  function tournamentDates(t: TournamentRow): string {
+    const d = (s: string) =>
+      s
+        .split(".")
+        .filter((p) => p && !p.includes("?"))
+        .reverse()
+        .join(".");
+    const [a, b] = [d(t.firstDate), d(t.lastDate)];
+    return a && b && a !== b ? `${a} – ${b}` : a || b;
+  }
+  /** Nom d'un tournoi avec son année, sauf si le nom la contient déjà (« Rilton Cup 2022-23 »). */
+  function tournamentLabel(t: TournamentRow): string {
+    const first = Number(t.year.slice(0, 4));
+    const years = t.year.includes("/") ? [first, first + 1] : [first];
+    return !t.year || years.some((y) => t.name.includes(String(y))) ? t.name : `${t.name} ${t.year}`;
+  }
+  let tournamentMenu = $state<{ x: number; y: number; row: TournamentRow } | null>(null);
+
+  // --- Base temporaire « Presse-papiers » ---
+  let clipboardPath = $state("");
+  onMount(() => {
+    clipboardBasePath()
+      .then((p) => (clipboardPath = p))
+      .catch(() => {});
+  });
+  const isClipboard = $derived(!!base && !!clipboardPath && base === clipboardPath);
+  /** Remplace le contenu du presse-papiers (tournoi, joueur) et ouvre sa fenêtre. */
+  async function sendToClipboard(source: ClipboardSource) {
+    if (!base || busy) return;
+    task = "Envoi dans le presse-papiers…";
+    try {
+      const r = await fillClipboardBase(base, source);
+      task = "";
+      if (r.path !== base) say(`${plural(r.games, "partie")} envoyée${r.games > 1 ? "s" : ""} dans le presse-papiers`);
+      await openBaseWindow(r.path);
+    } catch (e) {
+      alert("Envoi dans le presse-papiers impossible", e);
+    } finally {
+      task = "";
+    }
+  }
+  /** Presse-papiers : toutes ses parties copiées dans une base choisie ou nouvelle. */
+  function saveClipboardAs() {
+    copyToSel = { query: { hideDeleted: true }, ranges: null };
+    copyToWhat = info ? `les ${plural(info.games, "partie")} du presse-papiers` : "les parties du presse-papiers";
+    copyToOpen = true;
   }
 
   // --- Onglet Joueurs ---
@@ -295,13 +398,13 @@
   // --- Aperçu de la partie sélectionnée (celle de l'onglet affiché) ---
   type Selection = { id: number; index: number };
   let list = $state<GameList>();
-  let selections = $state<{ games: Selection | null; players: Selection | null }>({ games: null, players: null });
-  const selection = $derived(playersTab ? selections.players : selections.games);
+  let selections = $state<Record<Tab, Selection | null>>({ games: null, players: null, tournaments: null });
+  const selection = $derived(selections[tab]);
   /** En-tête de la partie sélectionnée dans l'onglet Parties (supprimée ou non). */
   let selectedHeader = $state.raw<GameHeader | null>(null);
-  const onSelect = (tab: "games" | "players") => (id: number, index: number, header?: GameHeader) => {
-    selections[tab] = { id, index };
-    if (tab === "games") selectedHeader = header ?? null;
+  const onSelect = (t: Tab) => (id: number, index: number, header?: GameHeader) => {
+    selections[t] = { id, index };
+    if (t === "games") selectedHeader = header ?? null;
   };
 
   // --- Suppression (Suppr) : les parties restent barrées jusqu'au compactage ---
@@ -341,7 +444,8 @@
 
   /** Parties sélectionnées dans la liste de l'onglet affiché (Parties, ou parties du joueur). */
   function activeSelection(): GameSelection | null {
-    return (playersTab ? playerPanel?.getSelection() : list?.getSelection()) ?? null;
+    const active = playersTab ? playerPanel : tournamentsTab ? tournamentGames : list;
+    return active?.getSelection() ?? null;
   }
   /** Nombre de parties d'une sélection (toute la liste : `total`). */
   const countOf = (sel: GameSelection | null) =>
@@ -463,9 +567,11 @@
   const previewMessage = $derived(
     previewError
       ? `Impossible de lire la partie : ${previewError}`
-      : playersTab
-        ? !player
-          ? "Choisissez un joueur."
+      : playersTab || tournamentsTab
+        ? !(playersTab ? player : tournament)
+          ? playersTab
+            ? "Choisissez un joueur."
+            : "Choisissez un tournoi."
           : !preview
             ? "Chargement…"
             : ""
@@ -488,6 +594,8 @@
   function focusSearch() {
     if (playersTab) {
       playerList?.focusFilter();
+    } else if (tournamentsTab) {
+      tournamentList?.focusFilter();
     } else {
       search?.focus();
       search?.select();
@@ -599,7 +707,7 @@
   }
 
   // --- Menu contextuel des listes de parties ---
-  let gameMenu = $state<{ x: number; y: number } | null>(null);
+  let gameMenu = $state<{ x: number; y: number; target?: MenuTarget } | null>(null);
   let copyToOpen = $state(false);
   let copyToSel = $state.raw<GameSelection | null>(null);
   let copyToWhat = $state("");
@@ -614,12 +722,35 @@
   const gameMenuEntries = $derived.by((): MenuItem[] => {
     const n = gameMenu ? countOf(activeSelection()) : 0;
     const several = n > 1;
-    const header = playersTab ? null : selectedHeader;
+    const header = gamesTab ? selectedHeader : null;
+    // Clic droit sur un nom : ses parties (joueur, avec les deux couleurs) ou celles du
+    // tournoi, envoyées dans le presse-papiers. Touche Menu : les trois.
+    const t = gameMenu?.target;
+    const known = (s: string) => !!s && s !== "?";
+    const clip: MenuItem[] = [];
+    if (t && known(t.header.event) && (t.column === "event" || t.column === null)) {
+      clip.push({
+        label: `Tournoi « ${t.header.event} » dans le presse-papiers`,
+        run: () => void sendToClipboard({ kind: "tournamentOf", game: t.header.id }),
+        disabled: busy,
+      });
+    }
+    for (const white of [true, false]) {
+      const name = white ? t?.header.white : t?.header.black;
+      if (t && name && known(name) && (t.column === (white ? "white" : "black") || t.column === null)) {
+        clip.push({
+          label: `Parties de « ${name} » dans le presse-papiers`,
+          run: () => void sendToClipboard({ kind: "playerOf", game: t.header.id, white }),
+          disabled: busy,
+        });
+      }
+    }
     return [
+      ...(clip.length ? ([...clip, "separator"] as MenuItem[]) : []),
       { label: "Ouvrir la partie", shortcut: "Entrée", run: () => selection && openGame(selection.id), disabled: !selection },
       "separator",
-      { label: several ? `Copier les ${fmt(n)} parties` : "Copier la partie", shortcut: playersTab ? undefined : "Ctrl+C", run: () => void copySelection(), disabled: busy || n === 0 },
-      ...(playersTab ? [] : [{ label: "Coller des parties", shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base }]),
+      { label: several ? `Copier les ${fmt(n)} parties` : "Copier la partie", shortcut: gamesTab ? "Ctrl+C" : undefined, run: () => void copySelection(), disabled: busy || n === 0 },
+      ...(!gamesTab ? [] : [{ label: "Coller des parties", shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base }]),
       { label: several ? `Copier les ${fmt(n)} parties vers une base…` : "Copier la partie vers une base…", run: openCopyTo, disabled: busy || n === 0 },
       { label: several ? `Exporter les ${fmt(n)} parties en PGN…` : "Exporter la partie en PGN…", run: () => void exportPgn("selection"), disabled: busy || n === 0 },
       {
@@ -651,9 +782,9 @@
         {
           label: selectedCount > 1 ? `Exporter les ${fmt(selectedCount)} parties sélectionnées en PGN…` : "Exporter la partie sélectionnée en PGN…",
           run: () => void exportPgn("selection"),
-          disabled: busy || !base || playersTab || selectedCount === 0,
+          disabled: busy || !base || !gamesTab || selectedCount === 0,
         },
-        { label: "Exporter la liste trouvée en PGN…", run: () => void exportPgn("list"), disabled: busy || !base || playersTab || !filtered || !total },
+        { label: "Exporter la liste trouvée en PGN…", run: () => void exportPgn("list"), disabled: busy || !base || !gamesTab || !filtered || !total },
         { label: "Exporter toute la base en PGN…", run: () => void exportPgn("base"), disabled: busy || !base || !info?.games },
         "separator",
         { label: "Copie de sauvegarde de la base…", run: () => void backupNow(), disabled: busy || !base },
@@ -672,10 +803,10 @@
           label: selectedCount > 1 ? `Copier les ${fmt(selectedCount)} parties` : "Copier la partie",
           shortcut: "Ctrl+C",
           run: () => void copySelection(),
-          disabled: busy || playersTab || selectedCount === 0,
+          disabled: busy || !gamesTab || selectedCount === 0,
         },
         { label: "Coller des parties", shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base },
-        { label: "Tout sélectionner", shortcut: "Ctrl+A", run: () => list?.selectAll(), disabled: playersTab || !total },
+        { label: "Tout sélectionner", shortcut: "Ctrl+A", run: () => list?.selectAll(), disabled: !gamesTab || !total },
         "separator",
         { label: "Rechercher des parties…", shortcut: "F3", run: () => (searchOpen = true), disabled: !base },
         { label: "Rechercher un joueur", shortcut: "Ctrl+F", run: focusSearch },
@@ -689,7 +820,7 @@
         { label: "Saisir une position à rechercher…", shortcut: "Ctrl+E", run: () => (setupOpen = true) },
         { label: "Retirer la recherche de position", run: clearPosition, disabled: !query.position },
         "separator",
-        { label: "Effacer les filtres", run: clearFilters, disabled: !filtered || playersTab },
+        { label: "Effacer les filtres", run: clearFilters, disabled: !filtered || !gamesTab },
       ],
     },
     {
@@ -706,7 +837,7 @@
               : "Supprimer la partie",
           shortcut: "Suppr",
           run: () => list?.deleteSelection(),
-          disabled: !selectedHeader || playersTab,
+          disabled: !selectedHeader || !gamesTab,
         },
       ],
     },
@@ -727,8 +858,9 @@
     {
       label: "Affichage",
       items: [
-        { label: "Parties", shortcut: "Ctrl+1", run: () => showTab(false), checked: !playersTab },
-        { label: "Joueurs", shortcut: "Ctrl+2", run: () => showTab(true), checked: playersTab },
+        { label: "Parties", shortcut: "Ctrl+1", run: () => showTab("games"), checked: gamesTab },
+        { label: "Joueurs", shortcut: "Ctrl+2", run: () => showTab("players"), checked: playersTab },
+        { label: "Tournois", shortcut: "Ctrl+3", run: () => showTab("tournaments"), checked: tournamentsTab },
         "separator",
         { label: "Aperçu de la partie", run: () => (layout.value.showPreview = !layout.value.showPreview), checked: layout.value.showPreview },
         { label: "Masquer les parties supprimées", run: () => (settings.hideDeleted = !settings.hideDeleted), checked: settings.hideDeleted },
@@ -770,11 +902,12 @@
       // Ctrl+Maj+F (la lettre arrive en majuscule) ; Verr. Maj. seul garde Ctrl+F.
       "Ctrl+F": () => (e.shiftKey ? searchPreview() : focusSearch()),
       "Ctrl+e": () => (setupOpen = true),
-      "Ctrl+1": () => showTab(false),
-      "Ctrl+2": () => showTab(true),
+      "Ctrl+1": () => showTab("games"),
+      "Ctrl+2": () => showTab("players"),
+      "Ctrl+3": () => showTab("tournaments"),
       "Ctrl+w": closeWindow,
       // Hors des champs de saisie, qui gardent leur copier-coller.
-      ...(t?.closest("input, textarea, select") || playersTab || textSelected()
+      ...(t?.closest("input, textarea, select") || !gamesTab || textSelected()
         ? {}
         : {
             "Ctrl+c": () => void copySelection(),
@@ -793,6 +926,7 @@
       e.preventDefault();
     } else if (e.key === "Escape" && t?.closest("input")) {
       if (playersTab) playerList?.focus();
+      else if (tournamentsTab) tournamentList?.focus();
       else list?.focus();
     }
   }
@@ -804,6 +938,9 @@
   let tabW = $state(0);
   const playersMax = $derived(Math.max(260, Math.min(640, tabW - 360)));
   const playersW = $derived(Math.max(260, Math.min(layout.value.playersWidth, playersMax)));
+  let tournamentsTabW = $state(0);
+  const tournamentsMax = $derived(Math.max(320, Math.min(1000, tournamentsTabW - 360)));
+  const tournamentsW = $derived(Math.max(320, Math.min(layout.value.tournamentsWidth, tournamentsMax)));
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -834,7 +971,7 @@
       />
       <ToolButton icon="newGame" label="Nouvelle partie" shortcut="Ctrl+N" title="Jouer une partie depuis la position initiale" onclick={() => openGameWindow({})} />
 
-      {#if !playersTab}
+      {#if gamesTab}
         <span class="tool-sep" aria-hidden="true"></span>
         <ToolButton
           icon="copy"
@@ -920,10 +1057,10 @@
         role="tab"
         id="tab-games"
         aria-controls="panel-games"
-        aria-selected={!playersTab}
-        tabindex={playersTab ? -1 : 0}
-        class:active={!playersTab}
-        onclick={() => showTab(false)}
+        aria-selected={gamesTab}
+        tabindex={gamesTab ? 0 : -1}
+        class:active={gamesTab}
+        onclick={() => showTab("games")}
         onkeydown={tabKey}
         title="Liste des parties (Ctrl+1)"
       >
@@ -936,11 +1073,24 @@
         aria-selected={playersTab}
         tabindex={playersTab ? 0 : -1}
         class:active={playersTab}
-        onclick={() => showTab(true)}
+        onclick={() => showTab("players")}
         onkeydown={tabKey}
         title="Joueurs de la base, leurs tournois et leurs parties (Ctrl+2)"
       >
         Joueurs{#if info}<span class="tab-count tabular">{fmt(info.players)}</span>{/if}
+      </button>
+      <button
+        role="tab"
+        id="tab-tournaments"
+        aria-controls="panel-tournaments"
+        aria-selected={tournamentsTab}
+        tabindex={tournamentsTab ? 0 : -1}
+        class:active={tournamentsTab}
+        onclick={() => showTab("tournaments")}
+        onkeydown={tabKey}
+        title="Tournois de la base (un tournoi par année) et leurs parties (Ctrl+3)"
+      >
+        Tournois
       </button>
     </div>
   </header>
@@ -951,7 +1101,20 @@
   {#if indexError}
     <p class="window-notice" role="alert">{indexError}</p>
   {/if}
-  {#if filtered && !playersTab}
+  {#if isClipboard}
+    <div class="clipboard-bar" role="status">
+      <span
+        ><strong>Presse-papiers</strong> — base temporaire : son contenu est remplacé au prochain envoi (clic droit sur un
+        tournoi ou un joueur).</span
+      >
+      <span class="push actions">
+        <button class="tool labelled" onclick={saveClipboardAs} disabled={busy || !info?.games} title="Copier toutes les parties du presse-papiers dans une base existante ou nouvelle">
+          Enregistrer comme base…
+        </button>
+      </span>
+    </div>
+  {/if}
+  {#if filtered && gamesTab}
     <div class="search-bar" role="status" aria-live="polite">
       <span class="criteria" title={summary.join(" · ")}>
         {#each summary as part, i (i)}<span class="chip">{part}</span>{/each}
@@ -976,7 +1139,7 @@
   {/if}
 
   <main class="window-body" bind:clientWidth={bodyW}>
-    <div class="list" id="panel-games" role="tabpanel" aria-labelledby="tab-games" hidden={playersTab}>
+    <div class="list" id="panel-games" role="tabpanel" aria-labelledby="tab-games" hidden={!gamesTab}>
       {#if base}
         <GameList
           bind:this={list}
@@ -989,7 +1152,7 @@
           bind:selectedCount
           ondelete={(sel, deleted) => void setDeleted(sel, deleted)}
           onopen={(id) => openGame(id)}
-          onmenu={(x, y) => (gameMenu = { x, y })}
+          onmenu={(x, y, target) => (gameMenu = { x, y, target })}
         />
       {:else if infoError}
         <p class="error">{infoError}</p>
@@ -1024,8 +1187,74 @@
             rowHeight={rowHeight(settings.listDensity)}
             onselect={onSelect("players")}
             onopen={openGame}
-            onmenu={(x, y) => (gameMenu = { x, y })}
+            onmenu={(x, y, target) => (gameMenu = { x, y, target })}
           />
+        </div>
+      </div>
+    {/if}
+    {#if tournamentsVisited && base}
+      <div
+        class="players-tab"
+        id="panel-tournaments"
+        role="tabpanel"
+        aria-labelledby="tab-tournaments"
+        hidden={!tournamentsTab}
+        bind:clientWidth={tournamentsTabW}
+      >
+        <div class="player-list" style:width="{tournamentsW}px">
+          <TournamentList
+            bind:this={tournamentList}
+            {base}
+            rowHeight={rowHeight(settings.listDensity)}
+            onselect={onSelectTournament}
+            onopen={() => tournamentGames?.focus()}
+            onmenu={(x, y, row) => (tournamentMenu = { x, y, row })}
+          />
+        </div>
+        <Splitter
+          orientation="vertical"
+          bind:size={layout.value.tournamentsWidth}
+          min={320}
+          max={tournamentsMax}
+          defaultSize={defaults.tournamentsWidth}
+          label="Largeur de la liste des tournois"
+        />
+        <div class="player-detail tournament-detail">
+          {#if tournament}
+            {@const t = tournament}
+            <header class="tournament-head">
+              <div class="tournament-title">
+                <strong>{t.name}</strong>{#if tournamentLabel(t) !== t.name}<span class="year">{t.year}</span>{/if}
+              </div>
+              <div class="tournament-facts">
+                {#if t.site}<span>{t.site}</span>{/if}
+                {#if tournamentDates(t)}<span class="tabular">{tournamentDates(t)}</span>{/if}
+                <span class="tabular">{plural(t.games, "partie")}</span>
+                {#if t.averageElo}<span class="tabular">Elo moyen {t.averageElo}</span>{/if}
+              </div>
+              <button
+                class="tool labelled push"
+                onclick={() => void sendToClipboard({ kind: "tournament", key: t.key })}
+                disabled={busy}
+                title="Envoyer les parties de ce tournoi dans la base temporaire Presse-papiers"
+              >
+                Presse-papiers
+              </button>
+            </header>
+            <div class="tournament-games">
+              <GameList
+                bind:this={tournamentGames}
+                {base}
+                bind:query={tournamentQuery}
+                rowHeight={rowHeight(settings.listDensity)}
+                onselect={onSelect("tournaments")}
+                onopen={openGame}
+                onmenu={(x, y, target) => (gameMenu = { x, y, target })}
+              />
+            </div>
+          {:else}
+            <p class="empty-detail">Choisissez un tournoi dans la liste.</p>
+          {/if}
         </div>
       </div>
     {/if}
@@ -1057,6 +1286,8 @@
     {#if playersTab}
       <span class="cell tabular">{#if info}{fmt(info.players)} joueurs{/if}</span>
       <span class="cell">{#if player}{player.name}{/if}</span>
+    {:else if tournamentsTab}
+      <span class="cell">{#if tournament}{tournamentLabel(tournament)}{/if}</span>
     {:else}
       <span class="cell tabular" aria-live="polite">
         {#if info && total !== null}
@@ -1145,6 +1376,22 @@
   {/snippet}
 </Dialog>
 
+{#if tournamentMenu}
+  {@const row = tournamentMenu.row}
+  <ContextMenu
+    x={tournamentMenu.x}
+    y={tournamentMenu.y}
+    entries={[
+      {
+        label: `Envoyer « ${tournamentLabel(row)} » dans le presse-papiers`,
+        run: () => void sendToClipboard({ kind: "tournament", key: row.key }),
+        disabled: busy,
+      },
+    ]}
+    label="Tournois"
+    onclose={() => (tournamentMenu = null)}
+  />
+{/if}
 {#if gameMenu}
   <ContextMenu x={gameMenu.x} y={gameMenu.y} entries={gameMenuEntries} label="Parties" onclose={() => (gameMenu = null)} />
 {/if}
@@ -1207,6 +1454,52 @@
   .player-detail {
     flex: 1;
     min-width: 0;
+  }
+  .tournament-detail {
+    display: flex;
+    flex-direction: column;
+  }
+  .tournament-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border);
+  }
+  .tournament-title {
+    font-size: var(--text-md);
+  }
+  .tournament-title .year {
+    margin-left: var(--space-1-5);
+    color: var(--text-secondary);
+  }
+  .tournament-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+  .tournament-games {
+    flex: 1;
+    min-height: 0;
+    overflow-x: auto;
+  }
+  .empty-detail {
+    margin: var(--space-4);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+  .clipboard-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 34px;
+    padding: 0 var(--space-3);
+    border-bottom: 1px solid var(--border);
+    background: var(--accent-subtle);
+    font-size: var(--text-sm);
   }
   .side {
     flex: none;

@@ -40,6 +40,12 @@ import type {
   VerifyReport,
   Score,
   SortKey,
+  ClipboardBaseReport,
+  ClipboardSource,
+  TournamentQuery,
+  TournamentRow,
+  TournamentSortKey,
+  TournamentsPage,
 } from "$lib/chess/types";
 import demoGame from "$lib/chess/demo-game.json";
 
@@ -285,10 +291,12 @@ function run(path: string, q: GameQuery): GameHeader[] {
   const pname = pid === null ? null : (players[pid - 1] ?? "");
   const events = eventIds(path);
   const eid = q.eventId ?? null;
+  const tk = q.tournament ?? null;
   const cadences = cadenceSet(q);
   const matches = (g: GameHeader) =>
     (pname === null || g.white === pname || g.black === pname) &&
     (eid === null || (events.get(g.event) ?? 0) === eid) &&
+    (tk === null || ((events.get(g.event) ?? 0) === tk.event && (Number(g.date.slice(0, 4)) || 0) === tk.edition)) &&
     (!q.annotated || g.annotations > 0) &&
     (!q.position || positionOk(g, q.position)) &&
     outcomeOk(g, q, player, pname) &&
@@ -816,6 +824,58 @@ export async function getPlayer(path: string, id: number): Promise<PlayerDetail>
       .map(([ev, e]) => ({ id: ids.get(ev) ?? 0, name: ev, games: e.games, score: e.score, firstDate: e.first, lastDate: e.last }))
       .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.name.localeCompare(b.name)),
   };
+}
+
+// --- Tournois (aperçu : une édition par année, sans éditions à cheval) ---
+
+export async function getTournaments(path: string, q: TournamentQuery, offset: number, limit: number): Promise<TournamentsPage> {
+  await delay();
+  const ids = eventIds(path);
+  const rows = new Map<string, TournamentRow & { eloSum: number; eloN: number }>();
+  for (const g of all(path)) {
+    const event = ids.get(g.event);
+    if (!event) continue;
+    const edition = Number(g.date.slice(0, 4)) || 0;
+    const k = `${event}#${edition}`;
+    let r = rows.get(k);
+    if (!r) {
+      r = { key: { event, edition }, name: g.event, year: edition ? String(edition) : "", site: g.site, games: 0, averageElo: 0, firstDate: g.date, lastDate: g.date, eloSum: 0, eloN: 0 };
+      rows.set(k, r);
+    }
+    r.games++;
+    for (const e of [g.whiteElo, g.blackElo]) if (e) (r.eloSum += e), r.eloN++;
+    if (g.date < r.firstDate) r.firstDate = g.date;
+    if (g.date > r.lastDate) r.lastDate = g.date;
+  }
+  const needle = fold(q.name?.trim() ?? "");
+  const key: Record<TournamentSortKey, (r: TournamentRow) => number | string> = {
+    name: () => 0,
+    year: (r) => r.key.edition,
+    site: (r) => fold(r.site),
+    games: (r) => r.games,
+    averageElo: (r) => r.averageElo,
+  };
+  const k = key[q.sort ?? "name"];
+  const dir = q.descending ? -1 : 1;
+  const list = [...rows.values()]
+    .map(({ eloSum, eloN, ...r }) => ({ ...r, averageElo: eloN ? Math.round(eloSum / eloN) : 0 }))
+    .filter((r) => !needle || fold(r.name).includes(needle) || fold(r.site).includes(needle))
+    .sort((a, b) => {
+      const [x, y] = [k(a), k(b)];
+      const c = x < y ? -1 : x > y ? 1 : 0;
+      const byName = fold(a.name).localeCompare(fold(b.name));
+      return c * dir || (q.sort === "name" || !q.sort ? byName * dir : byName) || b.key.edition - a.key.edition;
+    });
+  return { total: list.length, offset, tournaments: list.slice(offset, offset + Math.min(limit, 1000)) };
+}
+
+export async function clipboardBasePath(): Promise<string> {
+  return String.raw`C:\Chess DB\Presse-papiers`;
+}
+
+export async function fillClipboardBase(_base: string, _source: ClipboardSource): Promise<ClipboardBaseReport> {
+  await delay();
+  throw new Error("La base Presse-papiers n'existe que dans le programme (aperçu hors de l'app).");
 }
 
 export async function pickPgnFile(): Promise<string | null> {

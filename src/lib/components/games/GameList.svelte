@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  import type { GameHeader as Header } from "$lib/chess/types";
+  /** Partie visée par un clic droit et colonne cliquée (`null` : ailleurs dans la ligne). */
+  export type MenuTarget = { header: Header; column: "white" | "black" | "event" | null };
+</script>
+
 <script lang="ts">
   // Liste de parties virtualisée : seules les lignes visibles existent dans le DOM,
   // et les en-têtes sont chargés par blocs de 200 au fil du défilement.
@@ -42,7 +48,8 @@
      * Clic droit sur une partie (elle est d'abord sélectionnée si elle ne l'était pas),
      * touche Menu ou Maj+F10 : menu contextuel à ouvrir en (x, y).
      */
-    onmenu?: (x: number, y: number) => void;
+    /** Clic droit (ou touche Menu) : partie visée et colonne cliquée (joueur ou tournoi). */
+    onmenu?: (x: number, y: number, target?: MenuTarget) => void;
   };
 
   let {
@@ -78,6 +85,7 @@
     descFirst?: boolean;
   };
   const columns: Column[] = [
+    { key: "id", label: "N°", title: "Numéro de la partie dans la base (ordre d'import)", align: "end" },
     { key: "white", label: "Blancs", filter: "white" },
     { key: "whiteElo", label: "Elo", title: "Elo des Blancs", align: "end", descFirst: true },
     { key: "black", label: "Noirs", filter: "black" },
@@ -361,7 +369,9 @@
     e.preventDefault();
     if (!isSelected(i)) select(i);
     grid.focus({ preventScroll: true });
-    onmenu(e.clientX, e.clientY);
+    const g = row(i);
+    const col = (e.target as Element | null)?.closest<HTMLElement>("[data-col]")?.dataset.col as MenuTarget["column"] | undefined;
+    onmenu(e.clientX, e.clientY, g ? { header: g, column: col ?? null } : undefined);
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -370,7 +380,8 @@
       e.preventDefault();
       e.stopPropagation();
       const r = document.getElementById(`${uid}-r${selected}`)?.getBoundingClientRect() ?? grid.getBoundingClientRect();
-      onmenu(r.left + 24, r.bottom);
+      const g = row(selected);
+      onmenu(r.left + 24, r.bottom, g ? { header: g, column: null } : undefined);
       return;
     }
     const page = Math.max(1, Math.floor(viewH / ROW_H) - 1);
@@ -522,12 +533,13 @@
             oncontextmenu={(e) => rowMenu(e, i)}
           >
             {#if g}
-              <div role="gridcell" class="cell name">{name(g.white)}</div>
+              <div role="gridcell" class="cell end tabular muted num">{(g.id + 1).toLocaleString("fr-FR")}</div>
+              <div role="gridcell" class="cell name" data-col="white">{name(g.white)}</div>
               <div role="gridcell" class="cell end tabular muted">{elo(g.whiteElo)}</div>
-              <div role="gridcell" class="cell name">{name(g.black)}</div>
+              <div role="gridcell" class="cell name" data-col="black">{name(g.black)}</div>
               <div role="gridcell" class="cell end tabular muted">{elo(g.blackElo)}</div>
               <div role="gridcell" class="cell center tabular">{result(g.result)}</div>
-              <div role="gridcell" class="cell name secondary">{name(g.event)}</div>
+              <div role="gridcell" class="cell name secondary" data-col="event">{name(g.event)}</div>
               <div role="gridcell" class="cell tabular secondary">{date(g.date)}</div>
               <div role="gridcell" class="cell secondary" title={openingTitle(g)}>
                 <OpeningLabel h={g} />
@@ -572,11 +584,11 @@
 
 <style>
   .list {
-    --cols: minmax(9rem, 1.3fr) 3.5rem minmax(9rem, 1.3fr) 3.5rem 4.5rem minmax(9rem, 1.4fr) 6.25rem minmax(10rem, 1.6fr)
-      4rem 3.75rem;
+    --cols: 4.75rem minmax(9rem, 1.3fr) 3.5rem minmax(9rem, 1.3fr) 3.5rem 4.5rem minmax(9rem, 1.4fr) 6.25rem
+      minmax(10rem, 1.6fr) 4rem 3.75rem;
     display: flex;
     flex-direction: column;
-    min-width: 980px;
+    min-width: 1056px;
     height: 100%;
     font-size: var(--text-sm);
   }
@@ -585,7 +597,8 @@
     --cols: minmax(7rem, 1.3fr) 3.25rem minmax(7rem, 1.3fr) 3.25rem 3.75rem minmax(7rem, 1.2fr) 5.75rem;
     min-width: 560px;
   }
-  .list.compact .cols > :nth-child(n + 8) {
+  .list.compact .cols > :nth-child(1),
+  .list.compact .cols > :nth-child(n + 9) {
     display: none;
   }
   .cols {

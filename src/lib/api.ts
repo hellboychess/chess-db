@@ -44,6 +44,10 @@ import type {
   PlayerDetail,
   PlayerQuery,
   PlayersPage,
+  ClipboardBaseReport,
+  ClipboardSource,
+  TournamentQuery,
+  TournamentsPage,
   PositionMoves,
   PositionSearch,
   PositionTree,
@@ -332,6 +336,29 @@ export async function getPlayers(base: string, query: PlayerQuery, offset: numbe
 export async function getPlayer(base: string, id: number): Promise<PlayerDetail> {
   if (inTauri) return invoke<PlayerDetail>("get_player", { base, id });
   return (await mock()).getPlayer(base, id);
+}
+
+/** Tranche de la liste des tournois de la base (un nom et une édition), filtrée et triée. */
+export async function getTournaments(base: string, query: TournamentQuery, offset: number, limit: number): Promise<TournamentsPage> {
+  if (inTauri) return invoke<TournamentsPage>("get_tournaments", { base, query, offset, limit });
+  return (await mock()).getTournaments(base, query, offset, limit);
+}
+
+// --- Base temporaire « Presse-papiers » ---
+
+/** Chemin de la base « Presse-papiers » (dans le dossier de données du programme). */
+export async function clipboardBasePath(): Promise<string> {
+  if (inTauri) return invoke<string>("clipboard_base_path");
+  return (await mock()).clipboardBasePath();
+}
+
+/**
+ * Remplace le contenu de la base « Presse-papiers » par les parties d'un tournoi ou d'un
+ * joueur de `base` ; la fenêtre du presse-papiers s'ouvre ensuite avec `openBaseWindow`.
+ */
+export async function fillClipboardBase(base: string, source: ClipboardSource): Promise<ClipboardBaseReport> {
+  if (inTauri) return invoke<ClipboardBaseReport>("fill_clipboard_base", { base, source });
+  return (await mock()).fillClipboardBase(base, source);
 }
 
 // --- Index des positions ---

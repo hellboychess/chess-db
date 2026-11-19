@@ -2,7 +2,7 @@
 // localement par sorte de fenêtre et enregistrée à chaque modification.
 // Un stockage indisponible n'empêche rien : la disposition vaut pour la session.
 
-type Layout = Record<string, number | boolean>;
+type Layout = Record<string, number | boolean | string>;
 
 const layouts = new Map<string, { value: Layout; reset: () => void }>();
 

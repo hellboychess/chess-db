@@ -47,6 +47,11 @@ impl Interner {
         id
     }
 
+    /// Id de `name` s'il est connu (les valeurs inconnues n'ont pas d'id).
+    pub fn id(&self, name: &str) -> Option<u32> {
+        self.ids.get(name).copied()
+    }
+
     pub fn name(&self, id: u32) -> &str {
         if id == 0 {
             return "?";

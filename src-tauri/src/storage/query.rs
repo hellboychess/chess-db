@@ -16,6 +16,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::Database;
+use super::cadence::Cadence;
 use super::interner::Interner;
 use super::record::{FLAG_DELETED, IndexRecord};
 use crate::parser::fields::GameResult;
@@ -93,6 +94,11 @@ pub struct GameQuery {
     pub annotated: bool,
     /// Ne pas montrer les parties supprimées (réglage de la fenêtre Base, pas un critère).
     pub hide_deleted: bool,
+    /// Cadences cherchées ; vide ou les trois = pas de filtre.
+    pub cadences: Vec<Cadence>,
+    /// Garder les parties qui NE satisfont PAS les critères (case « Masquer les parties
+    /// trouvées »). Sans critère, sans effet ; `hide_deleted` n'est pas inversé.
+    pub invert: bool,
     /// Résultat du point de vue du joueur cherché (`player` ou `player_id`) ;
     /// sans joueur, ce filtre est ignoré.
     pub outcome: Option<Outcome>,
@@ -137,6 +143,13 @@ impl GameQuery {
             || self.eco_max.is_some()
             || self.plies_min.is_some()
             || self.plies_max.is_some()
+            || self.cadence_filtered()
+    }
+
+    /// Les cadences listées ne sont ni vides ni les trois.
+    fn cadence_filtered(&self) -> bool {
+        let has = |c| self.cadences.contains(&c);
+        !self.cadences.is_empty() && !(has(Cadence::Classical) && has(Cadence::Rapid) && has(Cadence::Blitz))
     }
 }
 
@@ -144,14 +157,23 @@ impl GameQuery {
 /// (onglets Parties et Joueurs) ne se chassent pas l'une l'autre.
 const CACHED_QUERIES: usize = 4;
 
+/// Nombre de parties et version du contenu : un enregistrement modifié ou une suppression
+/// changent le contenu sans changer le nombre de parties.
+type ContentVersion = (u64, u64);
+
+/// Données par partie (un octet chacune), avec la version du contenu qui les a produites.
+type PerGame = Option<(ContentVersion, Arc<Vec<u8>>)>;
+
 /// Résultat des dernières requêtes et données dérivées réutilisables d'une requête à l'autre.
 #[derive(Default)]
 pub struct QueryCache {
-    recent: Vec<(GameQuery, u64, Arc<Vec<u32>>)>,
+    recent: Vec<(GameQuery, ContentVersion, Arc<Vec<u32>>)>,
     player_rank: Option<(usize, Arc<Vec<u32>>)>,
     event_rank: Option<(usize, Arc<Vec<u32>>)>,
     /// Annotations de chaque partie (colonne VCS), calculées au premier besoin.
-    annotations: Option<(u64, Arc<Vec<u8>>)>,
+    annotations: PerGame,
+    /// Cadence de chaque partie, calculée au premier besoin.
+    cadences: PerGame,
     /// Nombre de parties par nom (joueurs, tournois, lieux), pour l'autocomplétion.
     name_counts: Option<(u64, Arc<NameCounts>)>,
 }
@@ -183,7 +205,8 @@ struct NameCounts {
 impl QueryCache {
     /// Numéros des parties satisfaisant `q`, dans l'ordre demandé.
     pub fn run(&mut self, db: &Database, q: &GameQuery) -> Arc<Vec<u32>> {
-        if let Some(i) = self.recent.iter().position(|(lq, len, _)| lq == q && *len == db.len()) {
+        let version = (db.len(), db.content_version());
+        if let Some(i) = self.recent.iter().position(|(lq, v, _)| lq == q && *v == version) {
             let hit = self.recent.remove(i);
             let ids = hit.2.clone();
             self.recent.push(hit);
@@ -193,7 +216,7 @@ impl QueryCache {
         if self.recent.len() >= CACHED_QUERIES {
             self.recent.remove(0);
         }
-        self.recent.push((q.clone(), db.len(), ids.clone()));
+        self.recent.push((q.clone(), version, ids.clone()));
         ids
     }
 
@@ -269,7 +292,13 @@ impl QueryCache {
             }
         };
         let plies_ok = |r: &IndexRecord| in_range(r.plycount as u32, q.plies_min.map(u32::from), q.plies_max.map(u32::from));
-        let matches = |id: u32, r: &IndexRecord| {
+        let cadence_filter = q.cadence_filtered();
+        let cadences = cadence_filter.then(|| self.cadence_list(db));
+        let cadence_ok = |id: u32| {
+            cadences.as_ref().is_none_or(|c| q.cadences.iter().any(|w| *w as u8 == c[id as usize]))
+        };
+        // Critères, sans « masquer les supprimées ».
+        let criteria = |id: u32, r: &IndexRecord| {
             colors_ok(r)
                 && has(&event, r.event_id)
                 && has(&site, r.site_id)
@@ -284,7 +313,12 @@ impl QueryCache {
                 && (!q.annotated || annotations.as_ref().is_some_and(|a| a[id as usize] != 0))
                 && outcome_ok(r)
                 && position.as_ref().is_none_or(|m| m[id as usize])
-                && (!q.hide_deleted || r.flags & FLAG_DELETED == 0)
+                && cadence_ok(id)
+        };
+        // Sans aucun critère, l'inversion est ignorée.
+        let invert = q.invert && q.is_filtered();
+        let matches = |id: u32, r: &IndexRecord| {
+            criteria(id, r) != invert && (!q.hide_deleted || r.flags & FLAG_DELETED == 0)
         };
         let records = || db.records();
 
@@ -396,14 +430,28 @@ impl QueryCache {
 
     /// Drapeaux d'annotations de toutes les parties (une passe sur `extras.bin`).
     fn annotations(&mut self, db: &Database) -> Arc<Vec<u8>> {
-        if let Some((len, a)) = &self.annotations {
-            if *len == db.len() {
-                return a.clone();
-            }
+        let version = (db.len(), db.content_version());
+        if let Some((v, a)) = &self.annotations
+            && *v == version
+        {
+            return a.clone();
         }
         let a: Arc<Vec<u8>> = Arc::new(db.records().map(|(_, r)| db.annotation_flags(&r)).collect());
-        self.annotations = Some((db.len(), a.clone()));
+        self.annotations = Some((version, a.clone()));
         a
+    }
+
+    /// Cadence de toutes les parties (une passe sur `index.bin` et `extras.bin`).
+    fn cadence_list(&mut self, db: &Database) -> Arc<Vec<u8>> {
+        let version = (db.len(), db.content_version());
+        if let Some((v, c)) = &self.cadences
+            && *v == version
+        {
+            return c.clone();
+        }
+        let c = Arc::new(db.cadences());
+        self.cadences = Some((version, c.clone()));
+        c
     }
 }
 
@@ -745,5 +793,53 @@ mod tests {
         assert_eq!(cache.run(&db, &q).len(), 2);
         db.import_pgn(&b"[White \"Carlsen, Magnus\"]\n\n1. e4 *\n"[..], |_| {}).unwrap();
         assert_eq!(cache.run(&db, &q).len(), 3);
+    }
+
+    #[test]
+    fn cache_invalide_apres_suppression() {
+        let (_d, mut db) = db();
+        let mut cache = QueryCache::default();
+        let q = GameQuery { hide_deleted: true, ..Default::default() };
+        assert_eq!(cache.run(&db, &q).to_vec(), [0, 1, 2, 3]);
+        // Le nombre de parties ne change pas, mais le contenu oui.
+        db.set_deleted(&[0], true).unwrap();
+        assert_eq!(cache.run(&db, &q).to_vec(), [1, 2, 3]);
+    }
+
+    #[test]
+    fn cadence_des_parties_filtre_et_inversion() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        let pgn = "[White \"A\"]\n[Event \"Club\"]\n[TimeControl \"180+2\"]\n\n1. e4 *\n\n\
+                   [White \"B\"]\n[Event \"World Rapid Ch\"]\n\n1. d4 *\n\n\
+                   [White \"C\"]\n[Event \"Blitz Open\"]\n[TimeControl \"5400+30\"]\n\n1. c4 *\n\n\
+                   [White \"D\"]\n\n1. Nf3 *\n";
+        db.import_pgn(pgn.as_bytes(), |_| {}).unwrap();
+        // Le tag l'emporte sur le tournoi ; sans tag, le tournoi ; sinon classique.
+        let cadences: Vec<Cadence> = (0..4).map(|id| db.header(id).unwrap().cadence).collect();
+        assert_eq!(cadences, [Cadence::Blitz, Cadence::Rapid, Cadence::Classical, Cadence::Classical]);
+        assert_eq!(db.cadences(), [2, 1, 0, 0]);
+
+        let by = |cs: Vec<Cadence>| GameQuery { cadences: cs, ..Default::default() };
+        assert_eq!(run(&db, by(vec![Cadence::Blitz])), [0]);
+        assert_eq!(run(&db, by(vec![Cadence::Rapid, Cadence::Classical])), [1, 2, 3]);
+        // Les trois cadences : pas de filtre.
+        let all = by(vec![Cadence::Blitz, Cadence::Rapid, Cadence::Classical]);
+        assert!(!all.is_filtered());
+        assert_eq!(run(&db, all), [0, 1, 2, 3]);
+
+        // Inversion : les parties qui ne sont pas blitz ; sans critère, toutes les parties.
+        let inverse = |cs: Vec<Cadence>| GameQuery { invert: true, ..by(cs) };
+        assert_eq!(run(&db, inverse(vec![Cadence::Blitz])), [1, 2, 3]);
+        let sans_critere = GameQuery { invert: true, ..Default::default() };
+        assert!(!sans_critere.is_filtered());
+        assert_eq!(run(&db, sans_critere), [0, 1, 2, 3]);
+
+        // Masquer les supprimées n'est pas inversé.
+        db.set_deleted(&[1], true).unwrap();
+        let masquees = GameQuery { hide_deleted: true, ..inverse(vec![Cadence::Classical]) };
+        assert_eq!(run(&db, masquees), [0]);
+        let sans_inversion = GameQuery { hide_deleted: true, ..by(vec![Cadence::Classical]) };
+        assert_eq!(run(&db, sans_inversion), [2, 3]);
     }
 }

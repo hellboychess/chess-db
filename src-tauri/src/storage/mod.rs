@@ -21,6 +21,7 @@
 //! la dernière écrite.
 
 pub mod analyses;
+pub mod cadence;
 pub mod explorer;
 pub mod interner;
 pub mod maintenance;
@@ -47,6 +48,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::Serialize;
 
 use crate::parser::annot::{self, read_varint, write_varint};
+use cadence::Cadence;
 use crate::parser::tree::{self, MoveNode};
 use crate::parser::{self, GameVisitor, ParsedGame, fields};
 use interner::{Interner, TagValues};
@@ -138,6 +140,8 @@ pub struct GameHeader {
     pub annotations: u8,
     /// Partie supprimée (barrée dans la liste, retirée au compactage).
     pub deleted: bool,
+    /// Cadence, déduite du tag `TimeControl` ou du nom du tournoi (voir [`cadence`]).
+    pub cadence: Cadence,
 }
 
 /// Partie complète : en-tête, position de départ et coups rejoués.
@@ -185,6 +189,7 @@ impl Game {
             has_error: p.error.is_some(),
             annotations: annot::summary(&p.annotations),
             deleted: false,
+            cadence: cadence::classify(p.tags.iter().find(|(k, _)| k == "TimeControl").map(|(_, v)| v.as_str()), &p.event),
         };
         let start_fen = nodes[0].fen.clone();
         Ok(Game { header, fen: p.fen.clone(), start_fen, nodes, tags: p.tags.clone() })
@@ -685,7 +690,66 @@ impl Database {
             has_error: r.flags & FLAG_PARSE_ERROR != 0,
             annotations: self.annotation_flags(r),
             deleted: r.flags & FLAG_DELETED != 0,
+            cadence: self.cadence(r),
         }
+    }
+
+    /// Cadence d'une partie : tag `TimeControl` (lu dans `extras.bin`), sinon nom du tournoi.
+    /// Un tag illisible est ignoré.
+    pub fn cadence(&self, rec: &IndexRecord) -> Cadence {
+        let time_control = self.tag_names.id("TimeControl").and_then(|key| {
+            let (tags, _) = self.extras(rec).ok()?;
+            let (_, value) = tags.into_iter().find(|&(k, _)| k == key)?;
+            self.tag_value_text(value)
+        });
+        cadence::classify(time_control.as_deref(), self.events.name(rec.event_id))
+    }
+
+    /// Cadences de toutes les parties (`Cadence as u8`, par numéro de partie). Une requête
+    /// SQLite par valeur de `TimeControl` distincte ; sans ce tag dans la base, `extras.bin`
+    /// n'est pas lu.
+    pub fn cadences(&self) -> Vec<u8> {
+        // Index 0 = tournoi inconnu.
+        let by_event: Vec<Option<Cadence>> = std::iter::once(None)
+            .chain((1..=self.events.len() as u32).map(|id| cadence::from_event(self.events.name(id))))
+            .collect();
+        let time_control_key = self.tag_names.id("TimeControl");
+        let mut by_value: HashMap<u32, Option<Cadence>> = HashMap::new();
+        let mut from_value = |value: u32| -> Option<Cadence> {
+            if let Some(c) = by_value.get(&value) {
+                return *c;
+            }
+            let c = self.tag_value_text(value).and_then(|tc| cadence::from_time_control(&tc));
+            by_value.insert(value, c);
+            c
+        };
+        let mut out = Vec::with_capacity(self.count as usize);
+        for (_, r) in self.records() {
+            let from_tag = time_control_key.and_then(|key| {
+                let (tags, _) = self.extras(&r).ok()?;
+                let (_, value) = tags.into_iter().find(|&(k, _)| k == key)?;
+                from_value(value)
+            });
+            let c = from_tag.or_else(|| by_event.get(r.event_id as usize).copied().flatten()).unwrap_or(Cadence::Classical);
+            out.push(c as u8);
+        }
+        out
+    }
+
+    /// Texte d'une valeur de tag (`None` si 0 ou illisible).
+    fn tag_value_text(&self, value: u32) -> Option<String> {
+        if value == 0 {
+            return None;
+        }
+        if let Some(name) = self.tag_values.pending_name(value) {
+            return Some(name.to_owned());
+        }
+        self.conn
+            .prepare_cached("SELECT name FROM tag_values WHERE id = ?1")
+            .ok()?
+            .query_row([value], |r| r.get::<_, String>(0))
+            .optional()
+            .ok()?
     }
 
     /// Ce que contiennent les annotations d'une partie (colonne VCS), lu dans

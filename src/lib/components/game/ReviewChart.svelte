@@ -83,7 +83,7 @@
       <button class="act" onclick={onstop}>Arrêter</button>
     {:else if view}
       <span class="status" title="Analysée le {reviewDate(view.date)}">
-        {view.engine} · {qualityLabel(view.settings.seconds)}{#if !view.saved} · non enregistrée{/if}
+        {view.engine} · {qualityLabel(view.settings.seconds, view.settings.profile)}{#if !view.saved} · non enregistrée{/if}
       </span>
       {#if stale}<span class="stale" title="Les coups de la partie ont changé depuis l'analyse">ancienne</span>{/if}
       <span class="push"></span>

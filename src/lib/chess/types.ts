@@ -433,6 +433,8 @@ export type EngineConfig = {
   path: string;
   /** Valeurs choisies par l'utilisateur, par nom d'option (les autres : défaut du moteur). */
   options: Record<string, string>;
+  /** Profil d'analyse proposé par défaut pour ce moteur ; absent : équilibré. */
+  profile?: ReviewProfile;
 };
 
 /** Une option déclarée par le moteur. */
@@ -520,8 +522,11 @@ export type Review = {
   black: PlayerReport;
 };
 
-/** Réglages d'une analyse : `seconds` = 0 pour la qualité Standard. */
-export type ReviewSettings = { engine: string; seconds: number; threads: number; hash: number };
+/** Profil d'analyse : rapide, équilibré (comme lichess), profond. */
+export type ReviewProfile = "fast" | "balanced" | "deep";
+
+/** Réglages d'une analyse : `seconds` = 0 pour un profil (`profile`), sinon secondes par coup. */
+export type ReviewSettings = { engine: string; seconds: number; threads: number; hash: number; profile: ReviewProfile };
 
 /** Une analyse prête à afficher. */
 export type ReviewView = {

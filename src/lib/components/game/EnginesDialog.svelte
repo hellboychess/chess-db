@@ -5,7 +5,9 @@
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { listEngines, pickEngineFile, probeEngine, saveEngines } from "$lib/api";
-  import type { EngineConfig, EngineInfo, UciOption } from "$lib/chess/types";
+  import { isCommonOption, optionHelp } from "$lib/engineOptions";
+  import { PROFILE_HELP, PROFILE_LABELS, PROFILES } from "$lib/review";
+  import type { EngineConfig, EngineInfo, ReviewProfile, UciOption } from "$lib/chess/types";
 
   type Props = {
     open?: boolean;
@@ -91,7 +93,19 @@
     void probe(path, true);
   }
 
+  const uid = $props.id();
   const visible = (o: UciOption) => o.kind !== "button" && !HIDDEN.has(o.name.toLowerCase());
+  const shown = $derived(info && typeof info === "object" ? info.options.filter(visible) : []);
+  // Options courantes d'abord ; les autres dans « Options avancées ».
+  const common = $derived(shown.filter((o) => isCommonOption(o.name)));
+  const advanced = $derived(shown.filter((o) => !isCommonOption(o.name)));
+  // Une option avancée modifiée ouvre la section.
+  const advancedChanged = $derived(advanced.some((o) => o.name in (engine?.options ?? {})));
+  /** Profil d'analyse par défaut de ce moteur (équilibrée si non choisi). */
+  const profile = $derived<ReviewProfile>(engine?.profile ?? "balanced");
+  function setProfile(p: ReviewProfile) {
+    if (engine) engine.profile = p;
+  }
   const value = (o: UciOption) => engine?.options[o.name] ?? o.default ?? "";
   function set(o: UciOption, v: string) {
     if (!engine) return;
@@ -122,6 +136,29 @@
   }
 </script>
 
+{#snippet option(o: UciOption)}
+  <label class="row" class:modified={o.name in (engine?.options ?? {})} title={optionHelp(o.name)}>
+    <span>
+      {o.name}
+      <span class="help" role="button" tabindex="0" title={optionHelp(o.name)} aria-label={optionHelp(o.name)}>?</span>
+    </span>
+    {#if o.kind === "spin"}
+      <input type="number" min={o.min} max={o.max} value={value(o)} onchange={(e) => setNumber(o, e.currentTarget.value)} />
+      <span class="range muted tabular">{o.min ?? ""} – {o.max ?? ""}</span>
+    {:else if o.kind === "check"}
+      <input type="checkbox" checked={value(o) === "true"} onchange={(e) => set(o, String(e.currentTarget.checked))} />
+    {:else if o.kind === "combo"}
+      <select value={value(o)} onchange={(e) => set(o, e.currentTarget.value)}>
+        {#each o.vars as v (v)}
+          <option value={v}>{v}</option>
+        {/each}
+      </select>
+    {:else}
+      <input type="text" value={value(o)} onchange={(e) => set(o, e.currentTarget.value)} spellcheck="false" />
+    {/if}
+  </label>
+{/snippet}
+
 <Dialog title="Moteurs" bind:open width="46rem" closeLabel="Annuler" closeVariant="secondary">
   <div class="layout">
     <div class="side">
@@ -151,6 +188,18 @@
           <span class="path" title={engine.path}>{engine.path}</span>
           <Button compact variant="ghost" onclick={changePath}>Changer…</Button>
         </div>
+        <div class="row profile-row">
+          <span>Profil d'analyse par défaut</span>
+          <div class="seg" role="radiogroup" aria-label="Profil d'analyse par défaut">
+            {#each PROFILES as p (p)}
+              <label class="seg-item" class:on={profile === p}>
+                <input type="radio" name="{uid}-profile" value={p} checked={profile === p} onchange={() => setProfile(p)} />
+                {PROFILE_LABELS[p]}
+              </label>
+            {/each}
+          </div>
+        </div>
+        <p class="advice" class:warning={profile === "deep"}>{PROFILE_HELP[profile]}</p>
         {#if typeof info === "object"}
           <p class="muted">{info.name}{#if info.author}&nbsp;· {info.author}{/if}</p>
           <div class="options-head">
@@ -158,27 +207,18 @@
             <Button compact variant="ghost" onclick={() => engine && (engine.options = {})} disabled={!changed}>Valeurs par défaut</Button>
           </div>
           <div class="options">
-            {#each info.options.filter(visible) as o (o.name)}
-              <label class="row" class:modified={o.name in engine.options}>
-                <span title={o.name}>{o.name}</span>
-                {#if o.kind === "spin"}
-                  <input type="number" min={o.min} max={o.max} value={value(o)} onchange={(e) => setNumber(o, e.currentTarget.value)} />
-                  <span class="range muted tabular">{o.min ?? ""} – {o.max ?? ""}</span>
-                {:else if o.kind === "check"}
-                  <input type="checkbox" checked={value(o) === "true"} onchange={(e) => set(o, String(e.currentTarget.checked))} />
-                {:else if o.kind === "combo"}
-                  <select value={value(o)} onchange={(e) => set(o, e.currentTarget.value)}>
-                    {#each o.vars as v (v)}
-                      <option value={v}>{v}</option>
-                    {/each}
-                  </select>
-                {:else}
-                  <input type="text" value={value(o)} onchange={(e) => set(o, e.currentTarget.value)} spellcheck="false" />
-                {/if}
-              </label>
-            {/each}
+            {#each common as o (o.name)}{@render option(o)}{/each}
           </div>
-          <p class="hint muted">Le nombre de lignes se règle dans la zone Moteur. Threads : cœurs du processeur utilisés ; Hash : mémoire en Mo.</p>
+          {#if advanced.length}
+            <details class="advanced" open={advancedChanged}>
+              <summary>Options avancées ({advanced.length})</summary>
+              <p class="hint muted">Réglages fins : laissez les valeurs par défaut si vous ne savez pas à quoi ils servent.</p>
+              <div class="options">
+                {#each advanced as o (o.name)}{@render option(o)}{/each}
+              </div>
+            </details>
+          {/if}
+          <p class="hint muted">Le nombre de lignes se règle dans la zone Moteur.</p>
         {:else if typeof info === "string"}
           <p class="warn">{info}</p>
         {:else}
@@ -268,6 +308,74 @@
   .row.modified > span:first-child {
     color: var(--text-primary);
     font-weight: var(--weight-medium);
+  }
+  .profile-row > span:first-child {
+    white-space: normal;
+  }
+  .seg {
+    display: flex;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+  .seg-item {
+    position: relative;
+    padding: var(--space-1) var(--space-2);
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .seg-item + .seg-item {
+    border-left: 1px solid var(--border);
+  }
+  .seg-item.on {
+    background: var(--bg-selected);
+    color: var(--text-primary);
+    font-weight: var(--weight-medium);
+  }
+  .seg-item input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .seg-item:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .advice {
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+  }
+  .advice.warning {
+    border-color: var(--warning);
+    background: color-mix(in srgb, var(--warning) 12%, transparent);
+  }
+  .help {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.1em;
+    height: 1.1em;
+    margin-left: var(--space-1);
+    border: 1px solid var(--text-muted);
+    border-radius: 50%;
+    color: var(--text-muted);
+    font-size: 0.75em;
+    line-height: 1;
+    cursor: help;
+  }
+  .help:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .advanced summary {
+    margin-top: var(--space-2);
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .advanced .hint {
+    margin: var(--space-1) 0;
   }
   .path {
     flex: 1;

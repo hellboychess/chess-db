@@ -4,6 +4,7 @@
 
 import { isPieceSetId, type PieceSetId } from "$lib/chess/pieces";
 import type { FigurineStyle } from "$lib/chess/notation";
+import type { ReviewProfile } from "$lib/chess/types";
 
 const KEY = "chess-db.settings";
 /** Ancienne clé du thème (avant l'étape 11), reprise une fois. */
@@ -62,9 +63,11 @@ export type Settings = {
   soundVolume: number;
   /** Fichiers son choisis par l'utilisateur, par sorte ; vide : son intégré. */
   soundFiles: Record<SoundKind, string>;
-  /** Analyse de partie (étape 25) : moteur ("" = celui de la zone Moteur), secondes par coup (0 = Standard), cœurs, Hash en Mo. */
+  /** Analyse de partie (étape 25) : moteur ("" = celui de la zone Moteur), secondes par coup (0 = un profil), cœurs, Hash en Mo. */
   reviewEngine: string;
   reviewSeconds: number;
+  /** Dernier profil d'analyse choisi (utilisé quand `reviewSeconds` vaut 0). */
+  reviewProfile: ReviewProfile;
   reviewThreads: number;
   reviewHash: number;
   /** Analyse d'une base : moteurs en parallèle (un cœur chacun). */
@@ -109,6 +112,7 @@ export const defaults: Settings = {
   soundFiles: { move: "", capture: "" },
   reviewEngine: "",
   reviewSeconds: 0,
+  reviewProfile: "balanced",
   reviewThreads: 1,
   reviewHash: 256,
   reviewWorkers: 1,
@@ -183,6 +187,7 @@ function load(): Settings {
     soundFiles: loadSoundFiles(raw),
     reviewEngine: typeof raw.reviewEngine === "string" ? raw.reviewEngine : defaults.reviewEngine,
     reviewSeconds: intIn(raw.reviewSeconds, 0, 300, defaults.reviewSeconds),
+    reviewProfile: oneOf(raw.reviewProfile, ["fast", "balanced", "deep"] as const, defaults.reviewProfile),
     reviewThreads: intIn(raw.reviewThreads, 1, 256, defaults.reviewThreads),
     reviewHash: intIn(raw.reviewHash, 1, 65536, defaults.reviewHash),
     reviewWorkers: intIn(raw.reviewWorkers, 1, 64, defaults.reviewWorkers),

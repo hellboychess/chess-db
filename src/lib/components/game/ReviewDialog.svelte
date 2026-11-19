@@ -4,6 +4,7 @@
   // 1 à 300 s par coup), cœurs, mémoire du moteur, et la durée estimée avant de lancer.
   // Pour une base, une durée longue est annoncée clairement ; les parties déjà analysées
   // (coups inchangés) sont sautées.
+  import { untrack } from "svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { settings } from "$lib/settings.svelte";
@@ -56,16 +57,28 @@
     choice = fixed ? `s:${settings.reviewSeconds}` : enginePick;
   }
 
-  // À chaque ouverture : les derniers réglages.
+  // À chaque ouverture : les derniers réglages. Seule l'ouverture compte (`untrack`) :
+  // sinon changer de moteur, ou la liste des moteurs relue, remettait le moteur gardé.
   $effect(() => {
     if (!open) return;
-    const pick = settings.reviewEngine || settings.engine;
-    engine = engines.some((e) => e.id === pick) ? pick : (engines[0]?.id ?? "");
-    resetChoice();
-    threads = Math.min(cores, settings.reviewThreads);
-    hash = settings.reviewHash;
-    workers = Math.min(cores, settings.reviewWorkers);
-    redo = false;
+    untrack(() => {
+      const pick = settings.reviewEngine || settings.engine;
+      engine = engines.some((e) => e.id === pick) ? pick : (engines[0]?.id ?? "");
+      resetChoice();
+      threads = Math.min(cores, settings.reviewThreads);
+      hash = settings.reviewHash;
+      workers = Math.min(cores, settings.reviewWorkers);
+      redo = false;
+    });
+  });
+  // Liste des moteurs relue pendant que la fenêtre est ouverte : le moteur choisi reste,
+  // sauf s'il a disparu.
+  $effect(() => {
+    const list = engines;
+    if (untrack(() => open && !list.some((e) => e.id === engine))) {
+      engine = list[0]?.id ?? "";
+      untrack(resetChoice);
+    }
   });
 
   const picked = $derived(choice.startsWith("s:") ? null : (choice as ReviewProfile));

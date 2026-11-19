@@ -7,6 +7,8 @@ import type { AnalysisEvent, AnalysisLine, EngineConfig, EngineInfo, LegalMove }
 
 let engines: EngineConfig[] = [
   { id: "fictif", name: "Moteur fictif 1.0", path: "C:\\Moteurs\\fictif.exe", options: { Hash: "256" } },
+  // Second moteur (neuronal, d'après son nom) : pour essayer le choix du moteur.
+  { id: "fictif-lc0", name: "Lc0 fictif 0.31", path: "C:\\Moteurs\\lc0.exe", options: {} },
 ];
 const changed = new Set<() => void>();
 const listeners = new Set<(ev: AnalysisEvent) => void>();

@@ -26,6 +26,7 @@
   import type { EngineScore, GameHeader, PositionMoves } from "$lib/chess/types";
   import type { Color } from "$lib/chess/board";
   import type { GameSession } from "$lib/game/session.svelte";
+  import type { Snippet } from "svelte";
 
   type Props = {
     session: GameSession;
@@ -35,8 +36,10 @@
     evaluation?: EngineScore | null;
     /** Évaluation écrite (« +0,35 », « #3 »), pour l'infobulle de la jauge. */
     evaluationLabel?: string;
+    /** Sous les boutons de navigation : courbe de l'analyse de la partie. */
+    below?: Snippet;
   };
-  let { session, gauge = false, evaluation = null, evaluationLabel = "" }: Props = $props();
+  let { session, gauge = false, evaluation = null, evaluationLabel = "", below }: Props = $props();
 
   // --- Joueurs ---
   const known = (s: string) => (s && s !== "?" ? s : "");
@@ -234,6 +237,7 @@
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 3v10M3.5 3.5 9.5 8l-6 4.5z" /></svg>
     </button>
   </div>
+  {#if below}{@render below()}{/if}
 </section>
 
 <style>

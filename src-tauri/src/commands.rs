@@ -68,6 +68,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 
 use crate::engine::{self, EngineConfig, EngineInfo, Engines};
+use crate::review::{self, MainLine, Note, RawPosition, Review, ReviewSettings, Runner};
+use crate::storage::analyses::StoredAnalysis;
 use crate::library::{self, BaseSummary, Library, LibraryView, Location};
 use crate::storage::explorer::PositionTree;
 use crate::storage::maintenance::{self, BackupInfo, CompactEstimate, CompactReport, Compactor};
@@ -117,6 +119,10 @@ pub struct AppState {
     pub unsaved: Mutex<std::collections::HashSet<String>>,
     /// Dernières parties copiées d'une liste (Ctrl+C), pour les coller dans une base.
     pub clipboard: Mutex<Option<CopiedGames>>,
+    /// Analyses de parties en cours (étape 25), par fenêtre : de quoi les arrêter.
+    pub reviews: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Analyses de parties pas encore enregistrées (partie hors base ou modifiée), par fenêtre.
+    pub review_pending: Mutex<HashMap<String, PendingReview>>,
 }
 
 /// Erreur renvoyée au JS : la promesse `invoke` est rejetée avec ce message.
@@ -1749,6 +1755,511 @@ pub async fn legal_moves(fen: String) -> CmdResult<crate::position::PositionMove
 #[tauri::command]
 pub async fn check_position(fen: String) -> CmdResult<crate::position::CheckedPosition> {
     crate::position::check_position(&fen)
+}
+
+// --- Analyse de parties (étape 25) ---
+
+/// Analyse d'une partie dans une fenêtre Partie : progression puis résultat (évènement
+/// envoyé à la seule fenêtre qui l'a demandée, voir [`GameReviewEvent`]).
+pub const GAME_REVIEW_EVENT: &str = "game-review";
+/// Analyse d'une sélection ou d'une base dans une fenêtre Base (voir [`BaseReviewEvent`]).
+pub const BASE_REVIEW_EVENT: &str = "base-review";
+/// Intervalle entre deux envois de la progression.
+const REVIEW_EMIT_EVERY: Duration = Duration::from_millis(250);
+
+/// Une analyse prête à afficher.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewView {
+    pub review: Review,
+    /// Ligne principale analysée, en UCI : la fenêtre la compare à la partie affichée.
+    pub moves: Vec<String>,
+    pub engine: String,
+    pub settings: ReviewSettings,
+    /// Date de l'analyse, en secondes depuis 1970.
+    pub date: i64,
+    /// Les coups de la partie enregistrée ont changé depuis l'analyse.
+    pub stale: bool,
+    /// Analyse enregistrée dans la base.
+    pub saved: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameReviewEvent {
+    /// Positions évaluées, sur `total`.
+    pub done: usize,
+    pub total: usize,
+    pub elapsed_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<ReviewView>,
+    pub finished: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Analyse d'une partie hors base (ou dont les coups ont changé) : gardée en mémoire par
+/// fenêtre, puis enregistrée avec la partie si ses coups sont toujours les mêmes.
+pub struct PendingReview {
+    fingerprint: i64,
+    analysis: StoredAnalysis,
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn start_position(fen: Option<&str>) -> CmdResult<shakmaty::Chess> {
+    match fen {
+        Some(f) => crate::parser::position_from_fen(f).map_err(|e| format!("Position de départ illisible : {e}")),
+        None => Ok(Default::default()),
+    }
+}
+
+fn review_view(line: &MainLine, raw: &[RawPosition], engine: &str, settings: &ReviewSettings, date: i64, stale: bool, saved: bool) -> ReviewView {
+    ReviewView {
+        review: review::review(line, raw),
+        moves: line.ucis().to_vec(),
+        engine: engine.to_owned(),
+        settings: settings.clone(),
+        date,
+        stale,
+        saved,
+    }
+}
+
+fn stored_analysis(fen: Option<&str>, line: &MainLine, raw: &[RawPosition], rv: &Review, engine: &str, settings: &ReviewSettings) -> StoredAnalysis {
+    StoredAnalysis {
+        fingerprint: review::fingerprint(fen, &line.codes),
+        engine: engine.to_owned(),
+        settings: serde_json::to_string(settings).unwrap_or_default(),
+        date: now_secs(),
+        data: review::encode(fen, &line.codes, raw, rv),
+        report: serde_json::json!({ "white": rv.white, "black": rv.black }).to_string(),
+    }
+}
+
+/// Une seule analyse par fenêtre : la précédente est arrêtée.
+fn start_job(state: &AppState, label: &str) -> Arc<AtomicBool> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Some(old) = lock(&state.reviews).insert(label.to_owned(), Arc::clone(&cancel)) {
+        old.store(true, Ordering::Relaxed);
+    }
+    cancel
+}
+
+fn end_job(app: &AppHandle, label: &str, cancel: &Arc<AtomicBool>) {
+    let state = app.state::<AppState>();
+    let mut jobs = lock(&state.reviews);
+    if jobs.get(label).is_some_and(|c| Arc::ptr_eq(c, cancel)) {
+        jobs.remove(label);
+    }
+}
+
+/// Analyse la ligne principale d'une partie (`moves` en UCI depuis `fen`) pour la fenêtre qui
+/// le demande. Si la partie est la partie `id` de `base` et que ses coups n'ont pas changé,
+/// l'analyse y est enregistrée à la fin ; sinon elle attend l'enregistrement de la partie
+/// ([`attach_review`]).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn start_game_review(
+    app: AppHandle,
+    window: Window,
+    state: State<'_, AppState>,
+    base: Option<String>,
+    id: Option<u64>,
+    fen: Option<String>,
+    moves: Vec<String>,
+    settings: ReviewSettings,
+) -> CmdResult<()> {
+    let config = state.engines.get(&settings.engine).ok_or("Ce moteur n'est plus dans la liste des moteurs.")?;
+    let line = MainLine::from_uci(start_position(fen.as_deref())?, &moves)?;
+    let open = base.as_deref().map(|b| self::base(&state, b)).transpose()?;
+    let label = window.label().to_owned();
+    let cancel = start_job(&state, &label);
+    lock(&state.review_pending).remove(&label);
+    std::thread::spawn(move || {
+        let emit = |ev: GameReviewEvent| {
+            let _ = app.emit_to(label.as_str(), GAME_REVIEW_EVENT, ev);
+        };
+        let t0 = Instant::now();
+        let total = line.len() + 1;
+        let mut last = Instant::now() - REVIEW_EMIT_EVERY;
+        let result = engine_run(&config, &settings).and_then(|mut runner| {
+            runner.analyse(&line, &settings, &cancel, |raw| {
+                if last.elapsed() >= REVIEW_EMIT_EVERY && raw.len() < total {
+                    last = Instant::now();
+                    let view = review_view(&line, raw, &config.name, &settings, now_secs(), false, false);
+                    emit(GameReviewEvent { done: raw.len(), total, elapsed_ms: t0.elapsed().as_millis() as u64, view: Some(view), finished: false, error: None });
+                }
+            })
+        });
+        match result {
+            Ok(raw) => {
+                let rv = review::review(&line, &raw);
+                let analysis = stored_analysis(fen.as_deref(), &line, &raw, &rv, &config.name, &settings);
+                let saved = match (&open, id) {
+                    (Some(open), Some(id)) => lock_db(open).ok().is_some_and(|mut db| {
+                        let same = db.main_line(id).is_ok_and(|(f, c)| review::fingerprint(f.as_deref(), &c) == analysis.fingerprint);
+                        same && db.save_analyses(&[(id, analysis.clone())]).is_ok()
+                    }),
+                    _ => false,
+                };
+                if !saved {
+                    let state = app.state::<AppState>();
+                    lock(&state.review_pending).insert(label.clone(), PendingReview { fingerprint: analysis.fingerprint, analysis });
+                }
+                let view = review_view(&line, &raw, &config.name, &settings, now_secs(), false, saved);
+                emit(GameReviewEvent { done: total, total, elapsed_ms: t0.elapsed().as_millis() as u64, view: Some(view), finished: true, error: None });
+            }
+            Err(e) => emit(GameReviewEvent { done: 0, total, elapsed_ms: t0.elapsed().as_millis() as u64, view: None, finished: true, error: Some(e) }),
+        }
+        end_job(&app, &label, &cancel);
+    });
+    Ok(())
+}
+
+fn engine_run(config: &EngineConfig, settings: &ReviewSettings) -> CmdResult<Runner> {
+    Runner::start(config, settings.threads, settings.hash)
+}
+
+/// Arrête l'analyse de la fenêtre qui le demande (partie ou base). Ce qui est déjà
+/// enregistré le reste.
+#[tauri::command]
+pub async fn stop_review(window: Window, state: State<'_, AppState>) -> CmdResult<()> {
+    if let Some(cancel) = lock(&state.reviews).remove(window.label()) {
+        cancel.store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+/// Analyse enregistrée de la partie `id`, s'il y en a une.
+#[tauri::command]
+pub async fn get_game_review(state: State<'_, AppState>, base: String, id: u64) -> CmdResult<Option<ReviewView>> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<Option<ReviewView>> {
+        let db = lock_db(&open)?;
+        let Some(a) = db.analysis(id).map_err(|e| e.to_string())? else { return Ok(None) };
+        let (fen, codes) = db.main_line(id).map_err(|e| e.to_string())?;
+        drop(db);
+        let stale = review::fingerprint(fen.as_deref(), &codes) != a.fingerprint;
+        let Some((afen, acodes, raw)) = review::decode(&a.data) else { return Ok(None) };
+        let line = MainLine::new(start_position(afen.as_deref())?, &acodes)?;
+        let settings: ReviewSettings = serde_json::from_str(&a.settings).unwrap_or_default();
+        Ok(Some(review_view(&line, &raw, &a.engine, &settings, a.date, stale, true)))
+    })
+    .await
+    .map_err(|e| format!("Lecture de l'analyse interrompue : {e}"))?
+}
+
+/// La partie de la fenêtre vient d'être enregistrée (partie `id` de `base`) : son analyse
+/// en attente y est enregistrée si les coups n'ont pas changé. Vrai si c'est fait.
+#[tauri::command]
+pub async fn attach_review(window: Window, state: State<'_, AppState>, base: String, id: u64) -> CmdResult<bool> {
+    let Some(pending) = lock(&state.review_pending).remove(window.label()) else { return Ok(false) };
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<bool> {
+        let mut db = lock_db(&open)?;
+        let (fen, codes) = db.main_line(id).map_err(|e| e.to_string())?;
+        if review::fingerprint(fen.as_deref(), &codes) != pending.fingerprint {
+            return Ok(false);
+        }
+        db.save_analyses(&[(id, pending.analysis)]).map_err(|e| format!("Enregistrement de l'analyse impossible : {e}"))?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| format!("Enregistrement de l'analyse interrompu : {e}"))?
+}
+
+/// Annotation demandée par la fenêtre Partie : coup (numéro de demi-coup), signe,
+/// commentaire et ligne du moteur en UCI.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteRequest {
+    pub ply: usize,
+    pub nag: u8,
+    pub comment: String,
+    #[serde(default)]
+    pub line: Vec<String>,
+}
+
+/// Ajoute les annotations d'une analyse à une partie donnée en PGN (signe, commentaire,
+/// ligne du moteur en variante) ; renvoie la partie annotée, à enregistrer ensuite.
+#[tauri::command]
+pub async fn annotate_game(pgn: String, notes: Vec<NoteRequest>) -> CmdResult<Game> {
+    let mut games = crate::parser::parse_all(pgn.as_bytes()).map_err(|e| e.to_string())?;
+    let mut g = games.pop().filter(|_| games.is_empty()).ok_or("Une partie attendue.")?;
+    if let Some(e) = &g.error {
+        return Err(format!("Partie illisible : {e}"));
+    }
+    let line = MainLine::new(start_position(g.fen.as_deref())?, &g.moves)?;
+    let notes: Vec<Note> = notes
+        .into_iter()
+        .filter(|n| n.ply >= 1 && n.ply <= line.len())
+        .map(|n| Note { ply: n.ply, nag: n.nag, comment: n.comment, line: review::pv_codes(line.position(n.ply - 1), &n.line) })
+        .collect();
+    g.annotations = review::annotate(g.moves.len(), &g.annotations, &notes)?;
+    Game::from_parsed(&g).map_err(|e| e.to_string())
+}
+
+/// Parties d'une base à analyser : nombre, demi-coups, et celles dont l'analyse est à jour.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewEstimate {
+    pub games: u64,
+    pub plies: u64,
+    /// Parties déjà analysées, coups inchangés (sautées).
+    pub up_to_date: u64,
+    pub up_to_date_plies: u64,
+}
+
+/// Parties choisies (toute la base si `selection` est absent), sans les parties supprimées.
+fn review_ids(open: &OpenBase, db: &Database, selection: Option<&GameSelection>) -> CmdResult<Vec<u64>> {
+    let ids = match selection {
+        Some(sel) => selection_ids(open, db, sel)?,
+        None => (0..db.len()).collect(),
+    };
+    Ok(ids.into_iter().filter(|&id| db.record(id).is_some_and(|r| r.flags & FLAG_DELETED == 0)).collect())
+}
+
+/// Parties à analyser et leur nombre de demi-coups, pour annoncer la durée.
+#[tauri::command]
+pub async fn base_review_estimate(state: State<'_, AppState>, base: String, selection: Option<GameSelection>) -> CmdResult<ReviewEstimate> {
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<ReviewEstimate> {
+        let db = lock_db(&open)?;
+        let ids = review_ids(&open, &db, selection.as_ref())?;
+        let done = db.analysis_fingerprints().map_err(|e| e.to_string())?;
+        let mut est = ReviewEstimate::default();
+        for id in ids {
+            let (fen, codes) = db.main_line(id).map_err(|e| e.to_string())?;
+            let plies = codes.len() as u64 + 1;
+            est.games += 1;
+            est.plies += plies;
+            if done.get(&id).is_some_and(|&fp| fp == review::fingerprint(fen.as_deref(), &codes)) {
+                est.up_to_date += 1;
+                est.up_to_date_plies += plies;
+            }
+        }
+        Ok(est)
+    })
+    .await
+    .map_err(|e| format!("Estimation interrompue : {e}"))?
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseReviewEvent {
+    /// Parties analysées et enregistrées, sur `total`.
+    pub done: u64,
+    pub total: u64,
+    /// Demi-coups évalués, sur `plies` (pour le temps restant).
+    pub plies_done: u64,
+    pub plies: u64,
+    /// Parties non analysées (moteur en erreur, partie modifiée entre-temps).
+    pub failed: u64,
+    pub elapsed_ms: u64,
+    pub finished: bool,
+    pub cancelled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Une partie analysée par un des moteurs, en attente d'écriture.
+struct Analysed {
+    id: u64,
+    fen: Option<String>,
+    line: MainLine,
+    raw: Vec<RawPosition>,
+}
+
+/// Parties écrites à la fois au plus, et délai au plus entre deux écritures.
+const REVIEW_WRITE_BATCH: usize = 50;
+const REVIEW_WRITE_EVERY: Duration = Duration::from_secs(5);
+
+/// Écrit un lot de parties analysées : annotations ajoutées (signe, commentaire, ligne du
+/// moteur en variante) et analyse enregistrée. Une partie dont les coups ont changé
+/// pendant l'analyse est laissée telle quelle. Renvoie le nombre de parties écrites.
+fn write_reviews(open: &OpenBase, batch: &mut Vec<Analysed>, engine: &str, settings: &ReviewSettings) -> CmdResult<(u64, u64)> {
+    if batch.is_empty() {
+        return Ok((0, 0));
+    }
+    let _indexing = lock(&open.indexing);
+    let mut db = lock_db(open)?;
+    let mut annotations = Vec::with_capacity(batch.len());
+    let mut rows = Vec::with_capacity(batch.len());
+    let mut skipped = 0;
+    for a in batch.drain(..) {
+        let current = db.main_line(a.id).map_err(|e| e.to_string())?;
+        if current.0 != a.fen || current.1 != a.line.codes {
+            skipped += 1;
+            continue;
+        }
+        let parsed = db.parsed_game(a.id).map_err(|e| e.to_string())?;
+        let rv = review::review(&a.line, &a.raw);
+        let notes = review::notes(&rv, &a.raw);
+        annotations.push((a.id, review::annotate(parsed.moves.len(), &parsed.annotations, &notes)?));
+        rows.push((a.id, stored_analysis(a.fen.as_deref(), &a.line, &a.raw, &rv, engine, settings)));
+    }
+    db.replace_annotations(&annotations).map_err(|e| format!("Enregistrement impossible : {e}"))?;
+    db.save_analyses(&rows).map_err(|e| format!("Enregistrement de l'analyse impossible : {e}"))?;
+    drop(db);
+    forget_caches(open);
+    Ok((rows.len() as u64, skipped))
+}
+
+/// Analyse les parties choisies d'une base (toute la base si `selection` est absent) avec
+/// `workers` moteurs en parallèle (un cœur chacun) ; chaque partie analysée est remplacée
+/// dans la base par sa version annotée, et son analyse enregistrée. Les parties déjà
+/// analysées dont les coups n'ont pas changé sont sautées, sauf avec `redo`. Progression
+/// par `base-review`, à la fenêtre qui le demande.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn start_base_review(
+    app: AppHandle,
+    window: Window,
+    state: State<'_, AppState>,
+    base: String,
+    selection: Option<GameSelection>,
+    settings: ReviewSettings,
+    workers: u32,
+    redo: bool,
+) -> CmdResult<()> {
+    let config = state.engines.get(&settings.engine).ok_or("Ce moteur n'est plus dans la liste des moteurs.")?;
+    let open = self::base(&state, &base)?;
+    let (ids, plies) = {
+        let open = Arc::clone(&open);
+        tauri::async_runtime::spawn_blocking(move || -> CmdResult<(Vec<u64>, u64)> {
+            let db = lock_db(&open)?;
+            let ids = review_ids(&open, &db, selection.as_ref())?;
+            let done = if redo { HashMap::new() } else { db.analysis_fingerprints().map_err(|e| e.to_string())? };
+            let mut keep = Vec::with_capacity(ids.len());
+            let mut plies = 0;
+            for id in ids {
+                let (fen, codes) = db.main_line(id).map_err(|e| e.to_string())?;
+                if done.get(&id).is_some_and(|&fp| fp == review::fingerprint(fen.as_deref(), &codes)) {
+                    continue;
+                }
+                plies += codes.len() as u64 + 1;
+                keep.push(id);
+            }
+            Ok((keep, plies))
+        })
+        .await
+        .map_err(|e| format!("Préparation interrompue : {e}"))??
+    };
+    let label = window.label().to_owned();
+    let cancel = start_job(&state, &label);
+    let workers = workers.clamp(1, 64) as usize;
+    let settings = ReviewSettings { threads: 1, ..settings };
+    std::thread::spawn(move || {
+        let t0 = Instant::now();
+        let total = ids.len() as u64;
+        let queue = Arc::new(Mutex::new(std::collections::VecDeque::from(ids)));
+        let plies_done = Arc::new(AtomicU64::new(0));
+        let (tx, rx) = std::sync::mpsc::channel::<Result<Analysed, (u64, String)>>();
+        let mut handles = Vec::new();
+        for _ in 0..workers.min(total.max(1) as usize) {
+            let (queue, tx, cancel, open, config, settings, plies_done) =
+                (Arc::clone(&queue), tx.clone(), Arc::clone(&cancel), Arc::clone(&open), config.clone(), settings.clone(), Arc::clone(&plies_done));
+            handles.push(std::thread::spawn(move || {
+                let mut runner: Option<Runner> = None;
+                loop {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let Some(id) = lock(&queue).pop_front() else { break };
+                    let read = lock_db(&open).and_then(|db| db.main_line(id).map_err(|e| e.to_string()));
+                    let result = read.and_then(|(fen, codes)| {
+                        let line = MainLine::new(start_position(fen.as_deref())?, &codes)?;
+                        if runner.is_none() {
+                            runner = Some(engine_run(&config, &settings)?);
+                        }
+                        let r = runner.as_mut().expect("moteur lancé");
+                        let mut seen = 0;
+                        let raw = r.analyse(&line, &settings, &cancel, |raw| {
+                            plies_done.fetch_add((raw.len() - seen) as u64, Ordering::Relaxed);
+                            seen = raw.len();
+                        });
+                        match raw {
+                            Ok(raw) => Ok(Analysed { id, fen, line, raw }),
+                            Err(e) => {
+                                // Moteur arrêté ou perdu : relancé pour la partie suivante.
+                                runner = None;
+                                Err(e)
+                            }
+                        }
+                    });
+                    if let Err(e) = &result
+                        && e == review::CANCELLED
+                    {
+                        break;
+                    }
+                    if tx.send(result.map_err(|e| (id, e))).is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        drop(tx);
+
+        let mut ev = BaseReviewEvent { total, plies, ..Default::default() };
+        let emit = |ev: &BaseReviewEvent| {
+            let _ = app.emit_to(label.as_str(), BASE_REVIEW_EVENT, ev);
+        };
+        let mut batch = Vec::new();
+        let mut last_write = Instant::now();
+        let mut last_emit = Instant::now() - REVIEW_EMIT_EVERY;
+        let mut errors = Vec::new();
+        loop {
+            let msg = rx.recv_timeout(REVIEW_EMIT_EVERY);
+            let closed = matches!(msg, Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
+            match msg {
+                Ok(Ok(a)) => batch.push(a),
+                Ok(Err((_, e))) => {
+                    ev.failed += 1;
+                    if errors.len() < 3 && !errors.contains(&e) {
+                        errors.push(e);
+                    }
+                }
+                Err(_) => {}
+            }
+            if closed || batch.len() >= REVIEW_WRITE_BATCH || (!batch.is_empty() && last_write.elapsed() >= REVIEW_WRITE_EVERY) {
+                match write_reviews(&open, &mut batch, &config.name, &settings) {
+                    Ok((written, skipped)) => {
+                        ev.done += written;
+                        ev.failed += skipped;
+                        if written > 0 {
+                            let _ = app.emit(BASE_CHANGED_EVENT, base.clone());
+                        }
+                    }
+                    Err(e) => {
+                        cancel.store(true, Ordering::Relaxed);
+                        errors.insert(0, e);
+                    }
+                }
+                last_write = Instant::now();
+            }
+            ev.plies_done = plies_done.load(Ordering::Relaxed);
+            ev.elapsed_ms = t0.elapsed().as_millis() as u64;
+            if closed {
+                break;
+            }
+            if last_emit.elapsed() >= REVIEW_EMIT_EVERY {
+                last_emit = Instant::now();
+                emit(&ev);
+            }
+        }
+        for h in handles {
+            let _ = h.join();
+        }
+        ev.finished = true;
+        ev.cancelled = cancel.load(Ordering::Relaxed);
+        ev.error = (!errors.is_empty()).then(|| errors.join(" "));
+        emit(&ev);
+        end_job(&app, &label, &cancel);
+    });
+    Ok(())
 }
 
 #[cfg(test)]

@@ -38,7 +38,18 @@
   import Button from "$lib/components/ui/Button.svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
   import HeaderDialog from "$lib/components/game/HeaderDialog.svelte";
+  import ReviewChart, { REVIEW_CHART_H } from "$lib/components/game/ReviewChart.svelte";
+  import ReviewDialog from "$lib/components/game/ReviewDialog.svelte";
+  import ReviewSummary from "$lib/components/game/ReviewSummary.svelte";
+  import { mainLine, matchingPlies, rememberSpeed, reviewNotes } from "$lib/review";
+  import { moveParts } from "$lib/chess/notation";
   import {
+    annotateGame,
+    attachReview,
+    getGameReview,
+    onGameReview,
+    startGameReview,
+    stopReview,
     buildPositionIndex,
     clipboardGame,
     copyText,
@@ -81,7 +92,11 @@
     EngineScore,
     Game,
     GameHeader,
+    GameReviewEvent,
     GameWindowParams,
+    Judgment,
+    ReviewSettings,
+    ReviewView,
     LegalMove,
     PositionTree,
   } from "$lib/chess/types";
@@ -202,6 +217,12 @@
       }
       session.reload(fresh);
       say(id === null ? `Partie enregistrée (n° ${saved.id + 1})` : "Partie enregistrée");
+      // Analyse faite avant l'enregistrement (partie hors base ou modifiée) : gardée avec la partie.
+      if (reviewView && !reviewView.saved) {
+        attachReview(target, saved.id)
+          .then((ok) => ok && void loadReview())
+          .catch(() => {});
+      } else void loadReview();
       getDatabaseInfo(target)
         .then((info) => {
           baseName = info.name;
@@ -544,6 +565,134 @@
     say(session.nodes.length > before ? "Ligne ajoutée en variante" : "Cette ligne est déjà dans la partie");
   }
 
+  // --- Analyse de toute la partie (étape 25) : courbe sous l'échiquier, bilan sous la notation ---
+  let reviewView = $state.raw<ReviewView | null>(null);
+  let reviewProgress = $state.raw<GameReviewEvent | null>(null);
+  let reviewDialogOpen = $state(false);
+  /** Courbe et bilan affichés (le × de la courbe les masque). */
+  let reviewShown = $state(true);
+  /** Les annotations de l'analyse ont été ajoutées à la partie affichée. */
+  let reviewAnnotated = $state(false);
+  let reviewSettings: ReviewSettings | null = null;
+  const mainNodes = $derived(mainLine(session.nodes));
+  const reviewing = $derived(!!reviewProgress && !reviewProgress.finished);
+  const reviewValid = $derived(reviewView ? matchingPlies(reviewView, session.nodes, mainNodes) : 0);
+  const showReview = $derived(reviewShown && (reviewing || !!reviewView));
+  /** Demi-coup affiché, s'il est sur la ligne principale. */
+  const reviewPly = $derived.by(() => {
+    const k = mainNodes.indexOf(session.current);
+    return k < 0 ? null : k;
+  });
+  /** Jugements de l'analyse, par nœud de la ligne principale (coups encore identiques). */
+  const reviewMarks = $derived.by(() => {
+    const marks = new Map<number, Judgment>();
+    if (!reviewView || !showReview) return marks;
+    reviewView.review.positions.forEach((p, k) => {
+      if (p.judgment && k > 0 && k <= reviewValid) marks.set(mainNodes[k], p.judgment);
+    });
+    return marks;
+  });
+
+  /** Relit l'analyse enregistrée de la partie affichée. */
+  async function loadReview() {
+    const [b, id] = [base, currentId];
+    if (!b || id === null) return;
+    try {
+      const v = await getGameReview(b, id);
+      if (b === base && id === currentId && !reviewing) reviewView = v;
+    } catch {
+      /* pas d'analyse lisible : rien à afficher */
+    }
+  }
+  // Autre partie : son analyse enregistrée, s'il y en a une.
+  let reviewKey = "";
+  $effect(() => {
+    const key = `${base}#${currentId}`;
+    if (key === reviewKey) return;
+    reviewKey = key;
+    reviewView = null;
+    reviewAnnotated = false;
+    if (reviewProgress && !reviewProgress.finished) void stopReview();
+    reviewProgress = null;
+    void loadReview();
+  });
+
+  function openReviewDialog() {
+    if (reviewing) return;
+    void loadEngines();
+    reviewDialogOpen = true;
+  }
+
+  async function startReview(s: ReviewSettings) {
+    const game = session.game;
+    if (!game) return;
+    const moves = mainNodes.slice(1).map((n) => session.nodes[n].uci);
+    reviewSettings = s;
+    reviewShown = true;
+    reviewAnnotated = false;
+    reviewProgress = { done: 0, total: moves.length + 1, elapsedMs: 0, finished: false };
+    try {
+      await startGameReview(base, currentId, game.fen ?? null, moves, s);
+    } catch (e) {
+      reviewProgress = null;
+      showError("Analyse impossible", e);
+    }
+  }
+
+  onMount(() => {
+    const stop = onGameReview((ev) => {
+      reviewProgress = ev;
+      if (ev.view) reviewView = ev.view;
+      if (!ev.finished) return;
+      if (ev.error) {
+        if (ev.error !== "Analyse arrêtée.") showError("Analyse impossible", ev.error);
+        reviewView = null;
+        void loadReview();
+      } else {
+        say(ev.view?.saved ? "Analyse terminée et enregistrée dans la base" : "Analyse terminée (elle sera enregistrée avec la partie)");
+        const s = reviewSettings;
+        if (s && s.seconds === 0) rememberSpeed(s.engine, s.threads, ev.total, ev.elapsedMs);
+      }
+    });
+    return () => {
+      void stop.then((f) => f());
+    };
+  });
+
+  /** Ajoute à la partie les annotations de l'analyse ; à enregistrer ensuite (Ctrl+S). */
+  async function annotateFromReview() {
+    const game = session.game;
+    const view = reviewView;
+    if (!game || !view) return;
+    const notes = reviewNotes(view).filter((n) => n.ply <= reviewValid);
+    if (!notes.length) return say("Aucun coup jugé à annoter");
+    try {
+      const annotated = await annotateGame(game, notes);
+      session.replaceNodes(annotated.nodes);
+      reviewAnnotated = true;
+      say(`${notes.length} coup${notes.length > 1 ? "s annotés" : " annoté"} : Ctrl+S pour enregistrer la partie`);
+    } catch (e) {
+      showError("Annotations impossibles", e);
+    }
+  }
+
+  /** Bilan : coup suivant de cette sorte pour ce joueur (en boucle). */
+  function nextJudged(white: boolean, j: Judgment) {
+    const view = reviewView;
+    if (!view) return;
+    const plies = view.review.positions
+      .map((p, k) => (p.judgment === j && k > 0 && k <= reviewValid && session.nodes[mainNodes[k]]?.white === white ? k : -1))
+      .filter((k) => k > 0);
+    if (!plies.length) return;
+    const from = reviewPly ?? 0;
+    session.go(mainNodes[plies.find((k) => k > from) ?? plies[0]]);
+  }
+
+  const reviewMoveLabel = (k: number) => {
+    const n = session.nodes[mainNodes[k]];
+    return n ? moveParts(n.number, n.white, n.san, "unicode").map((p) => p.text).join("") : "";
+  };
+
   // --- Presse-papiers ---
   let flash = $state("");
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
@@ -707,6 +856,16 @@
       label: "Moteurs",
       items: [
         { label: "Analyser", shortcut: "Alt+F2", run: toggleAnalysis, checked: engineRunning },
+        "separator",
+        { label: "Analyser la partie…", run: openReviewDialog, disabled: !hasGame || reviewing || mainNodes.length < 2 },
+        { label: "Arrêter l'analyse de la partie", run: () => void stopReview(), disabled: !reviewing },
+        {
+          label: "Courbe et bilan de l'analyse",
+          run: () => (reviewShown = !reviewShown),
+          checked: showReview,
+          disabled: !reviewView && !reviewing,
+        },
+        "separator",
         { label: "Gérer les moteurs…", run: () => (enginesOpen = true) },
         ...(engines.length ? (["separator"] as const) : []),
         ...engines.map((e) => ({ label: e.name, run: () => (settings.engine = e.id), checked: e.id === engineId })),
@@ -838,7 +997,13 @@
   const bottomH = $derived(bottom ? Math.max(BOTTOM_MIN, Math.min(zones.layout.bottomHeight, bottomMax)) : 0);
   const topH = $derived(Math.max(0, bodyH - (bottom ? bottomH + 1 : 0)));
   const boardMax = $derived(
-    Math.max(280, Math.min(bodyW - ((left ? 1 : 0) + (right ? 1 : 0)) * SIDE_MIN, topH - CONTROLS - BOARD_EXTRA_H + GAUGE_W + 16)),
+    Math.max(
+      280,
+      Math.min(
+        bodyW - ((left ? 1 : 0) + (right ? 1 : 0)) * SIDE_MIN,
+        topH - CONTROLS - BOARD_EXTRA_H - (showReview ? REVIEW_CHART_H : 0) + GAUGE_W + 16,
+      ),
+    ),
   );
   const boardW = $derived(Math.max(280, Math.min(layout.value.boardWidth, boardMax)));
 
@@ -906,7 +1071,13 @@
         />
       {/if}
       <div class="board" class:alone={!left && !right} style:width={left || right ? `${boardW}px` : null}>
-        <BoardPanel {session} gauge={engineRunning && !engineError} {evaluation} {evaluationLabel} />
+        <BoardPanel
+          {session}
+          gauge={engineRunning && !engineError}
+          {evaluation}
+          {evaluationLabel}
+          below={showReview ? reviewBand : undefined}
+        />
       </div>
       {#if right}
         <Splitter
@@ -975,11 +1146,35 @@
   </div>
 {/snippet}
 
+{#snippet reviewBand()}
+  <ReviewChart
+    view={reviewView}
+    progress={reviewProgress}
+    current={reviewPly}
+    valid={reviewValid}
+    moveLabel={reviewMoveLabel}
+    onply={(k) => session.go(mainNodes[Math.min(k, mainNodes.length - 1)])}
+    onannotate={() => void annotateFromReview()}
+    onredo={openReviewDialog}
+    onstop={() => void stopReview()}
+    onclose={() => (reviewShown = false)}
+    annotated={reviewAnnotated}
+  />
+{/snippet}
+
+{#snippet reviewFooter()}
+  {#if reviewView && session.game}
+    <ReviewSummary review={reviewView.review} white={session.game.header.white} black={session.game.header.black} onnext={nextJudged} />
+  {/if}
+{/snippet}
+
 {#snippet zone(id: ZoneId)}
   {#if id === "notation"}
     <NotationPanel
       bind:this={notationPanel}
       {session}
+      marks={reviewMarks}
+      footer={reviewView && showReview ? reviewFooter : undefined}
       {message}
       error={!!error}
       notation={settings.notation}
@@ -1031,6 +1226,17 @@
 {/snippet}
 
 <SettingsDialog bind:open={settingsOpen} />
+<ReviewDialog
+  bind:open={reviewDialogOpen}
+  mode="game"
+  {engines}
+  positions={mainNodes.length}
+  onstart={(s) => void startReview(s)}
+  onmanage={() => {
+    reviewDialogOpen = false;
+    enginesOpen = true;
+  }}
+/>
 <EnginesDialog
   bind:open={enginesOpen}
   selected={engineId}

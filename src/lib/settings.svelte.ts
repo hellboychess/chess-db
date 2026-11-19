@@ -56,6 +56,15 @@ export type Settings = {
   soundVolume: number;
   /** Fichiers son choisis par l'utilisateur, par sorte ; vide : son intégré. */
   soundFiles: Record<SoundKind, string>;
+  /** Analyse de partie (étape 25) : moteur ("" = celui de la zone Moteur), secondes par coup (0 = Standard), cœurs, Hash en Mo. */
+  reviewEngine: string;
+  reviewSeconds: number;
+  reviewThreads: number;
+  reviewHash: number;
+  /** Analyse d'une base : moteurs en parallèle (un cœur chacun). */
+  reviewWorkers: number;
+  /** Durée mesurée d'une position en qualité Standard avec un cœur, en ms, par moteur (durée estimée). */
+  reviewSpeed: Record<string, number>;
 };
 
 /** Sons des pièces : coup simple, prise. */
@@ -89,6 +98,12 @@ export const defaults: Settings = {
   sound: true,
   soundVolume: 70,
   soundFiles: { move: "", capture: "" },
+  reviewEngine: "",
+  reviewSeconds: 0,
+  reviewThreads: 1,
+  reviewHash: 256,
+  reviewWorkers: 1,
+  reviewSpeed: {},
 };
 
 /** Hauteur d'une ligne de la liste de parties, en px. */
@@ -105,6 +120,16 @@ function loadSoundFiles(raw: Record<string, unknown>): Record<SoundKind, string>
     move: str(files.move) || str(raw.soundFile),
     capture: str(files.capture),
   };
+}
+
+const intIn = (v: unknown, min: number, max: number, fallback: number) =>
+  Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : fallback;
+
+function loadSpeeds(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (v && typeof v === "object")
+    for (const [k, ms] of Object.entries(v)) if (typeof ms === "number" && ms > 0 && ms < 600_000) out[k] = ms;
+  return out;
 }
 
 function load(): Settings {
@@ -144,6 +169,12 @@ function load(): Settings {
         ? (raw.soundVolume as number)
         : defaults.soundVolume,
     soundFiles: loadSoundFiles(raw),
+    reviewEngine: typeof raw.reviewEngine === "string" ? raw.reviewEngine : defaults.reviewEngine,
+    reviewSeconds: intIn(raw.reviewSeconds, 0, 300, defaults.reviewSeconds),
+    reviewThreads: intIn(raw.reviewThreads, 1, 256, defaults.reviewThreads),
+    reviewHash: intIn(raw.reviewHash, 1, 65536, defaults.reviewHash),
+    reviewWorkers: intIn(raw.reviewWorkers, 1, 64, defaults.reviewWorkers),
+    reviewSpeed: loadSpeeds(raw.reviewSpeed),
   };
 }
 

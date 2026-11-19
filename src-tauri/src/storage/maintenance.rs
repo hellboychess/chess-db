@@ -441,6 +441,27 @@ impl Compactor {
                     }
                 }
             }
+            // Analyses des parties gardées, renumérotées ; celles des parties retirées disparaissent.
+            let analyses: Vec<i64> = {
+                let mut stmt = tx.prepare("SELECT game_id FROM analyses ORDER BY game_id")?;
+                stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+            };
+            {
+                let mut drop_stmt = tx.prepare("DELETE FROM analyses WHERE game_id = ?1")?;
+                let mut move_stmt = tx.prepare("UPDATE analyses SET game_id = ?2 WHERE game_id = ?1")?;
+                // Croissant : un nouveau numéro n'est jamais plus grand que l'ancien.
+                for old in analyses {
+                    match self.live.binary_search(&(old as u32)) {
+                        Ok(new) if new as i64 != old => {
+                            move_stmt.execute(params![old, new as i64])?;
+                        }
+                        Ok(_) => {}
+                        Err(_) => {
+                            drop_stmt.execute([old])?;
+                        }
+                    }
+                }
+            }
             set_meta(&tx, "game_count", self.live.len() as u64)?;
             set_meta(&tx, "games_len", self.games_len)?;
             set_meta(&tx, "extras_len", self.extras_len)?;
@@ -765,6 +786,8 @@ mod tests {
         let edited = edited.replace("{très bien}", "{excellent}");
         db.save_pgn(Some(0), &edited).unwrap();
         db.set_deleted(&[1, 3], true).unwrap();
+        let analysis = |fp: i64| super::super::analyses::StoredAnalysis { fingerprint: fp, engine: "SF".into(), settings: "{}".into(), date: 0, data: vec![1], report: "{}".into() };
+        db.save_analyses(&[(1, analysis(1)), (2, analysis(2)), (4, analysis(4))]).unwrap();
         let estimate = db.compaction_estimate();
         assert_eq!(estimate.deleted, 2);
         assert!(estimate.reclaimable > 0);
@@ -776,6 +799,8 @@ mod tests {
         assert_eq!(db.len(), 3);
         assert_eq!(export_all(&db, 0..3), before);
         assert!(db.export_pgn(0).unwrap().contains("{excellent}"));
+        // Analyses renumérotées avec leurs parties, celle de la partie retirée disparue.
+        assert_eq!(db.analysis_fingerprints().unwrap(), std::collections::HashMap::from([(1, 2), (2, 4)]));
         assert_eq!(db.game(2).unwrap().fen.as_deref(), Some("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"));
         assert!(db.position_index_ready());
         assert_eq!(db.name(), "Ma base");

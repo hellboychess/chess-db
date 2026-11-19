@@ -161,19 +161,19 @@ pub fn parse_option(line: &str) -> Option<UciOption> {
 
 /// Une ligne `info …` lue : seuls les champs présents sont remplis.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Info {
-    depth: Option<u32>,
-    seldepth: Option<u32>,
-    multipv: Option<u32>,
+pub(crate) struct Info {
+    pub(crate) depth: Option<u32>,
+    pub(crate) seldepth: Option<u32>,
+    pub(crate) multipv: Option<u32>,
     /// Score du point de vue du camp qui a le trait.
-    score: Option<EngineScore>,
-    nodes: Option<u64>,
-    nps: Option<u64>,
-    time: Option<u64>,
-    pv: Vec<String>,
+    pub(crate) score: Option<EngineScore>,
+    pub(crate) nodes: Option<u64>,
+    pub(crate) nps: Option<u64>,
+    pub(crate) time: Option<u64>,
+    pub(crate) pv: Vec<String>,
 }
 
-fn parse_info(line: &str) -> Info {
+pub(crate) fn parse_info(line: &str) -> Info {
     let mut info = Info::default();
     let mut t = line.split_whitespace().skip(1).peekable();
     while let Some(tok) = t.next() {
@@ -213,7 +213,7 @@ fn parse_info(line: &str) -> Info {
 }
 
 /// Score du point de vue des Blancs, à partir de celui du camp qui a le trait.
-fn white_view(score: EngineScore, turn: Color) -> EngineScore {
+pub(crate) fn white_view(score: EngineScore, turn: Color) -> EngineScore {
     if turn == Color::White {
         return score;
     }
@@ -240,7 +240,7 @@ fn pv_moves(pos: &Chess, pv: &[String]) -> Vec<LegalMove> {
 
 // --- Processus ---
 
-fn spawn(path: &str) -> Result<(Child, ChildStdin, BufReader<ChildStdout>), String> {
+pub(crate) fn spawn(path: &str) -> Result<(Child, ChildStdin, BufReader<ChildStdout>), String> {
     let p = Path::new(path);
     if !p.is_file() {
         return Err(format!("Programme du moteur introuvable : {path}"));
@@ -265,7 +265,7 @@ fn spawn(path: &str) -> Result<(Child, ChildStdin, BufReader<ChildStdout>), Stri
 
 /// Lit une ligne du moteur (sans fin de ligne) ; `None` à la fin du flux.
 /// Certains moteurs n'écrivent pas en UTF-8 (nom de l'auteur) : les octets invalides sont remplacés.
-fn read_line(out: &mut BufReader<ChildStdout>, buf: &mut Vec<u8>) -> Option<String> {
+pub(crate) fn read_line(out: &mut BufReader<ChildStdout>, buf: &mut Vec<u8>) -> Option<String> {
     buf.clear();
     match out.read_until(b'\n', buf) {
         Ok(0) | Err(_) => None,
@@ -274,7 +274,7 @@ fn read_line(out: &mut BufReader<ChildStdout>, buf: &mut Vec<u8>) -> Option<Stri
 }
 
 /// Laisse au moteur une demi-seconde pour quitter, puis l'arrête.
-fn finish(child: &mut Child) {
+pub(crate) fn finish(child: &mut Child) {
     let end = Instant::now() + Duration::from_millis(500);
     while Instant::now() < end {
         if let Ok(Some(_)) = child.try_wait() {
@@ -585,6 +585,11 @@ impl Engines {
 
     pub fn list(&self) -> Vec<EngineConfig> {
         lock(&self.list).clone()
+    }
+
+    /// Le moteur `id` de la liste.
+    pub fn get(&self, id: &str) -> Option<EngineConfig> {
+        lock(&self.list).iter().find(|e| e.id == id).cloned()
     }
 
     /// Remplace la liste ; un moteur sans identifiant en reçoit un.

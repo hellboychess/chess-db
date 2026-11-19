@@ -20,6 +20,7 @@
 //! dans SQLite (`games_len`, `extras_len`) : la dernière partie n'est plus forcément
 //! la dernière écrite.
 
+pub mod analyses;
 pub mod explorer;
 pub mod interner;
 pub mod maintenance;
@@ -74,9 +75,14 @@ CREATE TABLE IF NOT EXISTS tag_values (id INTEGER PRIMARY KEY, name TEXT NOT NUL
 -- Une ligne par partie enregistrée ou ajoutée en petit nombre (coller) : la version du
 -- contenu qu'elle a produite. Ces parties sont rejouées en mémoire (voir PositionDelta).
 CREATE TABLE IF NOT EXISTS edits (version INTEGER PRIMARY KEY, game_id INTEGER NOT NULL);
--- Une ligne par suppression (ou rétablissement) de parties : sa version et le nombre de
--- parties. Les coups ne changent pas : rien à rejouer pour l'index des positions.
+-- Une ligne par suppression (ou rétablissement) de parties, ou par lot d'annotations
+-- remplacées (analyse) : sa version et le nombre de parties. Les coups ne changent pas : rien à rejouer pour l'index des positions.
 CREATE TABLE IF NOT EXISTS deletions (version INTEGER PRIMARY KEY, games INTEGER NOT NULL);
+-- Analyse d'une partie par un moteur (étape 25) : empreinte de la ligne principale
+-- analysée, moteur, réglages (JSON), date (secondes depuis 1970), positions évaluées
+-- (format de review::encode) et bilan (JSON).
+CREATE TABLE IF NOT EXISTS analyses (game_id INTEGER PRIMARY KEY, fingerprint INTEGER NOT NULL, engine TEXT NOT NULL,
+    settings TEXT NOT NULL, date INTEGER NOT NULL, data BLOB NOT NULL, report TEXT NOT NULL);
 ";
 
 /// Au-delà de ce nombre de parties rejouées en mémoire, des parties ajoutées par lot

@@ -3,6 +3,7 @@ pub mod engine;
 pub mod library;
 pub mod parser;
 pub mod position;
+pub mod review;
 pub mod storage;
 pub mod windows;
 
@@ -71,6 +72,8 @@ pub fn run() {
                 engines: Arc::new(engine::Engines::load(data_dir.join("engines.json"))),
                 unsaved: Mutex::default(),
                 clipboard: Mutex::default(),
+                reviews: Mutex::default(),
+                review_pending: Mutex::default(),
             });
             Ok(())
         })
@@ -101,6 +104,10 @@ pub fn run() {
                 }
                 WindowEvent::Destroyed => {
                     state.engines.stop(window.label());
+                    if let Some(cancel) = state.reviews.lock().unwrap_or_else(|p| p.into_inner()).remove(window.label()) {
+                        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    state.review_pending.lock().unwrap_or_else(|p| p.into_inner()).remove(window.label());
                     state.unsaved.lock().unwrap_or_else(|p| p.into_inner()).remove(window.label());
                     state.windows.lock().unwrap_or_else(|p| p.into_inner()).forget(window.label());
                     let _ = window.app_handle().emit(windows::WINDOWS_CHANGED_EVENT, ());
@@ -164,6 +171,13 @@ pub fn run() {
             commands::delete_base,
             commands::unsaved_windows,
             commands::request_saves,
+            commands::start_game_review,
+            commands::stop_review,
+            commands::get_game_review,
+            commands::attach_review,
+            commands::annotate_game,
+            commands::base_review_estimate,
+            commands::start_base_review,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

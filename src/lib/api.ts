@@ -7,6 +7,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { goto } from "$app/navigation";
 import type {
   AnalysisEvent,
+  BaseReviewEvent,
+  GameReviewEvent,
+  ReviewEstimate,
+  ReviewNote,
+  ReviewSettings,
+  ReviewView,
   BackupInfo,
   BaseMoved,
   BaseRenumbered,
@@ -684,4 +690,87 @@ export async function importPgn(
   } finally {
     stop();
   }
+}
+
+// --- Analyse de toute une partie, d'une sélection ou d'une base (étape 25) ---
+
+const mockReview = () => import("$lib/mock/review");
+
+/**
+ * Analyse la ligne principale (`moves` en UCI depuis `fen`, `null` = position initiale) pour
+ * cette fenêtre ; progression et résultat par `onGameReview`. Si c'est la partie `id` de
+ * `base` et que ses coups n'ont pas changé, l'analyse y est enregistrée.
+ */
+export async function startGameReview(
+  base: string | null,
+  id: number | null,
+  fen: string | null,
+  moves: string[],
+  settings: ReviewSettings,
+): Promise<void> {
+  if (inTauri) return invoke("start_game_review", { base, id, fen, moves, settings });
+  return (await mockReview()).startGameReview(base, id, fen, moves, settings);
+}
+
+/** Arrête l'analyse de cette fenêtre (partie ou base). */
+export async function stopReview(): Promise<void> {
+  if (inTauri) return invoke("stop_review");
+  return (await mockReview()).stopReview();
+}
+
+/** Analyse enregistrée de la partie `id`, ou `null`. */
+export async function getGameReview(base: string, id: number): Promise<ReviewView | null> {
+  if (inTauri) return invoke<ReviewView | null>("get_game_review", { base, id });
+  return (await mockReview()).getGameReview(base, id);
+}
+
+/** La partie vient d'être enregistrée : son analyse en attente y est enregistrée si les coups sont les mêmes. */
+export async function attachReview(base: string, id: number): Promise<boolean> {
+  if (inTauri) return invoke<boolean>("attach_review", { base, id });
+  return (await mockReview()).attachReview(base, id);
+}
+
+/** La partie avec les annotations de l'analyse (signe, commentaire, ligne du moteur en variante). */
+export async function annotateGame(game: Game, notes: ReviewNote[]): Promise<Game> {
+  if (inTauri) return invoke<Game>("annotate_game", { pgn: gamePgn(game), notes });
+  return (await mockReview()).annotateGame(game, notes);
+}
+
+/** Parties à analyser (toute la base si `selection` est `null`), pour annoncer la durée. */
+export async function baseReviewEstimate(base: string, selection: GameSelection | null): Promise<ReviewEstimate> {
+  if (inTauri) return invoke<ReviewEstimate>("base_review_estimate", { base, selection });
+  return (await mockReview()).baseReviewEstimate(base, selection);
+}
+
+/**
+ * Analyse des parties d'une base avec `workers` moteurs en parallèle ; chaque partie est
+ * remplacée par sa version annotée. Progression par `onBaseReview`.
+ */
+export async function startBaseReview(
+  base: string,
+  selection: GameSelection | null,
+  settings: ReviewSettings,
+  workers: number,
+  redo: boolean,
+): Promise<void> {
+  if (inTauri) return invoke("start_base_review", { base, selection, settings, workers, redo });
+  return (await mockReview()).startBaseReview(base, selection, settings, workers, redo);
+}
+
+async function windowListen<T>(event: string, handler: (p: T) => void): Promise<() => void> {
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  // Évènement adressé à cette seule fenêtre.
+  return getCurrentWebviewWindow().listen<T>(event, (e) => handler(e.payload));
+}
+
+/** Progression et résultat de l'analyse de la partie de cette fenêtre. */
+export async function onGameReview(handler: (ev: GameReviewEvent) => void): Promise<() => void> {
+  if (!inTauri) return (await mockReview()).onGameReview(handler);
+  return windowListen("game-review", handler);
+}
+
+/** Progression de l'analyse d'une sélection ou d'une base lancée par cette fenêtre. */
+export async function onBaseReview(handler: (ev: BaseReviewEvent) => void): Promise<() => void> {
+  if (!inTauri) return (await mockReview()).onBaseReview(handler);
+  return windowListen("base-review", handler);
 }

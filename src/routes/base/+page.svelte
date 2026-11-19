@@ -28,7 +28,17 @@
   import Splitter from "$lib/components/ui/Splitter.svelte";
   import ContextMenu from "$lib/components/ui/ContextMenu.svelte";
   import CopyToBaseDialog from "$lib/components/games/CopyToBaseDialog.svelte";
+  import ReviewDialog from "$lib/components/game/ReviewDialog.svelte";
+  import EnginesDialog from "$lib/components/game/EnginesDialog.svelte";
+  import Button from "$lib/components/ui/Button.svelte";
+  import { formatDuration } from "$lib/review";
+  import type { BaseReviewEvent, EngineConfig, ReviewEstimate, ReviewSettings } from "$lib/chess/types";
   import {
+    baseReviewEstimate,
+    listEngines,
+    onBaseReview,
+    startBaseReview,
+    stopReview,
     backupBase,
     buildPositionIndex,
     copyGames,
@@ -487,6 +497,104 @@
     await getCurrentWindow().close();
   }
 
+  // --- Analyse d'une sélection ou de toute la base par un moteur (étape 25) ---
+  // Chaque partie analysée est remplacée dans la base par sa version annotée (signes,
+  // commentaire « Erreur. Cc3 était meilleur. », ligne du moteur en variante) et son
+  // analyse est enregistrée (courbe et bilan dans la fenêtre Partie).
+  let engines = $state<EngineConfig[]>([]);
+  let enginesOpen = $state(false);
+  let reviewOpen = $state(false);
+  let reviewSel = $state.raw<GameSelection | null>(null);
+  let reviewWhat = $state("");
+  let reviewEstimate = $state.raw<ReviewEstimate | null>(null);
+  let baseReview = $state.raw<BaseReviewEvent | null>(null);
+  let reviewStarted = $state(false);
+  const reviewRunning = $derived(reviewStarted && !baseReview?.finished);
+  let stopAskOpen = $state(false);
+
+  /** `sel` : parties choisies ; `null` : toute la base. */
+  async function openReview(sel: GameSelection | null) {
+    if (!base || reviewRunning) return;
+    const n = sel ? countOf(sel) : (info?.games ?? 0);
+    if (sel && n === 0) return;
+    reviewSel = sel;
+    reviewWhat = !sel ? "toute la base" : n > 1 ? `les ${plural(n, "partie")} sélectionnées` : "la partie sélectionnée";
+    reviewEstimate = null;
+    reviewOpen = true;
+    listEngines()
+      .then((l) => (engines = l))
+      .catch(() => {});
+    try {
+      reviewEstimate = await baseReviewEstimate(base, sel);
+    } catch (e) {
+      reviewOpen = false;
+      alert("Analyse impossible", e);
+    }
+  }
+
+  async function startReview(s: ReviewSettings, workers: number, redo: boolean) {
+    if (!base) return;
+    baseReview = null;
+    reviewStarted = true;
+    try {
+      await startBaseReview(base, reviewSel, s, workers, redo);
+    } catch (e) {
+      reviewStarted = false;
+      alert("Analyse impossible", e);
+    }
+  }
+
+  onMount(() => {
+    const stop = onBaseReview((ev) => {
+      baseReview = ev;
+      if (!ev.finished) return;
+      reviewStarted = false;
+      list?.refresh();
+      previewVersion++;
+      const done = ev.done > 1 ? `${plural(ev.done, "partie")} analysées et annotées` : ev.done ? "1 partie analysée et annotée" : "aucune partie analysée";
+      const failed = ev.failed ? ` (${plural(ev.failed, "partie")} non analysée${ev.failed > 1 ? "s" : ""})` : "";
+      if (ev.error && !ev.cancelled) alert("Analyse interrompue", `${ev.error}\n${done}${failed}.`);
+      else if (ev.error && ev.failed) alert("Analyse des parties", `${done}${failed} : ${ev.error}`);
+      say(`${ev.cancelled ? "Analyse arrêtée : " : "Analyse terminée : "}${done}${failed}`);
+    });
+    return () => void stop.then((f) => f());
+  });
+
+  const reviewStatus = $derived.by(() => {
+    const ev = baseReview;
+    if (!reviewRunning) return "";
+    if (!ev) return "Analyse : lancement des moteurs…";
+    const left = ev.pliesDone > 0 ? (ev.elapsedMs / ev.pliesDone) * (ev.plies - ev.pliesDone) : 0;
+    return `Analyse : ${fmt(ev.done)} / ${plural(ev.total, "partie")}${left > 0 ? ` · reste environ ${formatDuration(left)}` : ""}`;
+  });
+
+  // Fermer la fenêtre pendant l'analyse : la question d'abord.
+  let closingForReview = false;
+  onMount(() => {
+    if (!inTauri) return;
+    let unlisten: (() => void) | undefined;
+    let gone = false;
+    import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) =>
+        getCurrentWindow().onCloseRequested((e) => {
+          if (closingForReview || !reviewRunning) return;
+          e.preventDefault();
+          stopAskOpen = true;
+        }),
+      )
+      .then((f) => (gone ? f() : (unlisten = f)));
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
+  });
+  async function stopAndClose() {
+    stopAskOpen = false;
+    closingForReview = true;
+    await stopReview();
+    await closeWindow();
+  }
+
   // --- Menu contextuel des listes de parties ---
   let gameMenu = $state<{ x: number; y: number } | null>(null);
   let copyToOpen = $state(false);
@@ -511,6 +619,11 @@
       ...(playersTab ? [] : [{ label: "Coller des parties", shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base }]),
       { label: several ? `Copier les ${fmt(n)} parties vers une base…` : "Copier la partie vers une base…", run: openCopyTo, disabled: busy || n === 0 },
       { label: several ? `Exporter les ${fmt(n)} parties en PGN…` : "Exporter la partie en PGN…", run: () => void exportPgn("selection"), disabled: busy || n === 0 },
+      {
+        label: several ? `Analyser les ${fmt(n)} parties…` : "Analyser la partie…",
+        run: () => void openReview(activeSelection()),
+        disabled: reviewRunning || n === 0,
+      },
       ...(header
         ? ([
             "separator",
@@ -591,6 +704,20 @@
           run: () => list?.deleteSelection(),
           disabled: !selectedHeader || playersTab,
         },
+      ],
+    },
+    {
+      label: "Moteurs",
+      items: [
+        {
+          label: selectedCount > 1 ? `Analyser les ${fmt(selectedCount)} parties sélectionnées…` : "Analyser la partie sélectionnée…",
+          run: () => void openReview(activeSelection()),
+          disabled: reviewRunning || !base || selectedCount === 0,
+        },
+        { label: "Analyser toute la base…", run: () => void openReview(null), disabled: reviewRunning || !base || !info?.games },
+        { label: "Arrêter l'analyse", run: () => void stopReview(), disabled: !reviewRunning },
+        "separator",
+        { label: "Gérer les moteurs…", run: () => (enginesOpen = true) },
       ],
     },
     {
@@ -892,7 +1019,9 @@
     {/if}
     <span class="cell grow"></span>
     <span class="cell" aria-live="polite">
-      {#if maintenanceStatus}<span class="spinner" aria-hidden="true"></span>{maintenanceStatus}{:else if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if flash}{flash}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : base fictive</span>{:else}<span class="muted">Prêt</span>{/if}
+      {#if reviewStatus}<span class="spinner" aria-hidden="true"></span>{reviewStatus}
+        <button class="stop-review" onclick={() => void stopReview()} title="Arrêter l'analyse (les parties déjà faites restent enregistrées)">Arrêter</button
+        >{:else if maintenanceStatus}<span class="spinner" aria-hidden="true"></span>{maintenanceStatus}{:else if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if flash}{flash}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : base fictive</span>{:else}<span class="muted">Prêt</span>{/if}
     </span>
   </footer>
 </div>
@@ -929,6 +1058,30 @@
 
 <Dialog title={alertTitle} bind:open={alertOpen} width="30rem">
   <p>{alertText}</p>
+</Dialog>
+
+<ReviewDialog
+  bind:open={reviewOpen}
+  mode="base"
+  {engines}
+  estimate={reviewEstimate}
+  what={reviewWhat}
+  onstart={(s, workers, redo) => void startReview(s, workers, redo)}
+  onmanage={() => {
+    reviewOpen = false;
+    enginesOpen = true;
+  }}
+/>
+<EnginesDialog bind:open={enginesOpen} selected={settings.engine} onsaved={(list) => (engines = list)} />
+
+<Dialog title="Analyse en cours" bind:open={stopAskOpen} width="28rem" closeLabel="Continuer l'analyse" closeVariant="secondary">
+  <p>
+    L'analyse des parties de cette base est en cours. L'arrêter pour fermer la fenêtre ? Les parties déjà analysées restent
+    enregistrées ; une nouvelle analyse reprendra les autres.
+  </p>
+  {#snippet actions()}
+    <Button variant="primary" onclick={() => void stopAndClose()}>Arrêter et fermer</Button>
+  {/snippet}
 </Dialog>
 
 {#if gameMenu}
@@ -1114,5 +1267,20 @@
     color: var(--text-muted);
     font-size: var(--text-xs);
     font-weight: var(--weight-regular);
+  }
+  .stop-review {
+    height: 18px;
+    margin-left: var(--space-2);
+    padding: 0 var(--space-1-5);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+  .stop-review:hover {
+    background: var(--bg-hover);
   }
 </style>

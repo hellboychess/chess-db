@@ -448,3 +448,100 @@ export type AnalysisEvent = {
   /** Position sans coup légal : rien à analyser. */
   end?: "mat" | "pat";
 };
+
+// --- Analyse de toute une partie (étape 25) ---
+
+/** Jugement d'un coup par l'analyse : imprécision (?!), erreur (?), gaffe (??). */
+export type Judgment = "inaccuracy" | "mistake" | "blunder";
+
+/** Une position de la partie analysée, et le coup qui y mène (à partir de la position 1). */
+export type PositionReview = {
+  /** Évaluation du point de vue des Blancs. */
+  cp?: number;
+  mate?: number;
+  /** Fin de partie sur l'échiquier. */
+  end?: "mat" | "nulle";
+  /** Chances de gain des Blancs, de −1 à 1 (courbe). */
+  chances: number;
+  depth: number;
+  /** Meilleur coup du moteur dans cette position. */
+  best?: LegalMove;
+  judgment?: Judgment;
+  /** Précision du coup qui mène ici (0 à 100). */
+  accuracy?: number;
+  /** Centièmes perdus par ce coup. */
+  loss?: number;
+  /** « Imprécision. Cc3 était meilleur. » */
+  comment?: string;
+  /** Meilleure ligne à la place du coup jugé. */
+  line?: LegalMove[];
+};
+
+/** Bilan d'un joueur. */
+export type PlayerReport = {
+  inaccuracies: number;
+  mistakes: number;
+  blunders: number;
+  /** Perte moyenne en centièmes. */
+  acpl: number | null;
+  /** Précision de la partie, puis de l'ouverture, du milieu de partie et de la finale. */
+  accuracy: number | null;
+  phases: (number | null)[];
+};
+
+export type Review = {
+  positions: PositionReview[];
+  /** Position où commence le milieu de partie, la finale. */
+  middlegame: number | null;
+  endgame: number | null;
+  white: PlayerReport;
+  black: PlayerReport;
+};
+
+/** Réglages d'une analyse : `seconds` = 0 pour la qualité Standard. */
+export type ReviewSettings = { engine: string; seconds: number; threads: number; hash: number };
+
+/** Une analyse prête à afficher. */
+export type ReviewView = {
+  review: Review;
+  /** Ligne principale analysée, en UCI. */
+  moves: string[];
+  engine: string;
+  settings: ReviewSettings;
+  /** Date de l'analyse, en secondes depuis 1970. */
+  date: number;
+  /** Les coups de la partie enregistrée ont changé depuis l'analyse. */
+  stale: boolean;
+  /** Analyse enregistrée dans la base. */
+  saved: boolean;
+};
+
+/** Progression de l'analyse d'une partie (fenêtre Partie). */
+export type GameReviewEvent = {
+  done: number;
+  total: number;
+  elapsedMs: number;
+  view?: ReviewView;
+  finished: boolean;
+  error?: string;
+};
+
+/** Parties à analyser dans une base, et celles dont l'analyse est à jour (sautées). */
+export type ReviewEstimate = { games: number; plies: number; upToDate: number; upToDatePlies: number };
+
+/** Progression de l'analyse d'une sélection ou d'une base (fenêtre Base). */
+export type BaseReviewEvent = {
+  done: number;
+  total: number;
+  pliesDone: number;
+  plies: number;
+  /** Parties non analysées (moteur en erreur, partie modifiée entre-temps). */
+  failed: number;
+  elapsedMs: number;
+  finished: boolean;
+  cancelled: boolean;
+  error?: string;
+};
+
+/** Annotation d'un coup de la ligne principale, à ajouter à la partie. */
+export type ReviewNote = { ply: number; nag: number; comment: string; line: string[] };

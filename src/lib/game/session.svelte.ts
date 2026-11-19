@@ -96,6 +96,19 @@ export class GameSession {
     this.current = at;
   }
 
+  /**
+   * Coups remplacés (annotations de l'analyse ajoutées) : la position affichée est
+   * retrouvée en suivant les mêmes coups ; la partie est à enregistrer.
+   */
+  replaceNodes(nodes: MoveNode[]) {
+    const game = this.game;
+    if (!game) return;
+    const folded = this.folded;
+    this.reload({ ...game, nodes });
+    this.folded = folded;
+    this.modified = true;
+  }
+
   /** En-tête modifié (fenêtre En-tête) : à enregistrer. */
   setHeader(header: Game["header"]) {
     if (!this.game) return;

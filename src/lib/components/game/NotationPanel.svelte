@@ -29,7 +29,9 @@
   import Signs from "./Signs.svelte";
   import { lineItems, mainBlocks, visibleComments, type LineItem } from "$lib/chess/tree";
   import type { GameSession } from "$lib/game/session.svelte";
-  import type { GameHeader } from "$lib/chess/types";
+  import type { GameHeader, Judgment } from "$lib/chess/types";
+  import type { Snippet } from "svelte";
+  import { judgmentClass, judgmentSign } from "$lib/review";
   import type { NotationStyle } from "$lib/settings.svelte";
   import { openingTitle } from "$lib/chess/opening";
   import OpeningLabel from "$lib/components/games/OpeningLabel.svelte";
@@ -43,8 +45,12 @@
     notation?: NotationStyle;
     /** Commandes de la fenêtre ajoutées en fin de menu (copier la position…). */
     menuExtra?: MenuItem[];
+    /** Jugements de l'analyse (étape 25), par nœud : signe en couleur sur un coup qui n'en a pas. */
+    marks?: ReadonlyMap<number, Judgment>;
+    /** Sous les coups : bilan de l'analyse. */
+    footer?: Snippet;
   };
-  let { session, message = "", error = false, notation = "columns", menuExtra = [] }: Props = $props();
+  let { session, message = "", error = false, notation = "columns", menuExtra = [], marks, footer }: Props = $props();
 
   const game = $derived(session.game);
   const nodes = $derived(session.nodes);
@@ -211,7 +217,10 @@
   {@const nags = splitNags(nodes[n].nags, style)}
   <button class={cls} class:provisional={nodes[n].provisional} data-n={n} onclick={() => session.go(n)}>
     {#if prefix}<span class="mnum tabular">{prefix}</span>{/if}<span class="san"><Signs parts={label(n)} /></span
-    >{#if nags.move}<span class="nag nag-{nags.move.kind}">{nags.move.symbol}</span>{/if}{#each nags.others as o, i (i)}<span
+    >{#if nags.move}<span class="nag nag-{nags.move.kind}">{nags.move.symbol}</span>{:else if marks?.has(n)}{@const j = marks.get(n)!}<span
+        class="nag review-mark {judgmentClass[j]}"
+        title="Analyse du moteur">{judgmentSign[j]}</span
+      >{/if}{#each nags.others as o, i (i)}<span
         class="nag-other"
         class:cb={o.cb}
         title={o.title}>{o.text}</span
@@ -332,6 +341,8 @@
       {/if}
     </div>
   {/if}
+
+  {#if game && footer}{@render footer()}{/if}
 
   {#if message}
     <p class="message" class:error class:overlay={!!game} role={error ? "alert" : "status"}>{message}</p>
@@ -636,6 +647,10 @@
   .nag-blunder { color: var(--nag-blunder); }
   .nag-interesting { color: var(--nag-interesting); }
   .nag-dubious { color: var(--nag-dubious); }
+  /* Signe venu de l'analyse, pas encore dans la partie : un peu plus discret. */
+  .review-mark {
+    opacity: 0.85;
+  }
   .nag-other {
     margin-left: 3px;
     color: var(--text-secondary);

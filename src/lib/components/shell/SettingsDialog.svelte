@@ -100,6 +100,9 @@
           ><input type="checkbox" bind:checked={settings.rightClickUndo} /> Clic droit pour reprendre le coup (sinon : cercle, comme sur lichess)</label
         >
         <label class="check"
+          ><input type="checkbox" bind:checked={settings.boardGlyphs} /> Signes d'appréciation du coup sur l'échiquier (!!, !, !?, ?!, ?, ?? en couleur, comme lichess)</label
+        >
+        <label class="check"
           ><input type="checkbox" bind:checked={settings.autoQueen} /> Promotion automatique en dame (sinon : choix de la pièce)</label
         >
         <label class="check"

@@ -55,6 +55,8 @@ export type Settings = {
   bestArrow: boolean;
   /** Clic droit sur l'échiquier (sans glisser) : reprendre le coup ; sinon, cercle sur la case (comme lichess). */
   rightClickUndo: boolean;
+  /** Appréciation du coup affiché (!, ?, !!…) en badge coloré sur l'échiquier, comme lichess. */
+  boardGlyphs: boolean;
   /** Promotion automatique en dame : pas de choix de la pièce à la promotion. */
   autoQueen: boolean;
   /** Export PGN : `[%eval …]` après chaque coup des parties analysées. */
@@ -108,6 +110,7 @@ export const defaults: Settings = {
   engineLines: 3,
   bestArrow: true,
   rightClickUndo: true,
+  boardGlyphs: true,
   autoQueen: false,
   exportEvals: true,
   sound: true,
@@ -181,6 +184,7 @@ function load(): Settings {
         : defaults.engineLines,
     bestArrow: typeof raw.bestArrow === "boolean" ? raw.bestArrow : defaults.bestArrow,
     rightClickUndo: typeof raw.rightClickUndo === "boolean" ? raw.rightClickUndo : defaults.rightClickUndo,
+    boardGlyphs: typeof raw.boardGlyphs === "boolean" ? raw.boardGlyphs : defaults.boardGlyphs,
     autoQueen: typeof raw.autoQueen === "boolean" ? raw.autoQueen : defaults.autoQueen,
     exportEvals: typeof raw.exportEvals === "boolean" ? raw.exportEvals : defaults.exportEvals,
     sound: typeof raw.sound === "boolean" ? raw.sound : defaults.sound,

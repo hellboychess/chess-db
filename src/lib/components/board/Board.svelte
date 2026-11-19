@@ -42,6 +42,7 @@
   } from "$lib/chess/board";
   import { pieceSets, type PieceCode, type PieceSetId } from "$lib/chess/pieces";
   import { settings } from "$lib/settings.svelte";
+  import type { BoardGlyph } from "$lib/chess/glyphs";
   import { untrack } from "svelte";
 
   type Props = {
@@ -54,6 +55,8 @@
     /** Annotations imposées (par exemple lues dans un commentaire PGN). */
     arrows?: Arrow[];
     circles?: Circle[];
+    /** Appréciation du coup (badge coloré en haut à droite de la case d'arrivée), au-dessus des flèches. */
+    appraisal?: BoardGlyph | null;
     /** Flèches ajoutées, que le dessin ne touche pas (meilleur coup du moteur…). */
     hints?: Arrow[];
     /**
@@ -86,6 +89,7 @@
     check = false,
     arrows = [],
     circles = [],
+    appraisal = null,
     hints = [],
     drawable = true,
     onshapes,
@@ -498,6 +502,15 @@
     return { startX, startY, baseX, baseY, head };
   }
 
+  // Badge de l'appréciation : coin haut-droit de la case d'arrivée (unités = fraction de case).
+  // Le dessin suit l'orientation de l'échiquier.
+  const BADGE_R = 0.2;
+  const badge = $derived.by(() => {
+    const sq = appraisal ? parseSquare(appraisal.square) : null;
+    if (!appraisal || sq === null) return null;
+    return { x: col(sq) + 0.91, y: row(sq) + 0.08, text: appraisal.text, color: appraisal.color };
+  });
+
   /** Case de la k-ième pièce du choix de promotion : vers le centre depuis la case d'arrivée. */
   function promoSlot(to: Square, k: number) {
     const down = row(to) === 0;
@@ -541,6 +554,9 @@
   oncontextmenu={(e) => e.preventDefault()}
 >
   <defs>
+    <filter id="{uid}-glyph-shadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="0.04" dy="0.07" stdDeviation="0.05" flood-opacity="0.5" />
+    </filter>
     <radialGradient id="{uid}-check">
       <stop offset="0%" style:stop-color="var(--square-check)" stop-opacity="1" />
       <stop offset="30%" style:stop-color="var(--square-check)" stop-opacity="0.85" />
@@ -650,6 +666,14 @@
     {/each}
   </g>
 
+  <!-- Signes d'annotation du coup : au-dessus des pièces et des flèches -->
+  {#if badge}
+    <g class="glyphs" aria-hidden="true" filter="url(#{uid}-glyph-shadow)">
+      <circle cx={badge.x} cy={badge.y} r={BADGE_R} fill={badge.color} />
+      <text x={badge.x} y={badge.y} fill="#fff">{badge.text}</text>
+    </g>
+  {/if}
+
   <!-- Pièce en cours de glisser, au-dessus de tout -->
   {#if drag?.moved}
     <g class="held" aria-hidden="true" style:transform="translate({drag.x - 0.5}px, {drag.y - 0.5}px)">
@@ -728,6 +752,20 @@
   }
   .shapes {
     pointer-events: none;
+  }
+  /* Les badges débordent de la case du bord droit : l'échiquier ne les coupe pas. */
+  .board {
+    overflow: visible;
+  }
+  .glyphs {
+    pointer-events: none;
+  }
+  .glyphs text {
+    font-family: var(--font-sans);
+    font-size: 0.24px;
+    font-weight: 700;
+    text-anchor: middle;
+    dominant-baseline: central;
   }
   .preview {
     opacity: 0.6;

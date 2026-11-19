@@ -102,6 +102,7 @@
     PositionTree,
   } from "$lib/chess/types";
   import type { Arrow } from "$lib/components/board/Board.svelte";
+  import { moveGlyph, type BoardGlyph } from "$lib/chess/glyphs";
   import { movesLabel, requestPositionSearch } from "$lib/positionSearch";
 
   const defaults = { boardWidth: 760 };
@@ -610,6 +611,13 @@
     if (!reviewView || !showReview || k === null || k >= reviewValid) return [];
     const best = reviewView.review.positions[k + 1]?.judgment ? reviewView.review.positions[k]?.best : undefined;
     return best ? [{ from: best.from, to: best.to, brush: "blue" }] : [];
+  });
+
+  /** Appréciation du coup affiché, sur son arrivée (Paramètres : signes d'appréciation sur l'échiquier). */
+  const boardGlyph = $derived.by((): BoardGlyph | null => {
+    const node = session.node;
+    if (!settings.boardGlyphs || !node || session.current === 0) return null;
+    return moveGlyph(node.uci.slice(2, 4), node.nags, reviewMarks.get(session.current));
   });
 
   /** Relit l'analyse enregistrée de la partie affichée. */
@@ -1139,6 +1147,7 @@
           {evaluationLabel}
           below={showReview ? reviewBand : undefined}
           hints={bestArrows}
+          appraisal={boardGlyph}
         />
       </div>
       {#if right}

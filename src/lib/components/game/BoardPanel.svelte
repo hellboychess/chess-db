@@ -19,6 +19,7 @@
   import { figurineStyle, settings } from "$lib/settings.svelte";
   import Signs from "./Signs.svelte";
   import EvalGauge from "./EvalGauge.svelte";
+  import type { BoardGlyph } from "$lib/chess/glyphs";
   import { legalMoves } from "$lib/api";
   import { playSound, preloadSounds, soundOf } from "$lib/sound";
   import { commentShapes, givesCheck, moveParts } from "$lib/chess/notation";
@@ -40,8 +41,10 @@
     below?: Snippet;
     /** Flèches ajoutées à celles de la partie (meilleur coup du moteur ou de l'analyse). */
     hints?: Arrow[];
+    /** Appréciation du coup affiché (badge sur l'échiquier). */
+    appraisal?: BoardGlyph | null;
   };
-  let { session, gauge = false, evaluation = null, evaluationLabel = "", below, hints = [] }: Props = $props();
+  let { session, gauge = false, evaluation = null, evaluationLabel = "", below, hints = [], appraisal = null }: Props = $props();
 
   // --- Joueurs ---
   const known = (s: string) => (s && s !== "?" ? s : "");
@@ -188,6 +191,7 @@
           check={!!node && givesCheck(node.san)}
           arrows={shapes.arrows}
           {hints}
+          {appraisal}
           onshapes={session.game ? (s) => session.setShapes(session.current, s.arrows, s.circles) : undefined}
           rightClickUndo={settings.rightClickUndo}
           circles={shapes.circles}

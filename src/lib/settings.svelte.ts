@@ -50,6 +50,12 @@ export type Settings = {
   engine: string;
   /** Lignes d'analyse de la zone Moteur. */
   engineLines: number;
+  /** Flèche du meilleur coup : celui du moteur en marche, ou celui de l'analyse avant un coup jugé. */
+  bestArrow: boolean;
+  /** Clic droit sur l'échiquier (sans glisser) : reprendre le coup ; sinon, cercle sur la case (comme lichess). */
+  rightClickUndo: boolean;
+  /** Export PGN : `[%eval …]` après chaque coup des parties analysées. */
+  exportEvals: boolean;
   /** Son à chaque coup (coup joué ou coup suivant). */
   sound: boolean;
   /** Volume du son des coups, de 0 à 100. */
@@ -95,6 +101,9 @@ export const defaults: Settings = {
   referenceBase: "",
   engine: "",
   engineLines: 3,
+  bestArrow: true,
+  rightClickUndo: true,
+  exportEvals: true,
   sound: true,
   soundVolume: 70,
   soundFiles: { move: "", capture: "" },
@@ -163,6 +172,9 @@ function load(): Settings {
       Number.isInteger(raw.engineLines) && (raw.engineLines as number) >= 1 && (raw.engineLines as number) <= MAX_ENGINE_LINES
         ? (raw.engineLines as number)
         : defaults.engineLines,
+    bestArrow: typeof raw.bestArrow === "boolean" ? raw.bestArrow : defaults.bestArrow,
+    rightClickUndo: typeof raw.rightClickUndo === "boolean" ? raw.rightClickUndo : defaults.rightClickUndo,
+    exportEvals: typeof raw.exportEvals === "boolean" ? raw.exportEvals : defaults.exportEvals,
     sound: typeof raw.sound === "boolean" ? raw.sound : defaults.sound,
     soundVolume:
       Number.isInteger(raw.soundVolume) && (raw.soundVolume as number) >= 0 && (raw.soundVolume as number) <= 100

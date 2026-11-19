@@ -80,7 +80,7 @@
     windowParams,
     writePgnFile,
   } from "$lib/api";
-  import { gamePgn } from "$lib/chess/pgn";
+  import { evalText, gamePgn } from "$lib/chess/pgn";
   import { GameSession, blankGame } from "$lib/game/session.svelte";
   import { persistedLayout } from "$lib/layout.svelte";
   import { Zones, zoneIds, zoneTitles, type Dock, type ZoneId } from "$lib/game/zones.svelte";
@@ -100,6 +100,7 @@
     LegalMove,
     PositionTree,
   } from "$lib/chess/types";
+  import type { Arrow } from "$lib/components/board/Board.svelte";
   import { movesLabel, requestPositionSearch } from "$lib/positionSearch";
 
   const defaults = { boardWidth: 760 };
@@ -593,6 +594,23 @@
     return marks;
   });
 
+  /**
+   * Flèche bleue du meilleur coup : celui du moteur en marche ; sinon, dans une partie
+   * analysée, avant un coup jugé (imprécision, erreur, gaffe), le coup qui était meilleur.
+   */
+  const bestArrows = $derived.by((): Arrow[] => {
+    if (!settings.bestArrow) return [];
+    if (engineRunning) {
+      const a = analysis;
+      const m = a && a.fen === fen && a.engine === engineId && !a.error ? a.lines[0]?.moves[0] : undefined;
+      return m ? [{ from: m.from, to: m.to, brush: "blue" }] : [];
+    }
+    const k = reviewPly;
+    if (!reviewView || !showReview || k === null || k >= reviewValid) return [];
+    const best = reviewView.review.positions[k + 1]?.judgment ? reviewView.review.positions[k]?.best : undefined;
+    return best ? [{ from: best.from, to: best.to, brush: "blue" }] : [];
+  });
+
   /** Relit l'analyse enregistrée de la partie affichée. */
   async function loadReview() {
     const [b, id] = [base, currentId];
@@ -738,6 +756,18 @@
     });
   }
 
+  /** Évaluations de l'analyse pour l'export (`[%eval …]`), par nœud de la ligne principale encore identique. */
+  function reviewEvals(): Map<number, string> | undefined {
+    const view = reviewView;
+    if (!view) return undefined;
+    const out = new Map<number, string>();
+    view.review.positions.forEach((p, k) => {
+      const text = k > 0 && k <= reviewValid && !p.end ? evalText(p) : undefined;
+      if (text !== undefined) out.set(mainNodes[k], text);
+    });
+    return out;
+  }
+
   /** Exporte la partie affichée (avec ses changements) dans un fichier PGN. */
   async function exportGame() {
     const game = session.game;
@@ -748,7 +778,7 @@
     const path = await pickSaveFile("Exporter la partie en PGN", `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "partie"}.pgn`);
     if (!path) return;
     try {
-      await writePgnFile(path, gamePgn(game));
+      await writePgnFile(path, gamePgn(game, settings.exportEvals ? reviewEvals() : undefined));
       say(`Partie exportée dans ${path.split(/[\\/]/).pop()}`);
     } catch (e) {
       showError("Export impossible", e);
@@ -813,7 +843,12 @@
         { label: "Fin de la ligne", shortcut: "Fin", run: session.end, disabled: session.atEnd },
         { label: "Variante précédente", shortcut: "Maj+↑", run: () => session.sibling(-1), disabled: !hasGame },
         { label: "Variante suivante", shortcut: "Maj+↓", run: () => session.sibling(1), disabled: !hasGame },
-        { label: "Reprendre le coup", shortcut: "Clic droit", run: session.undo, disabled: session.atStart },
+        { label: "Reprendre le coup", shortcut: settings.rightClickUndo ? "Clic droit" : undefined, run: session.undo, disabled: session.atStart },
+        {
+          label: "Clic droit pour reprendre le coup",
+          run: () => (settings.rightClickUndo = !settings.rightClickUndo),
+          checked: settings.rightClickUndo,
+        },
         { label: "Commentaire après le coup…", shortcut: "Ctrl+A", run: () => notationPanel?.editComment(), disabled: !hasGame },
         { label: "Replier toutes les variantes", run: session.foldAll, disabled: !hasGame },
         { label: "Déplier toutes les variantes", run: session.unfoldAll, disabled: session.folded.size === 0 },
@@ -856,6 +891,7 @@
       label: "Moteurs",
       items: [
         { label: "Analyser", shortcut: "Alt+F2", run: toggleAnalysis, checked: engineRunning },
+        { label: "Flèche du meilleur coup", run: () => (settings.bestArrow = !settings.bestArrow), checked: settings.bestArrow },
         "separator",
         { label: "Analyser la partie…", run: openReviewDialog, disabled: !hasGame || reviewing || mainNodes.length < 2 },
         { label: "Arrêter l'analyse de la partie", run: () => void stopReview(), disabled: !reviewing },
@@ -1077,6 +1113,7 @@
           {evaluation}
           {evaluationLabel}
           below={showReview ? reviewBand : undefined}
+          hints={bestArrows}
         />
       </div>
       {#if right}

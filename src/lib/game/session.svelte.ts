@@ -7,7 +7,8 @@
 // (l'enregistrement dans la base viendra avec l'éditeur, en phase 4).
 
 import { endOfLine, lineFrom, visibleComments } from "$lib/chess/tree";
-import { commentCommands, nagGroup } from "$lib/chess/notation";
+import { commentCommands, nagGroup, shapesCommands, withoutShapes } from "$lib/chess/notation";
+import type { Arrow, Circle } from "$lib/components/board/Board.svelte";
 import { STARTING_FEN, turnOf, type Color } from "$lib/chess/board";
 import type { Game, LegalMove, MoveNode } from "$lib/chess/types";
 
@@ -367,6 +368,22 @@ export class GameSession {
     this.edit((nodes) => {
       const commands = commentCommands(nodes[n].commentsAfter);
       nodes[n] = { ...nodes[n], commentsAfter: [t, commands].filter(Boolean) };
+    });
+  }
+
+  /**
+   * Flèches et cercles dessinés sur la position du coup `n` (0 : position de départ) :
+   * rangés dans son commentaire en `[%cal …]` / `[%csl …]`, comme ChessBase et lichess,
+   * donc enregistrés et exportés avec la partie. Le texte du commentaire est gardé.
+   */
+  setShapes(n: number, arrows: Arrow[], circles: Circle[]) {
+    if (!this.nodes[n]) return;
+    this.edit((nodes) => {
+      const strip = (cs: string[] | undefined) => (cs ?? []).map(withoutShapes).filter(Boolean);
+      const commands = shapesCommands(arrows, circles);
+      const node = nodes[n];
+      const before = node.commentsBefore ? strip(node.commentsBefore) : undefined;
+      nodes[n] = { ...node, commentsBefore: before, commentsAfter: [...strip(node.commentsAfter), commands].filter(Boolean) };
     });
   }
 

@@ -633,7 +633,7 @@ pub const NOTHING_TO_PASTE: &str = "Le presse-papiers ne contient pas de partie 
 
 /// PGN des parties `ids` de la base, lu par lots (la base n'est verrouillée que le temps
 /// d'un lot) ; `each` reçoit le texte de chaque lot et le nombre de parties écrites.
-fn export_batches(open: &OpenBase, ids: &[u64], mut each: impl FnMut(&str, u64) -> CmdResult<()>) -> CmdResult<()> {
+fn export_batches(open: &OpenBase, ids: &[u64], evals: bool, mut each: impl FnMut(&str, u64) -> CmdResult<()>) -> CmdResult<()> {
     let mut done = 0u64;
     let mut text = String::new();
     for chunk in ids.chunks(BATCH) {
@@ -641,7 +641,7 @@ fn export_batches(open: &OpenBase, ids: &[u64], mut each: impl FnMut(&str, u64) 
         {
             let db = lock_db(open)?;
             // Fabriqué sur tous les cœurs, écrit dans l'ordre.
-            db.export_pgns(chunk, &mut text).map_err(|(id, e)| format!("Partie {} : {e}", id + 1))?;
+            db.export_pgns_with(chunk, &mut text, evals).map_err(|(id, e)| format!("Partie {} : {e}", id + 1))?;
         }
         done += chunk.len() as u64;
         each(&text, done)?;
@@ -673,7 +673,7 @@ pub async fn copy_games(app: AppHandle, state: State<'_, AppState>, base: String
         let pgn = ids.len() <= CLIPBOARD_PGN_MAX_GAMES;
         let text = if pgn {
             let mut all = String::new();
-            export_batches(&open, &ids, |text, _| {
+            export_batches(&open, &ids, false, |text, _| {
                 all.push_str(text);
                 Ok(())
             })?;
@@ -922,7 +922,8 @@ pub struct ExportReport {
 
 /// Exporte en PGN dans le fichier `path` (remplacé s'il existe) : les parties choisies
 /// d'une liste, ou toute la base sans les parties supprimées (`selection` absent).
-/// Avancement : évènements `export-progress`.
+/// Avancement : évènements `export-progress`. `evals` : évaluations des analyses
+/// enregistrées (`[%eval …]`) après chaque coup des parties analysées.
 #[tauri::command]
 pub async fn export_games(
     app: AppHandle,
@@ -930,6 +931,7 @@ pub async fn export_games(
     base: String,
     selection: Option<GameSelection>,
     path: String,
+    evals: Option<bool>,
 ) -> CmdResult<ExportReport> {
     let open = self::base(&state, &base)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -951,7 +953,7 @@ pub async fn export_games(
             let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
             let mut bytes = 0u64;
             let io = |e: std::io::Error| format!("Écriture de « {path} » impossible : {e}");
-            export_batches(&open, &ids, |text, done| {
+            export_batches(&open, &ids, evals.unwrap_or(false), |text, done| {
                 w.write_all(text.as_bytes()).map_err(io)?;
                 bytes += text.len() as u64;
                 emit(done, false);

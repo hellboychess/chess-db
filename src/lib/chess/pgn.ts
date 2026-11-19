@@ -36,7 +36,7 @@ export function gameTags(game: Game): [string, string][] {
 }
 
 /** Jetons des coups : numéros, coups, NAG, commentaires, parenthèses, résultat. */
-function moveTokens(nodes: MoveNode[], result: string): string[] {
+function moveTokens(nodes: MoveNode[], result: string, evals?: Map<number, string>): string[] {
   const out: string[] = [];
   for (const c of nodes[0]?.commentsAfter ?? []) out.push(comment(c));
 
@@ -54,7 +54,14 @@ function moveTokens(nodes: MoveNode[], result: string): string[] {
       out.push(node.san);
       needNumber = false;
       for (const nag of node.nags ?? []) out.push(`$${nag}`);
-      for (const c of node.commentsAfter ?? []) {
+      // Évaluation de l'analyse : au début du premier commentaire, ou dans un commentaire à elle.
+      const ev = evals?.get(n);
+      const after = [...(node.commentsAfter ?? [])];
+      if (ev !== undefined && !after.some((c) => c.includes("[%eval"))) {
+        if (after.length) after[0] = `[%eval ${ev}] ${after[0]}`;
+        else after.push(`[%eval ${ev}]`);
+      }
+      for (const c of after) {
         out.push(comment(c));
         needNumber = true;
       }
@@ -103,10 +110,20 @@ function wrap(tokens: string[]): string {
   return text;
 }
 
-/** La partie en PGN, terminée par une ligne vide. */
-export function gamePgn(game: Game): string {
+/**
+ * La partie en PGN, terminée par une ligne vide. `evals` (export seulement) : `[%eval …]`
+ * après les coups analysés de la ligne principale, par numéro de nœud.
+ */
+export function gamePgn(game: Game, evals?: Map<number, string>): string {
   const tags = gameTags(game)
     .map(([k, v]) => `[${k} ${quote(v)}]`)
     .join("\n");
-  return `${tags}\n\n${wrap(moveTokens(game.nodes, game.header.result))}\n\n`;
+  return `${tags}\n\n${wrap(moveTokens(game.nodes, game.header.result, evals))}\n\n`;
+}
+
+/** Évaluation écrite comme dans `[%eval …]`, du point de vue des Blancs : « 0.17 », « #-2 ». */
+export function evalText(p: { cp?: number; mate?: number }): string | undefined {
+  if (p.mate !== undefined) return `#${p.mate}`;
+  if (p.cp !== undefined) return (p.cp / 100).toFixed(2);
+  return undefined;
 }

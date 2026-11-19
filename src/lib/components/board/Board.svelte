@@ -20,7 +20,8 @@
   // Par la case d'arrivée : un clic sur une case où une seule pièce peut aller joue
   // le coup aussitôt ; si plusieurs le peuvent, elles sont entourées et l'on glisse
   // de la case d'arrivée vers celle qui doit s'y rendre (ou on la clique ensuite).
-  // Clic droit : reprend le dernier coup (`onundo`). Clic droit glissé : flèche ;
+  // Clic droit : reprend le dernier coup (`onundo`), ou dessine un cercle quand
+  // `rightClickUndo` est coupé (comme lichess). Clic droit glissé : flèche ;
   // Ctrl+clic droit : cercle (Maj = rouge, Alt = bleu, Maj+Alt = jaune).
   // Clic gauche : efface les annotations dessinées.
   // Saisie de position (`edit`) : les clics et déplacements sont transmis à `onedit`.
@@ -50,8 +51,15 @@
     /** Annotations imposées (par exemple lues dans un commentaire PGN). */
     arrows?: Arrow[];
     circles?: Circle[];
-    /** Autorise le dessin au clic droit. Les dessins sont effacés à chaque changement de position. */
+    /** Flèches ajoutées, que le dessin ne touche pas (meilleur coup du moteur…). */
+    hints?: Arrow[];
+    /**
+     * Autorise le dessin au clic droit. Sans `onshapes`, les dessins sont effacés à chaque
+     * changement de position ; avec, ils modifient `arrows` / `circles` (gardés par le parent).
+     */
     drawable?: boolean;
+    /** Dessin au clic droit : nouvelles flèches et nouveaux cercles de la position. */
+    onshapes?: (shapes: { arrows: Arrow[]; circles: Circle[] }) => void;
     coordinates?: boolean;
     pieceSet?: PieceSetId;
     animate?: boolean;
@@ -61,6 +69,8 @@
     onmove?: (move: LegalMove) => void;
     /** Clic droit simple : reprendre le dernier coup. */
     onundo?: () => void;
+    /** Le clic droit simple reprend le coup (`onundo`) ; sinon il dessine un cercle. */
+    rightClickUndo?: boolean;
     /** Mode saisie de position. */
     edit?: boolean;
     onedit?: (action: EditAction) => void;
@@ -73,7 +83,9 @@
     check = false,
     arrows = [],
     circles = [],
+    hints = [],
     drawable = true,
+    onshapes,
     coordinates = true,
     pieceSet = "alpha",
     animate = true,
@@ -81,6 +93,7 @@
     moves = null,
     onmove,
     onundo,
+    rightClickUndo = true,
     edit = false,
     onedit,
   }: Props = $props();
@@ -241,6 +254,14 @@
     }),
   ]);
 
+  const hintShapes = $derived<Shape[]>(
+    hints.flatMap((a): Shape[] => {
+      const from = parseSquare(a.from);
+      const to = parseSquare(a.to);
+      return from === null || to === null || from === to ? [] : [{ kind: "arrow", from, to, brush: a.brush ?? "blue" }];
+    }),
+  );
+
   // Saisie par la case d'arrivée : flèche de la pièce survolée vers la case choisie.
   const destinationArrow = $derived<Shape | null>(
     destination?.hover != null && destination.sources.includes(destination.hover)
@@ -269,9 +290,21 @@
       (s.kind === "circle"
         ? s.at === (shape as typeof s).at
         : s.from === (shape as typeof s).from && s.to === (shape as typeof s).to);
-    const existing = drawn.find(same);
-    drawn = drawn.filter((s) => !same(s));
-    if (!existing || existing.brush !== shape.brush) drawn = [...drawn, shape];
+    const toggled = (list: Shape[]) => {
+      const existing = list.find(same);
+      const rest = list.filter((s) => !same(s));
+      return !existing || existing.brush !== shape.brush ? [...rest, shape] : rest;
+    };
+    if (onshapes) {
+      // Dessins gardés par le parent (dans le coup) : il reçoit la nouvelle liste.
+      const next = toggled(fixedShapes);
+      onshapes({
+        arrows: next.flatMap((s) => (s.kind === "arrow" ? [{ from: squareName(s.from), to: squareName(s.to), brush: s.brush }] : [])),
+        circles: next.flatMap((s) => (s.kind === "circle" ? [{ square: squareName(s.at), brush: s.brush }] : [])),
+      });
+      return;
+    }
+    drawn = toggled(drawn);
   }
 
   // --- Pointeur ---
@@ -378,12 +411,12 @@
       if (to === null) return;
       if (to !== from.sq) {
         if (drawable) toggleShape({ kind: "arrow", from: from.sq, to, brush: from.brush });
-      } else if (from.ctrl) {
-        if (drawable) toggleShape({ kind: "circle", at: to, brush: from.brush });
-      } else if (edit) {
+      } else if (edit && !from.ctrl) {
         onedit?.({ kind: "click", square: squareName(to), button: 2 });
+      } else if (from.ctrl || !rightClickUndo || !onundo) {
+        if (drawable) toggleShape({ kind: "circle", at: to, brush: from.brush });
       } else {
-        onundo?.();
+        onundo();
       }
       return;
     }
@@ -581,7 +614,7 @@
 
   <!-- Annotations -->
   <g class="shapes" aria-hidden="true">
-    {#each [...fixedShapes, ...drawn, ...(preview ? [preview] : []), ...(destinationArrow ? [destinationArrow] : [])] as s, i (i)}
+    {#each [...fixedShapes, ...hintShapes, ...drawn, ...(preview ? [preview] : []), ...(destinationArrow ? [destinationArrow] : [])] as s, i (i)}
       <g
         style:fill="var(--arrow-{s.brush})"
         style:stroke="var(--arrow-{s.brush})"

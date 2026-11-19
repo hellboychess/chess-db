@@ -15,7 +15,7 @@
   // ↑ ↓ choisissent, un clic, Entrée ou → jouent, ← ou Échap referment. Molette
   // vers le bas : la suite sous la souris, sinon la suite principale ; vers le
   // haut : le menu se referme.
-  import Board from "$lib/components/board/Board.svelte";
+  import Board, { type Arrow } from "$lib/components/board/Board.svelte";
   import { figurineStyle, settings } from "$lib/settings.svelte";
   import Signs from "./Signs.svelte";
   import EvalGauge from "./EvalGauge.svelte";
@@ -38,8 +38,10 @@
     evaluationLabel?: string;
     /** Sous les boutons de navigation : courbe de l'analyse de la partie. */
     below?: Snippet;
+    /** Flèches ajoutées à celles de la partie (meilleur coup du moteur ou de l'analyse). */
+    hints?: Arrow[];
   };
-  let { session, gauge = false, evaluation = null, evaluationLabel = "", below }: Props = $props();
+  let { session, gauge = false, evaluation = null, evaluationLabel = "", below, hints = [] }: Props = $props();
 
   // --- Joueurs ---
   const known = (s: string) => (s && s !== "?" ? s : "");
@@ -185,6 +187,9 @@
           lastMove={!node || session.current === 0 ? null : node.uci}
           check={!!node && givesCheck(node.san)}
           arrows={shapes.arrows}
+          {hints}
+          onshapes={session.game ? (s) => session.setShapes(session.current, s.arrows, s.circles) : undefined}
+          rightClickUndo={settings.rightClickUndo}
           circles={shapes.circles}
           moves={session.game && position?.fen === fen ? position.moves : null}
           onmove={(m) => session.play(m)}
@@ -235,6 +240,19 @@
     </button>
     <button class="nav" onclick={session.end} disabled={session.atEnd} aria-label="Fin de la ligne" title="Fin de la ligne (Fin)">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 3v10M3.5 3.5 9.5 8l-6 4.5z" /></svg>
+    </button>
+    <!-- Bascule rapide : clic droit = dessiner (cercle, flèche) ou reprendre le coup. -->
+    <button
+      class="nav draw"
+      class:on={!settings.rightClickUndo}
+      onclick={() => (settings.rightClickUndo = !settings.rightClickUndo)}
+      aria-pressed={!settings.rightClickUndo}
+      aria-label="Clic droit pour dessiner"
+      title={settings.rightClickUndo
+        ? "Clic droit : reprend le coup. Cliquer pour dessiner au clic droit (cercles, flèches)"
+        : "Clic droit : dessine (cercle, flèche en glissant). Cliquer pour qu'il reprenne le coup"}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3 13 5.5 6 12.5 3 13l.5-3zM9 4.5 11.5 7" /></svg>
     </button>
   </div>
   {#if below}{@render below()}{/if}
@@ -388,12 +406,25 @@
   }
 
   .controls {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: var(--space-0-5);
     height: var(--control-h);
     flex: none;
+  }
+  /* À droite de la barre, sans décentrer les boutons de navigation. */
+  .nav.draw {
+    position: absolute;
+    right: var(--space-1);
+  }
+  .nav.draw svg {
+    fill: none;
+  }
+  .nav.draw.on {
+    background: var(--accent-subtle);
+    color: var(--accent);
   }
   .nav {
     display: inline-flex;

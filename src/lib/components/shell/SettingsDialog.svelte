@@ -96,6 +96,12 @@
           </div>
         </div>
         <label class="check"><input type="checkbox" bind:checked={settings.coordinates} /> Coordonnées sur les bords</label>
+        <label class="check"
+          ><input type="checkbox" bind:checked={settings.rightClickUndo} /> Clic droit pour reprendre le coup (sinon : cercle, comme sur lichess)</label
+        >
+        <label class="check"
+          ><input type="checkbox" bind:checked={settings.bestArrow} /> Flèche du meilleur coup (moteur en marche, coups jugés par l'analyse)</label
+        >
         <label class="row">
           <span>Glissement</span>
           <span class="speed">
@@ -201,6 +207,10 @@
         <label class="check">
           <input type="checkbox" bind:checked={settings.autoIndex} />
           Construire l'index des positions automatiquement
+        </label>
+        <label class="check">
+          <input type="checkbox" bind:checked={settings.exportEvals} />
+          Export PGN : évaluations des parties analysées ([%eval], lu par lichess)
         </label>
         <label class="row">
           <span>Base de référence</span>

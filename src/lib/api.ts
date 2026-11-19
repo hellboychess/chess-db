@@ -50,6 +50,7 @@ import type {
   VerifyReport,
 } from "$lib/chess/types";
 import { gamePgn } from "$lib/chess/pgn";
+import { settings } from "$lib/settings.svelte";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -291,7 +292,7 @@ export async function exportGames(
     if (p.base === base) onProgress(p);
   });
   try {
-    return await invoke<ExportReport>("export_games", { base, selection, path });
+    return await invoke<ExportReport>("export_games", { base, selection, path, evals: settings.exportEvals });
   } finally {
     stop();
   }

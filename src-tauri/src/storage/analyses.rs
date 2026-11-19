@@ -193,10 +193,28 @@ mod tests {
 
         let a = StoredAnalysis { fingerprint: 42, engine: "SF".into(), settings: "{}".into(), date: 1, data: vec![1, 2], report: "{}".into() };
         db.save_analyses(&[(1, a.clone())]).unwrap();
-        assert_eq!(db.analysis(1).unwrap(), Some(a));
+        assert_eq!(db.analysis(1).unwrap(), Some(a.clone()));
         assert_eq!(db.analysis(0).unwrap(), None);
         assert_eq!(db.analysis_fingerprints().unwrap(), HashMap::from([(1, 42)]));
-        assert!(db.save_analyses(&[(9, StoredAnalysis { fingerprint: 0, engine: String::new(), settings: String::new(), date: 0, data: vec![], report: String::new() })]).is_err());
+        // Export avec les évaluations : seulement la partie analysée, si ses coups n'ont pas changé.
+        let (_, codes) = db.main_line(1).unwrap();
+        let review = crate::review::Review { positions: vec![], middlegame: None, endgame: None, white: Default::default(), black: Default::default() };
+        let raw = vec![crate::review::RawPosition { eval: crate::review::Eval::Cp(20), depth: 1, line: vec![] }; 3];
+        db.save_analyses(&[(1, StoredAnalysis { data: crate::review::encode(None, &codes, &raw, &review), ..a.clone() })]).unwrap();
+        let mut text = String::new();
+        db.export_pgns_with(&[0, 1], &mut text, true).unwrap();
+        assert!(text.contains("1. d4 {[%eval 0.20]} 1... d5 {[%eval 0.20]} *"), "{text}");
+        assert!(!text.split("[White \"C\"]").next().unwrap().contains("%eval"));
+        let mut plain = String::new();
+        db.export_pgns(&[0, 1], &mut plain).unwrap();
+        assert!(!plain.contains("%eval"));
+        let wrong = crate::review::encode(None, &codes[..1], &raw[..2], &review);
+        db.save_analyses(&[(1, StoredAnalysis { data: wrong, ..a.clone() })]).unwrap();
+        text.clear();
+        db.export_pgns_with(&[1], &mut text, true).unwrap();
+        assert!(!text.contains("%eval"));
+        db.save_analyses(&[(1, a.clone())]).unwrap();
+        assert!(db.save_analyses(&[(9,StoredAnalysis { fingerprint: 0, engine: String::new(), settings: String::new(), date: 0, data: vec![], report: String::new() })]).is_err());
 
         // Nouvelles annotations de la partie 0 : coups et tags inchangés, index toujours prêt.
         let before = db.parsed_game(0).unwrap();

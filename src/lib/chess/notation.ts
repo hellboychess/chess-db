@@ -191,8 +191,8 @@ const OTHER_NAGS: Record<number, Sign> = {
 export const MOVE_NAG_CODES = [1, 2, 3, 4, 5, 6];
 /** Évaluations de la position, des Blancs gagnants aux Noirs gagnants. */
 export const POSITION_NAG_CODES = [18, 16, 14, 10, 13, 44, 15, 17, 19];
-/** Autres signes courants : seul coup, nouveauté, initiative, attaque… */
-export const OTHER_NAG_CODES = [8, 146, 36, 40, 132, 32, 22, 138];
+/** Autres signes courants : seul coup, meilleur est, avec l'idée, nouveauté, initiative, attaque… */
+export const OTHER_NAG_CODES = [8, 142, 140, 141, 146, 36, 40, 132, 32, 22, 138];
 
 const MOVE_NAG_TITLES: Record<number, string> = {
   1: "Bon coup",
@@ -251,6 +251,24 @@ export const commentText = (c: string) =>
 /** Commandes `[%…]` des commentaires (flèches, cercles, horloge), réunies ; `""` s'il n'y en a pas. */
 export const commentCommands = (cs: string[] | undefined) =>
   (cs ?? []).flatMap((c) => c.match(/\[%[^\]]*\]/g) ?? []).join(" ");
+
+const BRUSH_LETTERS: Record<Brush, string> = { green: "G", red: "R", blue: "B", yellow: "Y" };
+
+/** Retire d'un commentaire ses flèches et cercles (`[%cal …]`, `[%csl …]`). */
+export const withoutShapes = (c: string) =>
+  c
+    .replace(/\[%(cal|csl)\s+[^\]]*\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Commandes `[%cal …] [%csl …]` qui décrivent ces flèches et cercles ("" s'il n'y en a pas). */
+export function shapesCommands(arrows: { from: string; to: string; brush?: Brush }[], circles: { square: string; brush?: Brush }[]): string {
+  const letter = (b: Brush | undefined) => BRUSH_LETTERS[b ?? "green"];
+  const out: string[] = [];
+  if (arrows.length) out.push(`[%cal ${arrows.map((a) => letter(a.brush) + a.from + a.to).join(",")}]`);
+  if (circles.length) out.push(`[%csl ${circles.map((c) => letter(c.brush) + c.square).join(",")}]`);
+  return out.join(" ");
+}
 
 /** Flèches (`[%cal Ge2e4,Rd1d8]`) et cercles (`[%csl Ra4]`) décrits dans des commentaires. */
 export function commentShapes(comments: string[] | undefined) {

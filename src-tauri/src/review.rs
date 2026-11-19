@@ -884,6 +884,87 @@ pub fn annotate(main_len: usize, annotations: &[u8], notes: &[Note]) -> Result<V
     Ok(w.finish())
 }
 
+// --- Évaluations dans le PGN exporté ---
+
+/// Évaluation écrite comme dans `[%eval …]` (lichess, ChessBase) : du point de vue des
+/// Blancs, « 0.17 », « -1.30 », « #3 », « #-2 ». Rien pour une partie finie sur l'échiquier.
+pub fn eval_text(eval: Eval) -> Option<String> {
+    match eval {
+        Eval::Cp(c) => Some(format!("{:.2}", c as f64 / 100.0)),
+        Eval::Mate(m) => Some(format!("#{m}")),
+        Eval::Mated | Eval::Draw => None,
+    }
+}
+
+/// Ajoute `[%eval …]` après chaque coup de la ligne principale : `evals[k]` est
+/// l'évaluation de la position après le demi-coup `k + 1`. Le texte va au début du
+/// premier commentaire qui suit le coup (`{[%eval 0.17] Imprécision.}`), ou dans un
+/// commentaire à lui. Un commentaire qui a déjà son `[%eval` est laissé tel quel.
+pub fn with_evals(main_len: usize, annotations: &[u8], evals: &[Option<String>]) -> Result<Vec<u8>, String> {
+    let mut w = AnnotWriter::default();
+    let mut depth = 0usize;
+    let mut done = 0usize;
+    // Demi-coup principal dont l'évaluation n'est pas encore écrite.
+    let mut pending: Option<usize> = None;
+    let text_of = |ply: usize| evals.get(ply - 1).and_then(|e| e.as_deref());
+    let emit = |w: &mut AnnotWriter, pending: &mut Option<usize>| {
+        if let Some(t) = pending.take().and_then(text_of) {
+            w.comment(&format!("[%eval {t}]"));
+        }
+    };
+    for tok in annot::tokens(annotations) {
+        match tok? {
+            Token::Main(n) => {
+                for _ in 0..n {
+                    emit(&mut w, &mut pending);
+                    w.main_move();
+                    done += 1;
+                    pending = Some(done);
+                }
+            }
+            Token::Comment(c) if depth == 0 && pending.is_some() => {
+                let ply = pending.take().expect("coup en attente");
+                match text_of(ply) {
+                    Some(t) if !c.contains("[%eval") => w.comment(&format!("[%eval {t}] {c}")),
+                    _ => w.comment(c),
+                }
+            }
+            Token::VarStart => {
+                if depth == 0 {
+                    emit(&mut w, &mut pending);
+                }
+                depth += 1;
+                w.var_start();
+            }
+            Token::VarEnd => {
+                depth = depth.checked_sub(1).ok_or("fin de variante sans début")?;
+                w.var_end();
+            }
+            Token::Move(c) => w.var_move(c),
+            Token::Nag(x) => w.nag(x),
+            Token::Comment(c) => w.comment(c),
+        }
+    }
+    while done < main_len {
+        emit(&mut w, &mut pending);
+        w.main_move();
+        done += 1;
+        pending = Some(done);
+    }
+    emit(&mut w, &mut pending);
+    Ok(w.finish())
+}
+
+/// Évaluations à écrire dans le PGN d'une partie, d'après son analyse enregistrée :
+/// `None` si l'analyse ne porte pas sur ces coups-là (partie modifiée depuis).
+pub fn stored_evals(blob: &[u8], fen: Option<&str>, codes: &[u8]) -> Option<Vec<Option<String>>> {
+    let (afen, acodes, raw) = decode(blob)?;
+    if afen.as_deref() != fen || acodes != codes || raw.is_empty() {
+        return None;
+    }
+    Some(raw[1..].iter().take(codes.len()).map(|r| eval_text(r.eval)).collect())
+}
+
 /// Empreinte de la ligne principale d'une partie (position de départ et coups) : une
 /// analyse dont l'empreinte diffère de celle de la partie est ancienne.
 pub fn fingerprint(fen: Option<&str>, codes: &[u8]) -> i64 {
@@ -1029,6 +1110,34 @@ mod tests {
             text.replace(['\r', '\n'], " "),
             "1. e4 e5 2. Nf3 $1 Nc6 $6 {Imprécision. Cf6 était meilleur.} (2... Nf6) (2... d6 3. d4) 3. Bc4 $2 {Erreur.} *"
         );
+    }
+
+    #[test]
+    fn evaluations_dans_le_pgn() {
+        assert_eq!(eval_text(Eval::Cp(17)).as_deref(), Some("0.17"));
+        assert_eq!(eval_text(Eval::Cp(-130)).as_deref(), Some("-1.30"));
+        assert_eq!(eval_text(Eval::Cp(-5)).as_deref(), Some("-0.05"));
+        assert_eq!(eval_text(Eval::Mate(-2)).as_deref(), Some("#-2"));
+        assert_eq!(eval_text(Eval::Mated), None);
+
+        let (line, annotations) = line_of("{Début} 1. e4 e5 $2 {faible} (1... c5 {sicilienne}) 2. Nf3 {[%eval 0.40] déjà là} Nc6 *");
+        let evals = vec![Some("0.20".to_owned()), Some("0.35".to_owned()), Some("0.30".to_owned()), None];
+        let out = with_evals(line.len(), &annotations, &evals).unwrap();
+        let text = crate::parser::write::movetext(Chess::default(), &line.codes, &out, "*").unwrap();
+        assert_eq!(
+            text.replace(['\r', '\n'], " "),
+            "{Début} 1. e4 {[%eval 0.20]} 1... e5 $2 {[%eval 0.35] faible} (1... c5 {sicilienne}) 2. Nf3 {[%eval 0.40] déjà là} 2... Nc6 *"
+        );
+
+        // Blob d'analyse : relu seulement s'il porte sur les mêmes coups.
+        let review = Review { positions: vec![], middlegame: None, endgame: None, white: Default::default(), black: Default::default() };
+        let r = raw(&[Eval::Cp(20), Eval::Cp(20), Eval::Cp(-15), Eval::Mate(3), Eval::Mated]);
+        let blob = encode(None, &line.codes, &r, &review);
+        assert_eq!(
+            stored_evals(&blob, None, &line.codes),
+            Some(vec![Some("0.20".into()), Some("-0.15".into()), Some("#3".into()), None])
+        );
+        assert_eq!(stored_evals(&blob, None, &line.codes[..3]), None);
     }
 
     #[test]

@@ -1168,7 +1168,7 @@ impl Database {
     /// Partie au format PGN : tags, ligne principale, variantes, commentaires et NAG.
     pub fn export_pgn(&self, id: u64) -> Result<String> {
         let mut out = String::new();
-        self.view().pgn(&self.conn, id, &mut out, &mut ValueCache::new())?;
+        self.view().pgn(&self.conn, id, &mut out, &mut ValueCache::new(), None)?;
         Ok(out)
     }
 
@@ -1177,13 +1177,25 @@ impl Database {
     /// en lecture pour les FEN et les valeurs de tags). Erreur : la première partie
     /// illisible dans l'ordre, et la raison.
     pub fn export_pgns(&self, ids: &[u64], out: &mut String) -> std::result::Result<(), (u64, DbError)> {
+        self.export_pgns_with(ids, out, false)
+    }
+
+    /// Comme [`Self::export_pgns`] ; avec `evals`, les parties dont l'analyse enregistrée
+    /// porte sur leurs coups actuels reçoivent un `[%eval …]` après chaque coup principal.
+    pub fn export_pgns_with(&self, ids: &[u64], out: &mut String, evals: bool) -> std::result::Result<(), (u64, DbError)> {
         /// Parties prises à la fois par un thread.
         const PART: usize = 16;
+        let analysed = if evals && !ids.is_empty() {
+            Some(self.analysed_among(ids).map_err(|e| (ids[0], e))?)
+        } else {
+            None
+        };
+        let analysed = analysed.as_ref();
         let view = self.view();
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(ids.len() / PART);
         if threads < 2 {
             let mut cache = ValueCache::new();
-            return ids.iter().try_for_each(|&id| view.pgn(&self.conn, id, out, &mut cache).map_err(|e| (id, e)));
+            return ids.iter().try_for_each(|&id| view.pgn(&self.conn, id, out, &mut cache, analysed).map_err(|e| (id, e)));
         }
         let mut readers = self.readers.lock().unwrap_or_else(PoisonError::into_inner);
         while readers.len() < threads {
@@ -1204,7 +1216,7 @@ impl Database {
                             let i = next.fetch_add(1, Ordering::Relaxed);
                             let Some(part) = parts.get(i) else { break };
                             let mut text = String::new();
-                            let r = part.iter().try_for_each(|&id| view.pgn(conn, id, &mut text, &mut cache).map_err(|e| (id, e)));
+                            let r = part.iter().try_for_each(|&id| view.pgn(conn, id, &mut text, &mut cache, analysed).map_err(|e| (id, e)));
                             let failed = r.is_err();
                             done.push((i, r.map(|_| text)));
                             if failed {
@@ -1230,6 +1242,15 @@ impl Database {
             }
         }
         Ok(())
+    }
+
+    /// Parties de `ids` qui ont une analyse enregistrée.
+    fn analysed_among(&self, ids: &[u64]) -> Result<HashSet<u64>> {
+        let (lo, hi) = ids.iter().fold((u64::MAX, 0), |(lo, hi), &id| (lo.min(id), hi.max(id)));
+        let mut stmt = self.conn.prepare_cached("SELECT game_id FROM analyses WHERE game_id BETWEEN ?1 AND ?2")?;
+        let rows = stmt.query_map([lo as i64, hi as i64], |r| r.get::<_, i64>(0))?;
+        let found: HashSet<u64> = rows.map(|r| r.map(|id| id as u64)).collect::<rusqlite::Result<_>>()?;
+        Ok(if found.len() > ids.len() { ids.iter().copied().filter(|id| found.contains(id)).collect() } else { found })
     }
 
     /// Ferme les connexions des threads d'export (avant de remplacer les fichiers).
@@ -1312,7 +1333,8 @@ impl<'a> GameView<'a> {
     }
 
     /// Ajoute à `out` la partie `id` au format PGN (voir [`Database::export_pgn`]).
-    fn pgn(&self, conn: &Connection, id: u64, out: &mut String, cache: &mut ValueCache) -> Result<()> {
+    /// `analysed` : parties dont l'analyse enregistrée donne des `[%eval …]` (si elle est à jour).
+    fn pgn(&self, conn: &Connection, id: u64, out: &mut String, cache: &mut ValueCache, analysed: Option<&HashSet<u64>>) -> Result<()> {
         let rec = self.record(id).ok_or(DbError::NotFound(id))?;
         let fen = if rec.flags & FLAG_HAS_FEN != 0 { game_fen(conn, id)? } else { None };
         let (tags, annotations) = self.extras(&rec)?;
@@ -1348,7 +1370,22 @@ impl<'a> GameView<'a> {
             Some(f) => parser::position_from_fen(f).map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?,
             None => Default::default(),
         };
-        let movetext = parser::write::movetext(start, self.raw_moves(&rec)?, annotations, result)
+        let moves = self.raw_moves(&rec)?;
+        let with_evals = match analysed {
+            Some(set) if set.contains(&id) => {
+                let blob: Option<Vec<u8>> = conn
+                    .prepare_cached("SELECT data FROM analyses WHERE game_id = ?1")?
+                    .query_row([id as i64], |r| r.get(0))
+                    .optional()?;
+                blob.and_then(|b| crate::review::stored_evals(&b, fen.as_deref(), moves))
+                    .map(|evals| crate::review::with_evals(moves.len(), annotations, &evals))
+                    .transpose()
+                    .map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?
+            }
+            _ => None,
+        };
+        let annotations = with_evals.as_deref().unwrap_or(annotations);
+        let movetext = parser::write::movetext(start, moves, annotations, result)
             .map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?;
 
         for (k, v) in header {

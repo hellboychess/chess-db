@@ -176,6 +176,7 @@ pub fn run() {
             commands::stop_review,
             commands::get_game_review,
             commands::attach_review,
+            commands::delete_game_review,
             commands::annotate_game,
             commands::base_review_estimate,
             commands::start_base_review,

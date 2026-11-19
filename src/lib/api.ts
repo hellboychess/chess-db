@@ -744,6 +744,12 @@ export async function attachReview(base: string, id: number): Promise<boolean> {
   return (await mockReview()).attachReview(base, id);
 }
 
+/** Efface l'analyse de la fenêtre (en attente) et, si elle est donnée, l'analyse enregistrée de la partie. */
+export async function deleteGameReview(base: string | null, id: number | null): Promise<boolean> {
+  if (inTauri) return invoke<boolean>("delete_game_review", { base, id });
+  return (await mockReview()).deleteGameReview(base, id);
+}
+
 /** La partie avec les annotations de l'analyse (signe, commentaire, ligne du moteur en variante). */
 export async function annotateGame(game: Game, notes: ReviewNote[]): Promise<Game> {
   if (inTauri) return invoke<Game>("annotate_game", { pgn: gamePgn(game), notes });

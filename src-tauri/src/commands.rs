@@ -2005,6 +2005,21 @@ pub async fn attach_review(window: Window, state: State<'_, AppState>, base: Str
     .map_err(|e| format!("Enregistrement de l'analyse interrompu : {e}"))?
 }
 
+/// Efface l'analyse de la fenêtre Partie : son attente, et l'analyse enregistrée de la partie
+/// `id` de `base` s'il y en a une. Vrai si une analyse enregistrée a été supprimée.
+#[tauri::command]
+pub async fn delete_game_review(window: Window, state: State<'_, AppState>, base: Option<String>, id: Option<u64>) -> CmdResult<bool> {
+    lock(&state.review_pending).remove(window.label());
+    let (Some(base), Some(id)) = (base, id) else { return Ok(false) };
+    let open = self::base(&state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<bool> {
+        let mut db = lock_db(&open)?;
+        db.delete_analysis(id).map_err(|e| format!("Suppression de l'analyse impossible : {e}"))
+    })
+    .await
+    .map_err(|e| format!("Suppression de l'analyse interrompue : {e}"))?
+}
+
 /// Annotation demandée par la fenêtre Partie : coup (numéro de demi-coup), signe,
 /// commentaire et ligne du moteur en UCI.
 #[derive(Debug, Clone, Deserialize)]

@@ -54,6 +54,7 @@
     clipboardGame,
     copyText,
     createBase,
+    deleteGameReview,
     engineAnalyse,
     engineStop,
     focusWindow,
@@ -677,6 +678,30 @@
     };
   });
 
+  /**
+   * Efface l'analyse affichée : arrêt si elle tourne, attente de la fenêtre, et analyse
+   * enregistrée de la partie affichée (s'il y en a une).
+   */
+  async function clearReview() {
+    if (reviewing) await stopReview();
+    reviewView = null;
+    reviewAnnotated = false;
+    reviewProgress = null;
+    try {
+      await deleteGameReview(base || null, currentId);
+    } catch (e) {
+      showError("Suppression de l'analyse impossible", e);
+    }
+    say("Analyse effacée");
+  }
+
+  /** Après une suppression du menu : si la partie n'a plus d'annotation (ou tout a été effacé), l'analyse part aussi. */
+  function onStripped(all: boolean) {
+    if (!reviewView) return;
+    const left = session.contents();
+    if (all || (!left.variations && !left.comments && !left.nags)) void clearReview();
+  }
+
   /** Ajoute à la partie les annotations de l'analyse ; à enregistrer ensuite (Ctrl+S). */
   async function annotateFromReview() {
     const game = session.game;
@@ -1212,6 +1237,8 @@
       {session}
       marks={reviewMarks}
       footer={reviewView && showReview ? reviewFooter : undefined}
+      hasReview={!!reviewView}
+      onstripped={onStripped}
       {message}
       error={!!error}
       notation={settings.notation}

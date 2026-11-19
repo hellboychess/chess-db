@@ -58,6 +58,12 @@ impl Database {
             .optional()?)
     }
 
+    /// Supprime l'analyse enregistrée de la partie `id`. Vrai si une ligne existait.
+    pub fn delete_analysis(&mut self, id: u64) -> Result<bool> {
+        let n = self.conn.execute("DELETE FROM analyses WHERE game_id = ?1", [id as i64])?;
+        Ok(n > 0)
+    }
+
     /// Empreintes des analyses enregistrées, par partie.
     pub fn analysis_fingerprints(&self) -> Result<HashMap<u64, i64>> {
         let mut stmt = self.conn.prepare("SELECT game_id, fingerprint FROM analyses")?;
@@ -182,6 +188,22 @@ mod tests {
 
     fn rand_suffix() -> u128 {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    }
+
+    #[test]
+    fn analyse_supprimee() {
+        let (dir, mut db) = temp_db("[White \"A\"]
+[Black \"B\"]
+
+1. e4 e5 *
+");
+        let a = StoredAnalysis { fingerprint: 7, engine: "SF".into(), settings: "{}".into(), date: 1, data: vec![1], report: "{}".into() };
+        db.save_analyses(&[(0, a.clone())]).unwrap();
+        assert!(db.delete_analysis(0).unwrap());
+        assert_eq!(db.analysis(0).unwrap(), None);
+        assert!(!db.delete_analysis(0).unwrap());
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

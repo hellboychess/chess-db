@@ -49,8 +49,12 @@
     marks?: ReadonlyMap<number, Judgment>;
     /** Sous les coups : bilan de l'analyse. */
     footer?: Snippet;
+    /** Une analyse est affichée (menu : « Tout effacer » reste disponible même sans annotation). */
+    hasReview?: boolean;
+    /** Appelée après chaque suppression du menu ; `all` si tout a été effacé d'un coup. */
+    onstripped?: (all: boolean) => void;
   };
-  let { session, message = "", error = false, notation = "columns", menuExtra = [], marks, footer }: Props = $props();
+  let { session, message = "", error = false, notation = "columns", menuExtra = [], marks, footer, hasReview = false, onstripped }: Props = $props();
 
   const game = $derived(session.game);
   const nodes = $derived(session.nodes);
@@ -84,6 +88,20 @@
   // --- Menu contextuel ---
 
   let menu = $state<{ x: number; y: number; entries: ContextEntry[] } | null>(null);
+
+  /** Supprime une sorte d'annotation de toute la partie, puis prévient le parent. */
+  function strip(what: "variations" | "comments" | "nags") {
+    session.strip(what);
+    onstripped?.(false);
+  }
+
+  /** Tout effacer : variantes, commentaires et signes, puis l'analyse affichée. */
+  function clearAll() {
+    session.strip("variations");
+    session.strip("comments");
+    session.strip("nags");
+    onstripped?.(true);
+  }
 
   function entries(): ContextEntry[] {
     const n = session.current;
@@ -140,9 +158,14 @@
       { label: "Variante précédente", shortcut: "Maj+↑", run: () => session.sibling(-1) },
       { label: "Variante suivante", shortcut: "Maj+↓", run: () => session.sibling(1) },
       "separator",
-      { label: "Supprimer toutes les variantes", run: () => session.strip("variations"), disabled: !has.variations },
-      { label: "Supprimer tous les commentaires", run: () => session.strip("comments"), disabled: !has.comments },
-      { label: "Supprimer tous les signes", run: () => session.strip("nags"), disabled: !has.nags },
+      { label: "Supprimer toutes les variantes", run: () => strip("variations"), disabled: !has.variations },
+      { label: "Supprimer tous les commentaires", run: () => strip("comments"), disabled: !has.comments },
+      { label: "Supprimer tous les signes", run: () => strip("nags"), disabled: !has.nags },
+      {
+        label: "Tout effacer (variantes, commentaires, signes et analyse)",
+        run: clearAll,
+        disabled: !has.variations && !has.comments && !has.nags && !hasReview,
+      },
     );
     if (menuExtra.length) out.push("separator", ...menuExtra);
     return out;

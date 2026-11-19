@@ -132,6 +132,14 @@ export async function attachReview(base: string, id: number): Promise<boolean> {
   return true;
 }
 
+/** Aperçu : efface l'analyse en attente et celle de la partie enregistrée. */
+export async function deleteGameReview(base: string | null, id: number | null): Promise<boolean> {
+  await delay();
+  pending = null;
+  if (base === null || id === null) return false;
+  return stored.delete(`${base}#${id}`);
+}
+
 /** Aperçu : signe et commentaire sur les coups de la ligne principale (sans la variante). */
 export async function annotateGame(game: Game, notes: ReviewNote[]): Promise<Game> {
   await delay();

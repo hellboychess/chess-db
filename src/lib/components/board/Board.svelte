@@ -16,7 +16,8 @@
   // Échiquier SVG.
   // Jeu (`moves` fourni) : clic sur une pièce puis sur sa case d'arrivée, ou
   // glisser-déposer ; les arrivées possibles sont marquées ; une promotion
-  // propose le choix de la pièce. Une pièce qui n'a qu'une seule case d'arrivée joue
+  // propose le choix de la pièce, sauf si la promotion automatique en dame est réglée (Paramètres).
+  // Une pièce qui n'a qu'une seule case d'arrivée joue
   // son coup dès qu'on clique dessus.
   // Par la case d'arrivée : un clic sur une case où une seule pièce peut aller joue
   // le coup aussitôt ; si plusieurs le peuvent, elles sont entourées et l'on glisse
@@ -40,6 +41,7 @@
     type TrackedPiece,
   } from "$lib/chess/board";
   import { pieceSets, type PieceCode, type PieceSetId } from "$lib/chess/pieces";
+  import { settings } from "$lib/settings.svelte";
   import { untrack } from "svelte";
 
   type Props = {
@@ -227,6 +229,12 @@
     selected = null;
     if (options.length === 0) return false;
     if (options.length > 1) {
+      // Promotion automatique en dame : jouer directement le coup de dame.
+      const queen = options.find((m) => m.promotion === "q");
+      if (settings.autoQueen && queen) {
+        onmove?.(queen);
+        return true;
+      }
       // Promotion : la dame d'abord, comme dans le menu affiché.
       const order = "qrbn";
       promotion = { to, options: [...options].sort((a, b) => order.indexOf(a.promotion!) - order.indexOf(b.promotion!)) };

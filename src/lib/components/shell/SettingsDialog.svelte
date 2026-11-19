@@ -100,6 +100,9 @@
           ><input type="checkbox" bind:checked={settings.rightClickUndo} /> Clic droit pour reprendre le coup (sinon : cercle, comme sur lichess)</label
         >
         <label class="check"
+          ><input type="checkbox" bind:checked={settings.autoQueen} /> Promotion automatique en dame (sinon : choix de la pièce)</label
+        >
+        <label class="check"
           ><input type="checkbox" bind:checked={settings.bestArrow} /> Flèche du meilleur coup (moteur en marche, coups jugés par l'analyse)</label
         >
         <label class="row">

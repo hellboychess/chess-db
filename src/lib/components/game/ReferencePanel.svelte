@@ -16,6 +16,7 @@
   import ContextMenu from "$lib/components/ui/ContextMenu.svelte";
   import CopyToBaseDialog from "$lib/components/games/CopyToBaseDialog.svelte";
   import type { MenuItem } from "$lib/components/shell/MenuBar.svelte";
+  import { fmt, t, tParts } from "$lib/i18n/index.svelte";
   import type { GameHeader, GameSelection, PositionTree, SortKey } from "$lib/chess/types";
 
   type Props = {
@@ -34,8 +35,7 @@
   };
   let { base, baseName, fen, tree, message = "", onopen, onmessage, onerror }: Props = $props();
 
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
-  const pct = (points: number, n: number) => (n ? `${Math.round((points * 100) / n)} %` : "–");
+  const pct =(points: number, n: number) => (n ? `${Math.round((points * 100) / n)} %` : "–");
 
   const PAGE = 100;
   const MAX_GAMES = 1000;
@@ -124,7 +124,6 @@
   let copyToSel = $state.raw<GameSelection | null>(null);
   let copyToWhat = $state("");
   let working = $state(false);
-  const plural = (n: number) => `${fmt(n)} partie${n > 1 ? "s" : ""}`;
 
   /** La partie `index` de la liste, ou (`null`) toutes les parties de la position. */
   function selectionOf(index: number | null): GameSelection {
@@ -140,33 +139,35 @@
   }
   function copyTo(index: number | null) {
     copyToSel = selectionOf(index);
-    copyToWhat = index === null ? `les ${plural(total ?? 0)} de cette position` : "cette partie";
+    copyToWhat = index === null ? t("engine.ref.copyWhatPosition", { count: total ?? 0 }) : t("engine.ref.copyWhatGame");
     copyToOpen = true;
   }
   async function copy(index: number) {
     if (!base) return;
     try {
       await copyGames(base, selectionOf(index));
-      onmessage?.("Partie copiée (PGN) : Ctrl+V la colle dans une base");
+      onmessage?.(t("engine.ref.copiedClipboard"));
     } catch (e) {
-      onerror?.("Copie impossible", e);
+      onerror?.(t("engine.ref.copyFailed"), e);
     }
   }
   async function exportPgn(index: number | null) {
     if (!base || working) return;
     const g = index === null ? null : games[index];
-    const name = g ? `${known(g.white) || "?"} - ${known(g.black) || "?"}` : `${baseName || "parties"} - position`;
+    const name = g
+      ? `${known(g.white) || "?"} - ${known(g.black) || "?"}`
+      : t("engine.ref.defaultName", { base: baseName || t("engine.ref.defaultBase") });
     const path = await pickSaveFile(
-      index === null ? "Exporter les parties de la position en PGN" : "Exporter la partie en PGN",
-      `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "parties"}.pgn`,
+      index === null ? t("engine.ref.exportPositionTitle") : t("engine.ref.exportGameTitle"),
+      `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || t("engine.ref.defaultBase")}.pgn`,
     );
     if (!path) return;
     working = true;
     try {
       const r = await exportGames(base, selectionOf(index), path, () => {});
-      onmessage?.(`${r.games > 1 ? `${plural(r.games)} exportées` : "Partie exportée"} dans ${path.split(/[\\/]/).pop()}`);
+      onmessage?.(t("engine.ref.exported", { count: r.games, file: path.split(/[\\/]/).pop()! }));
     } catch (e) {
-      onerror?.("Export impossible", e);
+      onerror?.(t("engine.ref.exportFailed"), e);
     } finally {
       working = false;
     }
@@ -177,14 +178,14 @@
     const g = games[i];
     const all = total ?? 0;
     return [
-      { label: "Ouvrir la partie", shortcut: "Entrée", run: () => g && onopen(g.id), disabled: !g },
+      { label: t("engine.ref.openGame"), shortcut: t("engine.shortcut.enter"), run: () => g && onopen(g.id), disabled: !g },
       "separator",
-      { label: "Copier la partie (PGN)", run: () => void copy(i), disabled: !g },
-      { label: "Copier la partie vers une base…", run: () => copyTo(i), disabled: !g },
-      { label: "Exporter la partie en PGN…", run: () => void exportPgn(i), disabled: !g || working },
+      { label: t("engine.ref.copyGame"), run: () => void copy(i), disabled: !g },
+      { label: t("engine.ref.copyGameTo"), run: () => copyTo(i), disabled: !g },
+      { label: t("engine.ref.exportGame"), run: () => void exportPgn(i), disabled: !g || working },
       "separator",
-      { label: `Copier les ${plural(all)} de la position vers une base…`, run: () => copyTo(null), disabled: !all },
-      { label: `Exporter les ${plural(all)} de la position en PGN…`, run: () => void exportPgn(null), disabled: !all || working },
+      { label: t("engine.ref.copyPosition", { count: all }), run: () => copyTo(null), disabled: !all },
+      { label: t("engine.ref.exportPosition", { count: all }), run: () => void exportPgn(null), disabled: !all || working },
     ];
   });
 
@@ -220,28 +221,31 @@
     <p class="message">{message}</p>
   {:else if tree && base}
     <div class="summary">
-      <span class="tabular" title="Base de référence : {baseName}">
-        <strong>{fmt(tree.games)}</strong> partie{tree.games > 1 ? "s" : ""}{#if baseName}<span class="muted"> · {baseName}</span>{/if}
+      <span class="tabular" title={t("engine.ref.baseTitle", { base: baseName })}>
+        {#each tParts("engine.gamesCount", { count: tree.games }) as part, k (k)}{#if typeof part === "string"}{part}{:else}<strong>{fmt(tree.games)}</strong>{/if}{/each}{#if baseName}<span class="muted"> · {baseName}</span>{/if}
       </span>
       {#if tree.games}
         <span class="bar"><ScoreBar score={tree.score} /></span>
       {/if}
     </div>
     {#if tree.players.length}
-      <div class="players" aria-label="Joueurs les plus notables">
-        <span class="label muted">Joueurs</span>
+      <div class="players" aria-label={t("engine.ref.playersAria")}>
+        <span class="label muted">{t("engine.ref.players")}</span>
         {#each tree.players as p (p.id)}
-          <span class="player" title="{p.name} : Elo {p.elo || 'inconnu'}, {fmt(p.games)} partie{p.games > 1 ? 's' : ''} dans cette position, score {pct(p.points, p.scored)}">
+          <span
+            class="player"
+            title={t("engine.ref.player", { name: p.name, elo: p.elo || t("engine.eloUnknown"), count: p.games, score: pct(p.points, p.scored) })}
+          >
             {p.name}{#if p.elo}&nbsp;<span class="muted tabular">{p.elo}</span>{/if}&nbsp;<span class="muted tabular">({p.games})</span>
           </span>
         {/each}
       </div>
     {/if}
-    <div class="tabs" role="radiogroup" aria-label="Classement des parties">
-      <button role="radio" aria-checked={order === "best"} class:on={order === "best"} onclick={() => (order = "best")} title="Parties classées par Elo moyen des deux joueurs">Meilleures parties</button>
-      <button role="radio" aria-checked={order === "recent"} class:on={order === "recent"} onclick={() => (order = "recent")} title="Parties les plus récentes d'abord">Parties récentes</button>
+    <div class="tabs" role="radiogroup" aria-label={t("engine.ref.tabsAria")}>
+      <button role="radio" aria-checked={order === "best"} class:on={order === "best"} onclick={() => (order = "best")} title={t("engine.ref.bestHint")}>{t("engine.ref.best")}</button>
+      <button role="radio" aria-checked={order === "recent"} class:on={order === "recent"} onclick={() => (order = "recent")} title={t("engine.ref.recentHint")}>{t("engine.ref.recent")}</button>
     </div>
-    <div class="games" bind:this={list} {onscroll} role="listbox" aria-label="Parties de la base de référence">
+    <div class="games" bind:this={list} {onscroll} role="listbox" aria-label={t("engine.ref.listAria")}>
       {#each games as g, i (g.id)}
         {@const r = resultOf(g.result)}
         <div
@@ -251,7 +255,7 @@
           role="option"
           tabindex={selected === i || (selected === null && i === 0) ? 0 : -1}
           aria-selected={selected === i}
-          title="{details(g)}{details(g) ? '\n' : ''}Double-clic ou Entrée : ouvrir la partie ; clic droit : copier, exporter"
+          title={details(g) ? t("engine.ref.rowTitle", { details: details(g) }) : t("engine.ref.rowHint")}
           onclick={() => (selected = i)}
           ondblclick={() => onopen(g.id)}
           oncontextmenu={(e) => openMenu(e, i)}
@@ -266,20 +270,20 @@
         </div>
       {/each}
       {#if error}
-        <p class="message">Parties indisponibles : {error}</p>
+        <p class="message">{t("engine.ref.unavailable", { error })}</p>
       {:else if loading && !games.length}
-        <p class="message">Recherche des parties…</p>
+        <p class="message">{t("engine.ref.searching")}</p>
       {:else if total !== null && total > MAX_GAMES && games.length >= MAX_GAMES}
-        <p class="foot muted">Les {fmt(MAX_GAMES)} premières parties sur {fmt(total)} : toutes avec Partie › Rechercher cette position dans la base (Ctrl+Maj+F).</p>
+        <p class="foot muted">{t("engine.ref.truncated", { max: fmt(MAX_GAMES), total: fmt(total) })}</p>
       {/if}
     </div>
   {:else}
-    <p class="message">Recherche des parties…</p>
+    <p class="message">{t("engine.ref.searching")}</p>
   {/if}
 </div>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} entries={menuEntries} label="Partie" onclose={() => (menu = null)} />
+  <ContextMenu x={menu.x} y={menu.y} entries={menuEntries} label={t("engine.ref.menuLabel")} onclose={() => (menu = null)} />
 {/if}
 {#if base}
   <CopyToBaseDialog
@@ -287,7 +291,7 @@
     source={base}
     selection={copyToSel}
     what={copyToWhat}
-    ondone={(r, name) => onmessage?.(`${r.games > 1 ? `${plural(r.games)} copiées` : "Partie copiée"} à la fin de « ${name} »`)}
+    ondone={(r, name) => onmessage?.(t("engine.ref.copiedTo", { count: r.games, name }))}
   />
 {/if}
 

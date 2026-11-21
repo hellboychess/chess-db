@@ -25,6 +25,7 @@
   import Signs from "./Signs.svelte";
   import { sanParts } from "$lib/chess/notation";
   import { figurineStyle, MAX_ENGINE_LINES } from "$lib/settings.svelte";
+  import { fmt, t } from "$lib/i18n/index.svelte";
   import type { AnalysisEvent, AnalysisLine, EngineConfig, LegalMove } from "$lib/chess/types";
   import { tick } from "svelte";
 
@@ -70,27 +71,30 @@
 
   const score = scoreText;
 
-  const fr = (n: number, digits = 1) => n.toLocaleString("fr-FR", { maximumFractionDigits: digits });
+  const num = (n: number, digits = 1) => fmt(n, { maximumFractionDigits: digits });
   /** Vitesse en nœuds par seconde : « 850 kn/s », « 1,2 Mn/s ». */
   function speed(nps: number): string {
-    if (nps >= 1e6) return `${fr(nps / 1e6, nps >= 1e7 ? 0 : 1)} Mn/s`;
-    return `${fr(nps / 1e3, 0)} kn/s`;
+    if (nps >= 1e6) return t("engine.speed.mn", { n: num(nps / 1e6, nps >= 1e7 ? 0 : 1) });
+    return t("engine.speed.kn", { n: num(nps / 1e3, 0) });
   }
   function count(n: number): string {
-    if (n >= 1e9) return `${fr(n / 1e9)} G`;
-    if (n >= 1e6) return `${fr(n / 1e6)} M`;
-    if (n >= 1e3) return `${fr(n / 1e3, 0)} k`;
+    if (n >= 1e9) return t("engine.count.giga", { n: num(n / 1e9) });
+    if (n >= 1e6) return t("engine.count.mega", { n: num(n / 1e6) });
+    if (n >= 1e3) return t("engine.count.kilo", { n: num(n / 1e3, 0) });
     return String(n);
   }
   const seconds = (ms: number) =>
-    ms < 60_000 ? `${fr(ms / 1000, ms < 10_000 ? 1 : 0)} s` : `${Math.floor(ms / 60_000)} min ${String(Math.round((ms % 60_000) / 1000)).padStart(2, "0")}`;
+    ms < 60_000
+      ? t("engine.time.seconds", { s: num(ms / 1000, ms < 10_000 ? 1 : 0) })
+      : t("engine.time.minutes", { min: Math.floor(ms / 60_000), sec: String(Math.round((ms % 60_000) / 1000)).padStart(2, "0") });
 
   const name = $derived(engines.find((e) => e.id === engine)?.name ?? "");
   /** Meilleure ligne de la position affichée, pour l'évaluation en grand. */
   const best = $derived(on && current && !current.end ? current.lines[0] : undefined);
   /** Le moteur calcule cette position (trait vert animé). */
   const computing = $derived(on && !failure && !current?.end);
-  const lineLabel = (l: AnalysisLine) => `Ligne ${l.multipv} : ${score(l.score)}, profondeur ${l.depth}, ${l.moves.map((m) => m.san).join(" ")}`;
+  const lineLabel = (l: AnalysisLine) =>
+    t("engine.panel.line", { n: l.multipv, score: score(l.score), depth: l.depth, moves: l.moves.map((m) => m.san).join(" ") });
 
   /** Lignes dépliées (toutes leurs coups, sur plusieurs lignes), par numéro. */
   let unfolded = $state<number[]>([]);
@@ -127,31 +131,31 @@
         class="switch"
         role="switch"
         aria-checked={on}
-        aria-label="Analyse du moteur"
-        title={on ? "Arrêter l'analyse (Alt+F2)" : "Lancer l'analyse (Alt+F2)"}
+        aria-label={t("engine.panel.switch")}
+        title={on ? t("engine.panel.switchOff") : t("engine.panel.switchOn")}
         onclick={ontoggle}
       ></button>
     {/if}
-    <span class="pearl tabular" title="Évaluation de la meilleure ligne, du point de vue des Blancs"
+    <span class="pearl tabular" title={t("engine.panel.evalTitle")}
       >{#if on && current?.end}{current.end === "mat" ? "#" : "½"}{:else if best}{score(best.score)}{:else if on && !failure}…{/if}</span
     >
     <span class="about">
-      <span class="name" title={name}>{name || "Aucun moteur"}</span>
+      <span class="name" title={name}>{name || t("engine.noEngine")}</span>
       <span class="info tabular">
         {#if !engines.length}
-          ajoutez-en un dans les réglages
+          {t("engine.panel.infoAdd")}
         {:else if !on}
-          sur cet ordinateur
+          {t("engine.panel.infoOff")}
         {:else if failure}
-          arrêté sur une erreur
+          {t("engine.panel.infoFailed")}
         {:else if current?.end}
-          {current.end === "mat" ? "mat" : "pat"} sur l'échiquier
+          {current.end === "mat" ? t("engine.panel.infoMate") : t("engine.panel.infoStalemate")}
         {:else if current && current.depth}
-          <span title="{count(current.nodes)} nœuds · {seconds(current.timeMs)}"
-            >Profondeur {current.depth}{#if current.seldepth > current.depth}/{current.seldepth}{/if}{#if current.nps}{" · "}{speed(current.nps)}{/if}</span
+          <span title={t("engine.panel.nodes", { nodes: count(current.nodes), time: seconds(current.timeMs) })}
+            >{#if current.seldepth > current.depth}{#if current.nps}{t("engine.panel.depthSelSpeed", { depth: current.depth, seldepth: current.seldepth, speed: speed(current.nps) })}{:else}{t("engine.panel.depthSel", { depth: current.depth, seldepth: current.seldepth })}{/if}{:else if current.nps}{t("engine.panel.depthSpeed", { depth: current.depth, speed: speed(current.nps) })}{:else}{t("engine.panel.depth", { depth: current.depth })}{/if}</span
           >
         {:else}
-          calcul des coups…
+          {t("engine.panel.computing")}
         {/if}
       </span>
     </span>
@@ -160,8 +164,8 @@
       class:active={settingsOpen}
       bind:this={gear}
       onclick={openSettings}
-      title="Réglages du moteur"
-      aria-label="Réglages du moteur"
+      title={t("engine.panel.settings")}
+      aria-label={t("engine.panel.settings")}
       aria-expanded={settingsOpen}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true"
@@ -177,7 +181,7 @@
     <div
       class="settings"
       role="group"
-      aria-label="Réglages du moteur"
+      aria-label={t("engine.panel.settings")}
       bind:this={panel}
       onkeydown={(e) => {
         if (e.key === "Escape") {
@@ -189,7 +193,7 @@
     >
       {#if engines.length}
         <label class="setting">
-          <span class="label">Moteur</span>
+          <span class="label">{t("engine.panel.engine")}</span>
           <select value={engine} onchange={(e) => onengine(e.currentTarget.value)}>
             {#each engines as e (e.id)}
               <option value={e.id}>{e.name}</option>
@@ -197,7 +201,7 @@
           </select>
         </label>
         <label class="setting">
-          <span class="label">Lignes</span>
+          <span class="label">{t("engine.panel.lines")}</span>
           <input type="range" min="1" max={MAX_ENGINE_LINES} step="1" value={lines} oninput={(e) => onlines(Number(e.currentTarget.value))} />
           <span class="value tabular">{lines} / {MAX_ENGINE_LINES}</span>
         </label>
@@ -207,34 +211,34 @@
         onclick={() => {
           closeSettings();
           onmanage();
-        }}>{engines.length ? "Gérer les moteurs (ajouter, retirer, options)…" : "Ajouter un moteur…"}</button
+        }}>{engines.length ? t("engine.panel.manage") : t("engine.panel.add")}</button
       >
     </div>
   {/if}
 
   {#if !engines.length}
     <div class="message">
-      <p>Aucun moteur d'analyse. Ajoutez un moteur UCI (Stockfish, Lc0…) : il analysera la position affichée.</p>
-      <button class="link" onclick={onmanage}>Ajouter un moteur…</button>
+      <p>{t("engine.panel.noEngineMessage")}</p>
+      <button class="link" onclick={onmanage}>{t("engine.panel.add")}</button>
     </div>
   {:else if !on}
     <!-- Moteur arrêté : rien d'autre que le bandeau, comme sur lichess. -->
   {:else if failure}
     <div class="message">
       <p>{failure}</p>
-      <button class="link" onclick={onrestart}>Relancer le moteur</button>
+      <button class="link" onclick={onrestart}>{t("engine.panel.restart")}</button>
     </div>
   {:else if current?.end}
     <!-- Mat ou pat : le bandeau le dit, pas de ligne. -->
   {:else}
-    <div class="pv-box" role="list" aria-label="Lignes d'analyse">
+    <div class="pv-box" role="list" aria-label={t("engine.panel.linesAria")}>
       {#each current?.lines.length ? current.lines : [] as l (l.multipv)}
         {@const wrap = unfolded.includes(l.multipv)}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="pv" class:nowrap={!wrap} role="listitem" aria-label={lineLabel(l)} title="Double-clic : ajouter la ligne en variante" ondblclick={() => oninsert(l.moves)}>
+        <div class="pv" class:nowrap={!wrap} role="listitem" aria-label={lineLabel(l)} title={t("engine.panel.insertHint")} ondblclick={() => oninsert(l.moves)}>
           <strong class="tabular">{score(l.score)}</strong>
           {#each l.moves as m, i (i)}
-            {#if number(i)}<span class="num">{number(i)}</span>{/if}<button class="san" onclick={() => onplay(l.moves.slice(0, i + 1))} title="Jouer la ligne jusqu'à ce coup"
+            {#if number(i)}<span class="num">{number(i)}</span>{/if}<button class="san" onclick={() => onplay(l.moves.slice(0, i + 1))} title={t("engine.panel.playLine")}
               ><Signs parts={sanParts(m.san, style)} /></button
             >
           {/each}
@@ -243,8 +247,8 @@
             class:open={wrap}
             onclick={() => toggleWrap(l.multipv)}
             ondblclick={(e) => e.stopPropagation()}
-            title={wrap ? "Replier la ligne" : "Afficher toute la ligne"}
-            aria-label={wrap ? "Replier la ligne" : "Afficher toute la ligne"}
+            title={wrap ? t("engine.panel.collapse") : t("engine.panel.expand")}
+            aria-label={wrap ? t("engine.panel.collapse") : t("engine.panel.expand")}
             aria-expanded={wrap}
           ></button>
         </div>

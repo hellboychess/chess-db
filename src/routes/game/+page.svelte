@@ -932,7 +932,7 @@
     {
       label: t("game.menu.view"),
       items: [
-        ...zoneIds.map((id) => ({ label: zoneTitles[id], run: () => zones.toggle(id), checked: zones.visible(id) })),
+        ...zoneIds.map((id) => ({ label: t(zoneTitles[id]), run: () => zones.toggle(id), checked: zones.visible(id) })),
         "separator",
         {
           label: t("game.annotationBar"),
@@ -1289,7 +1289,7 @@
 
   {#if zones.drag}
     <div class="ghost" style:left="{zones.drag.x + 12}px" style:top="{zones.drag.y + 10}px" aria-hidden="true">
-      {zoneTitles[zones.drag.id]}
+      {t(zoneTitles[zones.drag.id])}
     </div>
   {/if}
 

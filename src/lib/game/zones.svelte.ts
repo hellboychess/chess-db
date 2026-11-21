@@ -5,18 +5,20 @@
 // (groupes côte à côte). La disposition est mémorisée
 // localement et partagée par toutes les fenêtres Partie.
 
+import type { PlainKey } from "$lib/i18n/index.svelte";
+
 export type ZoneId = "notation" | "tree" | "reference" | "engine";
 export type Dock = "left" | "right" | "bottom";
 export const docks: Dock[] = ["left", "right", "bottom"];
-export const dockNames: Record<Dock, string> = { left: "à gauche", right: "à droite", bottom: "en bas" };
 /** Emplacements où les groupes sont empilés de haut en bas. */
 export const isColumn = (d: Dock) => d !== "bottom";
 
-export const zoneTitles: Record<ZoneId, string> = {
-  notation: "Notation",
-  tree: "Arbre d'ouvertures",
-  reference: "Référence",
-  engine: "Moteur",
+/** Titres des zones : clés de traduction, à traduire au moment d'afficher (`t(zoneTitles[id])`). */
+export const zoneTitles: Record<ZoneId, PlainKey> = {
+  notation: "engine.zone.notation",
+  tree: "engine.zone.tree",
+  reference: "engine.zone.reference",
+  engine: "engine.zone.engine",
 };
 export const zoneIds = Object.keys(zoneTitles) as ZoneId[];
 

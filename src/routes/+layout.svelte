@@ -17,11 +17,11 @@
   });
 
   // Langue : attribut lang de la page (césure, lecteurs d'écran) et langue du Rust.
-  // Les noms d'ouvertures suivent la langue de l'interface jusqu'à leur propre réglage (étape L4).
+  // Les noms d'ouvertures ont leur propre réglage (voir i18n/openings.svelte.ts).
   $effect(() => {
     const lang = locale();
     document.documentElement.lang = lang;
-    setLanguage(lang, lang).catch(() => {});
+    setLanguage(lang).catch(() => {});
   });
 
   // Préférences enregistrées à chaque modification (les autres fenêtres suivent,

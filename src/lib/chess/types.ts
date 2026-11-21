@@ -17,10 +17,11 @@ export type GameHeader = {
   /** Code ECO du tag, sinon déduit des coups (`ecoDeduced`) ; vide si inconnu. */
   eco: string;
   ecoDeduced: boolean;
-  /** Ouverture reconnue par position (classification lichess), traduite si possible ; vide sinon. */
+  /**
+   * Ouverture reconnue par position (classification lichess) : toujours le nom anglais
+   * d'origine ; traduite à l'affichage par `openingName()` (i18n/openings.svelte.ts). Vide sinon.
+   */
   opening: string;
-  /** Nom lichess anglais d'origine quand `opening` est une traduction, sinon vide. */
-  openingDetail: string;
   plycount: number;
   hasError: boolean;
   /** Colonne VCS : symboles (1), variantes (2), commentaires (4). */

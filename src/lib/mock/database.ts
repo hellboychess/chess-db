@@ -48,6 +48,7 @@ import type {
   TournamentsPage,
 } from "$lib/chess/types";
 import demoGame from "$lib/chess/demo-game.json";
+import type { Locale } from "$lib/i18n/index.svelte";
 
 const LATENCY_MS = 40;
 const MY_BASES = "C:\\Users\\Vous\\Documents\\Chess DB\\Mes bases";
@@ -84,19 +85,31 @@ const GIVEN = ["Anna", "Bruno", "Chloé", "Dmitri", "Elif", "Farid", "Greta", "H
   "Mateo", "Nora", "Oskar", "Priya", "Rafael", "Sofia", "Tomás", "Yara"];
 const EVENTS = ["Open de Valmont", "Festival de la Côte", "Mémorial Arden", "Coupe des Lacs", "Rapide de Saint-Lys",
   "Championnat du Nord", "Blitz des Remparts", "Tournoi des Tilleuls", "Open d'Hiver", "Masters de Belcourt"];
-/** Ouvertures fictives : noms lichess (une traduite, pour montrer l'infobulle du nom d'origine). */
+/** Ouvertures fictives : noms lichess d'origine (anglais), traduits à l'affichage. */
 const OPENINGS = [
-  { eco: "B90", name: "Défense sicilienne : variante Najdorf", detail: "Sicilian Defense: Najdorf Variation" },
-  { eco: "C65", name: "Ruy Lopez: Berlin Defense", detail: "" },
-  { eco: "D37", name: "Queen's Gambit Declined: Three Knights Variation", detail: "" },
-  { eco: "E97", name: "King's Indian Defense: Orthodox Variation, Aronin-Taimanov Defense", detail: "" },
-  { eco: "A45", name: "Trompowsky Attack", detail: "" },
-  { eco: "D02", name: "Queen's Pawn Game: London System", detail: "" },
-  { eco: "C42", name: "Russian Game", detail: "" },
-  { eco: "B12", name: "Caro-Kann Defense: Advance Variation", detail: "" },
-  { eco: "A30", name: "English Opening: Symmetrical Variation", detail: "" },
-  { eco: "C18", name: "French Defense: Winawer Variation", detail: "" },
+  { eco: "B90", name: "Sicilian Defense: Najdorf Variation" },
+  { eco: "C65", name: "Ruy Lopez: Berlin Defense" },
+  { eco: "D37", name: "Queen's Gambit Declined: Three Knights Variation" },
+  { eco: "E97", name: "King's Indian Defense: Orthodox Variation, Aronin-Taimanov Defense" },
+  { eco: "A45", name: "Trompowsky Attack" },
+  { eco: "D02", name: "Queen's Pawn Game: London System" },
+  { eco: "C42", name: "Russian Game" },
+  { eco: "B12", name: "Caro-Kann Defense: Advance Variation" },
+  { eco: "A30", name: "English Opening: Symmetrical Variation" },
+  { eco: "C18", name: "French Defense: Winawer Variation" },
 ];
+
+/** Traductions fictives des noms d'ouvertures (aperçu) : rien pour l'anglais. */
+const OPENING_NAMES_FR: Record<string, string> = {
+  "Sicilian Defense: Najdorf Variation": "Défense sicilienne: Variante Najdorf",
+  "Ruy Lopez: Berlin Defense": "Partie espagnole: Défense berlinoise",
+  "Trompowsky Attack": "Attaque Trompowsky",
+};
+
+export async function getOpeningNames(lang: Locale): Promise<Record<string, string>> {
+  await delay();
+  return lang === "fr" ? OPENING_NAMES_FR : {};
+}
 const SITES = ["Valmont FRA", "Belcourt FRA", "Lausanne SUI", "Liège BEL", "Québec CAN", "Annecy FRA", "Namur BEL"];
 const RESULTS = ["1-0", "1/2-1/2", "0-1", "1-0", "1/2-1/2", "*"];
 
@@ -150,7 +163,6 @@ function all(path: string): GameHeader[] {
       eco: opening.eco,
       ecoDeduced,
       opening: opening.name,
-      openingDetail: opening.detail,
       plycount: 20 + Math.floor(r() * 140),
       hasError: r() < 0.002,
       // Une partie sur douze environ est annotée (sans toucher au tirage des autres champs).

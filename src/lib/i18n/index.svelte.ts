@@ -58,6 +58,9 @@ export function systemLocale(): Locale {
 /** Langue en vigueur (réactive : lit le réglage). */
 export const locale = (): Locale => (settings.language === "auto" ? systemLocale() : settings.language);
 
+/** Langue des noms d'ouvertures (réactive) : celle de l'interface, sauf réglage précis. */
+export const openingLocale = (): Locale => (settings.openingLanguage === "ui" ? locale() : settings.openingLanguage);
+
 // --- Paramètres typés d'après le texte français ---
 
 /** Noms des paramètres d'un texte : « {font} » → "font". */

@@ -6,6 +6,8 @@ export const settings = {
   "settings.title": "Paramètres",
   "settings.language": "Langue",
   "settings.language.auto": "Automatique (langue de Windows)",
+  "settings.language.openings": "Noms d'ouvertures",
+  "settings.language.openings.ui": "Comme l'interface",
   "settings.theme": "Thème de l'interface",
   "settings.theme.dark": "Sombre",
   "settings.theme.light": "Clair",

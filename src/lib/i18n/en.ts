@@ -9,6 +9,8 @@ export const en: PartialCatalog = {
   "settings.title": "Settings",
   "settings.language": "Language",
   "settings.language.auto": "Automatic (Windows language)",
+  "settings.language.openings": "Opening names",
+  "settings.language.openings.ui": "Same as interface",
   "settings.theme": "Interface theme",
   "settings.theme.dark": "Dark",
   "settings.theme.light": "Light",

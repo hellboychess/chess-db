@@ -74,6 +74,15 @@
             <option value={id as Locale} lang={id}>{l.name}</option>
           {/each}
         </select>
+        <label class="row">
+          <span>{t("settings.language.openings")}</span>
+          <select bind:value={settings.openingLanguage}>
+            <option value="ui">{t("settings.language.openings.ui")}</option>
+            {#each Object.entries(locales) as [id, l] (id)}
+              <option value={id as Locale} lang={id}>{l.name}</option>
+            {/each}
+          </select>
+        </label>
       </fieldset>
 
       <fieldset>
@@ -259,8 +268,15 @@
   </div>
 
   {#snippet actions()}
-    <!-- La langue n'est pas une préférence d'affichage : elle reste telle quelle. -->
-    <Button variant="ghost" onclick={() => Object.assign(settings, { ...structuredClone(defaults), language: settings.language })}
+    <!-- Les langues ne sont pas des préférences d'affichage : elles restent telles quelles. -->
+    <Button
+      variant="ghost"
+      onclick={() =>
+        Object.assign(settings, {
+          ...structuredClone(defaults),
+          language: settings.language,
+          openingLanguage: settings.openingLanguage,
+        })}
       >{t("settings.defaults")}</Button
     >
   {/snippet}

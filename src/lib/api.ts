@@ -210,9 +210,15 @@ export async function saveGame(base: string, id: number | null, game: Game): Pro
   return (await mock()).saveGame(base, id, game);
 }
 
-/** Langues de l'interface (messages venant de Rust) et des noms d'ouvertures. */
-export async function setLanguage(ui: Locale, openings: Locale): Promise<void> {
-  if (inTauri) await invoke("set_language", { ui, openings });
+/** Langue de l'interface, aussi celle des messages venant de Rust. */
+export async function setLanguage(ui: Locale): Promise<void> {
+  if (inTauri) await invoke("set_language", { ui });
+}
+
+/** Table nom d'ouverture lichess (anglais) → nom traduit ; vide pour l'anglais. */
+export async function getOpeningNames(lang: Locale): Promise<Record<string, string>> {
+  if (inTauri) return invoke<Record<string, string>>("get_opening_names", { lang });
+  return (await mock()).getOpeningNames(lang);
 }
 
 /** La fenêtre a (ou n'a plus) une partie modifiée non enregistrée (question en quittant). */

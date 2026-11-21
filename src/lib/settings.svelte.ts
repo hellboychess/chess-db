@@ -5,7 +5,7 @@
 import { isPieceSetId, type PieceSetId } from "$lib/chess/pieces";
 import type { FigurineStyle } from "$lib/chess/notation";
 import type { ReviewProfile } from "$lib/chess/types";
-import type { LanguageSetting, PlainKey } from "$lib/i18n/index.svelte";
+import type { LanguageSetting, Locale, PlainKey } from "$lib/i18n/index.svelte";
 
 const KEY = "chess-db.settings";
 /** Ancienne clé du thème (avant l'étape 11), reprise une fois. */
@@ -29,6 +29,8 @@ export const pieceSpeeds = [
 export type Settings = {
   /** Langue de l'interface : automatique (langue de Windows), ou une langue précise. */
   language: LanguageSetting;
+  /** Langue des noms d'ouvertures : comme l'interface (« ui »), ou une langue précise (noms anglais si « en »). */
+  openingLanguage: "ui" | Locale;
   theme: Theme;
   pieceSet: PieceSetId;
   boardColors: BoardColors;
@@ -101,6 +103,7 @@ export const boardColorNames: Record<BoardColors, PlainKey> = {
 
 export const defaults: Settings = {
   language: "auto",
+  openingLanguage: "ui",
   theme: "dark",
   pieceSet: "alpha",
   boardColors: "brown",
@@ -170,6 +173,7 @@ function load(): Settings {
   }
   return {
     language: oneOf(raw.language, ["auto", "fr", "en"] as const, defaults.language),
+    openingLanguage: oneOf(raw.openingLanguage, ["ui", "fr", "en"] as const, defaults.openingLanguage),
     theme: oneOf(raw.theme ?? oldTheme, ["dark", "light"], defaults.theme),
     pieceSet: isPieceSetId(raw.pieceSet) ? raw.pieceSet : defaults.pieceSet,
     boardColors: oneOf(raw.boardColors, ["brown", "blue", "green", "grey"], defaults.boardColors),

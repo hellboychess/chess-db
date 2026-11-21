@@ -34,7 +34,6 @@ export function blankGame(fen = STARTING_FEN, title = t("game.newGame")): Game {
       eco: "",
       ecoDeduced: false,
       opening: "",
-      openingDetail: "",
       plycount: 0,
       hasError: false,
       annotations: 0,

@@ -1,11 +1,12 @@
 //! Langues choisies dans l'interface (réglage « Langue » des Paramètres).
 //!
-//! L'interface les envoie par la commande `set_language` au démarrage de chaque
-//! fenêtre et à chaque changement (toutes les fenêtres partagent les mêmes réglages).
-//! Deux langues distinctes :
-//! - `ui` : langue des messages envoyés à l'interface (étape L3 du plan multilingue) ;
-//! - `openings` : langue des noms d'ouvertures (certains joueurs français préfèrent
-//!   les noms anglais ; réglage séparé prévu à l'étape L4, il suit `ui` en attendant).
+//! L'interface l'envoie par la commande `set_language` au démarrage de chaque
+//! fenêtre et à chaque changement (toutes les fenêtres partagent le réglage).
+//! Ce module ne garde que la langue des messages (`ui`, étape L3 du plan multilingue).
+//!
+//! La langue des noms d'ouvertures n'est pas gérée ici : le Rust envoie le nom lichess
+//! d'origine (anglais), et l'interface le traduit avec la table renvoyée par la commande
+//! `get_opening_names` (voir [`crate::storage::openings`]).
 //!
 //! Avant le premier appel (outils en ligne de commande, tests), tout est en français,
 //! comme avant l'arrivée des langues.
@@ -57,22 +58,15 @@ impl Lang {
 }
 
 static UI: AtomicU8 = AtomicU8::new(Lang::Fr.to_u8());
-static OPENINGS: AtomicU8 = AtomicU8::new(Lang::Fr.to_u8());
 
-/// Retient les langues choisies dans l'interface.
-pub fn set(ui: Lang, openings: Lang) {
+/// Retient la langue choisie dans l'interface.
+pub fn set(ui: Lang) {
     UI.store(ui.to_u8(), Ordering::Relaxed);
-    OPENINGS.store(openings.to_u8(), Ordering::Relaxed);
 }
 
 /// Langue des messages envoyés à l'interface.
 pub fn ui() -> Lang {
     Lang::from_u8(UI.load(Ordering::Relaxed))
-}
-
-/// Langue des noms d'ouvertures.
-pub fn openings() -> Lang {
-    Lang::from_u8(OPENINGS.load(Ordering::Relaxed))
 }
 
 /// Paramètre d'un message : un texte, ou un nombre (écrit par l'interface selon la langue).

@@ -905,7 +905,7 @@ mod tests {
         assert_eq!(h.eco, "B90");
         assert!(h.eco_deduced);
         let najdorf = "Sicilian Defense: Najdorf Variation";
-        assert!(h.opening == najdorf || h.opening_detail == najdorf, "{} / {}", h.opening, h.opening_detail);
+        assert_eq!(h.opening, najdorf);
         let london = db.header(2).unwrap();
         // 1. d4 Cf6 2. Ff4 g6 3. Cf3 Ch5 : la dernière position connue de la table.
         assert!(!london.opening.is_empty());

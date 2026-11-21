@@ -154,11 +154,9 @@ pub struct GameHeader {
     pub eco: String,
     /// Le code ECO ne vient pas du PGN : il est déduit des coups.
     pub eco_deduced: bool,
-    /// Nom de l'ouverture reconnue par position (classification lichess), traduit
-    /// s'il existe une traduction ; vide si aucune ligne reconnue.
+    /// Nom de l'ouverture reconnue par position : nom lichess d'origine, en anglais ;
+    /// l'interface le traduit (commande `get_opening_names`). Vide si aucune ligne reconnue.
     pub opening: String,
-    /// Nom lichess anglais d'origine quand `opening` est une traduction, sinon vide.
-    pub opening_detail: String,
     pub plycount: u16,
     pub has_error: bool,
     /// Colonne VCS : symboles (1), variantes (2), commentaires (4) ; voir [`annot::summary`].
@@ -209,7 +207,6 @@ impl Game {
             eco: fields::format_eco(p.eco),
             eco_deduced: false,
             opening: String::new(),
-            opening_detail: String::new(),
             plycount: p.moves.len() as u16,
             has_error: p.error.is_some(),
             annotations: annot::summary(&p.annotations),
@@ -694,7 +691,7 @@ impl Database {
     }
 
     fn header_from(&self, id: u64, r: &IndexRecord) -> GameHeader {
-        let info = openings::table().info(self.game_opening(id));
+        let opening = openings::table().get(self.game_opening(id).id).map(|x| x.name.clone()).unwrap_or_default();
         let eco = self.effective_eco(id, r);
         GameHeader {
             id,
@@ -709,8 +706,7 @@ impl Database {
             result: fields::GameResult::from_u8(r.result).as_str().to_owned(),
             eco: fields::format_eco(eco),
             eco_deduced: r.eco == 0 && eco != 0,
-            opening: info.name,
-            opening_detail: info.detail,
+            opening,
             plycount: r.plycount,
             has_error: r.flags & FLAG_PARSE_ERROR != 0,
             annotations: self.annotation_flags(r),

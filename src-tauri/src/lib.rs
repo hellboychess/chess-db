@@ -135,6 +135,7 @@ pub fn run() {
             commands::get_game,
             commands::set_unsaved,
             commands::set_language,
+            commands::get_opening_names,
             commands::quit_app,
             commands::save_game,
             commands::set_games_deleted,

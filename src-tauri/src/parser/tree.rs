@@ -69,7 +69,7 @@ pub fn build(start: Chess, main: &[u8], annotations: &[u8]) -> Result<Vec<MoveNo
         let before = &positions[line.node];
         let (number, white) = (before.fullmoves().get(), before.turn() == Color::White);
         let mut pos = before.clone();
-        let (san, uci) = play_code(&mut pos, code).ok_or("code de coup invalide")?;
+        let (san, uci) = play_code(&mut pos, code).ok_or(crate::msg!("backend.pgn.badCode"))?;
         let idx = nodes.len();
         nodes.push(MoveNode {
             parent: Some(line.node as u32),
@@ -92,17 +92,17 @@ pub fn build(start: Chess, main: &[u8], annotations: &[u8]) -> Result<Vec<MoveNo
         match tok? {
             Token::Main(n) => {
                 if lines.len() != 1 {
-                    return Err("MAIN dans une variante".into());
+                    return Err(crate::msg!("backend.pgn.mainInVariation").into());
                 }
                 for _ in 0..n {
-                    let code = *main.get(next_main).ok_or("MAIN au-delà de la ligne principale")?;
+                    let code = *main.get(next_main).ok_or(crate::msg!("backend.pgn.mainBeyond"))?;
                     next_main += 1;
                     play(&mut nodes, &mut positions, &mut lines[0], code)?;
                 }
             }
             Token::Move(code) => {
                 if lines.len() < 2 {
-                    return Err("MOVE hors variante".into());
+                    return Err(crate::msg!("backend.pgn.moveOutsideVariation").into());
                 }
                 let line = lines.last_mut().expect("variante");
                 play(&mut nodes, &mut positions, line, code)?;
@@ -110,12 +110,12 @@ pub fn build(start: Chess, main: &[u8], annotations: &[u8]) -> Result<Vec<MoveNo
             Token::VarStart => {
                 // La variante remplace le dernier coup : elle part de son parent.
                 let last = lines.last().expect("ligne").node;
-                let from = nodes[last].parent.ok_or("variante sans coup à remplacer")? as usize;
+                let from = nodes[last].parent.ok_or(crate::msg!("backend.pgn.noMoveToReplace"))? as usize;
                 lines.push(Line { node: from, start: from, variation: true, moved: false, pending_before: Vec::new() });
             }
             Token::VarEnd => {
                 if lines.len() < 2 {
-                    return Err("fin de variante sans début".into());
+                    return Err(crate::msg!("backend.pgn.endWithoutStart").into());
                 }
                 let line = lines.pop().expect("variante");
                 // Commentaire d'une variante restée sans coup : rattaché au coup d'où elle part.
@@ -138,7 +138,7 @@ pub fn build(start: Chess, main: &[u8], annotations: &[u8]) -> Result<Vec<MoveNo
         }
     }
     if lines.len() != 1 {
-        return Err("variante non refermée".into());
+        return Err(crate::msg!("backend.pgn.notClosed").into());
     }
     while let Some(&code) = main.get(next_main) {
         next_main += 1;

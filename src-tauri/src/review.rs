@@ -927,7 +927,7 @@ pub fn annotate(main_len: usize, annotations: &[u8], notes: &[Note]) -> Result<V
                 w.var_start();
             }
             Token::VarEnd => {
-                depth = depth.checked_sub(1).ok_or("fin de variante sans début")?;
+                depth = depth.checked_sub(1).ok_or(crate::msg!("backend.pgn.endWithoutStart"))?;
                 w.var_end();
             }
             Token::Move(c) => w.var_move(c),
@@ -1003,7 +1003,7 @@ pub fn with_evals(main_len: usize, annotations: &[u8], evals: &[Option<String>])
                 w.var_start();
             }
             Token::VarEnd => {
-                depth = depth.checked_sub(1).ok_or("fin de variante sans début")?;
+                depth = depth.checked_sub(1).ok_or(crate::msg!("backend.pgn.endWithoutStart"))?;
                 w.var_end();
             }
             Token::Move(c) => w.var_move(c),

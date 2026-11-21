@@ -28,6 +28,7 @@
   import Button from "$lib/components/ui/Button.svelte";
   import NameField from "$lib/components/search/NameField.svelte";
   import type { BaseSummary, GameHeader } from "$lib/chess/types";
+  import { t } from "$lib/i18n/index.svelte";
 
   type Props = {
     open?: boolean;
@@ -48,8 +49,8 @@
     base,
     chooseBase = false,
     bases = [],
-    title = "En-tête de la partie",
-    applyLabel = "OK",
+    title,
+    applyLabel,
     onapply,
   }: Props = $props();
 
@@ -100,11 +101,11 @@
   const elo = (s: string) => (s.trim() ? Number(s.trim()) : 0);
   const errors = $derived({
     elo: [whiteElo, blackElo].some((s) => s.trim() && !(/^\d{1,4}$/.test(s.trim()) && elo(s) <= 3999))
-      ? "Elo : un nombre de 0 à 3999."
+      ? t("dialogs.header.errorElo")
       : "",
-    date: pgnDate(date) === null ? "Date incomprise : par exemple 2025, 2025.06 ou 01/06/2025." : "",
-    eco: eco.trim() && !/^[A-E]\d\d$/i.test(eco.trim()) ? "Code ECO : une lettre de A à E et deux chiffres (B90)." : "",
-    base: chooseBase && target === NEW && !newName.trim() ? "Donnez un nom à la nouvelle base." : "",
+    date: pgnDate(date) === null ? t("dialogs.header.errorDate") : "",
+    eco: eco.trim() && !/^[A-E]\d\d$/i.test(eco.trim()) ? t("dialogs.header.errorEco") : "",
+    base: chooseBase && target === NEW && !newName.trim() ? t("dialogs.newBase.nameRequired") : "",
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
 
@@ -141,22 +142,22 @@
   const suggestBase = $derived(chooseBase && target !== NEW ? target : (base ?? ""));
 </script>
 
-<Dialog {title} bind:open width="34rem" closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={title ?? t("dialogs.header.title")} bind:open width="34rem" closeLabel={t("common.cancel")} closeVariant="secondary">
   <form id="{uid}-form" class="form" onsubmit={submit} novalidate>
     {#if chooseBase}
       <div class="row">
-        <label for="{uid}-base">Base</label>
+        <label for="{uid}-base">{t("dialogs.header.base")}</label>
         <select id="{uid}-base" bind:value={target}>
           {#each bases.filter((b) => !b.missing) as b (b.path)}
             <option value={b.path}>{b.name}</option>
           {/each}
-          <option value={NEW}>Nouvelle base…</option>
+          <option value={NEW}>{t("dialogs.newBase.option")}</option>
         </select>
       </div>
       {#if target === NEW}
         <div class="row">
-          <label for="{uid}-newname">Nom</label>
-          <input id="{uid}-newname" type="text" bind:value={newName} placeholder="Nom de la nouvelle base" aria-invalid={submitted && !!errors.base} />
+          <label for="{uid}-newname">{t("dialogs.header.name")}</label>
+          <input id="{uid}-newname" type="text" bind:value={newName} placeholder={t("dialogs.newBase.placeholder")} aria-invalid={submitted && !!errors.base} />
         </div>
         {#if submitted && errors.base}<p class="error">{errors.base}</p>{/if}
       {/if}
@@ -164,50 +165,50 @@
     {/if}
 
     <div class="row">
-      <label for="{uid}-white">Blancs</label>
+      <label for="{uid}-white">{t("common.white")}</label>
       <div class="line">
         <div class="grow"><NameField base={suggestBase} kind="player" id="{uid}-white" bind:value={white} /></div>
-        <input class="num" type="text" inputmode="numeric" bind:value={whiteElo} placeholder="Elo" aria-label="Elo des Blancs" aria-invalid={submitted && !!errors.elo} />
+        <input class="num" type="text" inputmode="numeric" bind:value={whiteElo} placeholder={t("dialogs.header.elo")} aria-label={t("dialogs.header.eloWhite")} aria-invalid={submitted && !!errors.elo} />
       </div>
     </div>
     <div class="row">
-      <label for="{uid}-black">Noirs</label>
+      <label for="{uid}-black">{t("common.black")}</label>
       <div class="line">
         <div class="grow"><NameField base={suggestBase} kind="player" id="{uid}-black" bind:value={black} /></div>
-        <input class="num" type="text" inputmode="numeric" bind:value={blackElo} placeholder="Elo" aria-label="Elo des Noirs" aria-invalid={submitted && !!errors.elo} />
+        <input class="num" type="text" inputmode="numeric" bind:value={blackElo} placeholder={t("dialogs.header.elo")} aria-label={t("dialogs.header.eloBlack")} aria-invalid={submitted && !!errors.elo} />
       </div>
     </div>
     {#if submitted && errors.elo}<p class="error">{errors.elo}</p>{/if}
     <div class="row">
-      <label for="{uid}-event">Tournoi</label>
+      <label for="{uid}-event">{t("dialogs.header.event")}</label>
       <div class="line">
         <div class="grow"><NameField base={suggestBase} kind="event" id="{uid}-event" bind:value={event} /></div>
-        <input class="num" type="text" bind:value={round} placeholder="Ronde" aria-label="Ronde" />
+        <input class="num" type="text" bind:value={round} placeholder={t("dialogs.header.round")} aria-label={t("dialogs.header.round")} />
       </div>
     </div>
     <div class="row">
-      <label for="{uid}-site">Lieu</label>
+      <label for="{uid}-site">{t("dialogs.header.site")}</label>
       <NameField base={suggestBase} kind="site" id="{uid}-site" bind:value={site} />
     </div>
     <div class="row">
-      <label for="{uid}-date">Date</label>
+      <label for="{uid}-date">{t("dialogs.header.date")}</label>
       <div class="line">
         <input id="{uid}-date" class="short" type="text" bind:value={date} aria-invalid={submitted && !!errors.date} />
-        <span class="hint">2025.06.01, 01/06/2025, 2025.06 ou 2025</span>
+        <span class="hint">{t("dialogs.header.dateHint")}</span>
       </div>
     </div>
     {#if submitted && errors.date}<p class="error">{errors.date}</p>{/if}
     <div class="row">
-      <label for="{uid}-result">Résultat</label>
+      <label for="{uid}-result">{t("dialogs.header.result")}</label>
       <select id="{uid}-result" bind:value={result}>
         <option value="1-0">1-0</option>
         <option value="1/2-1/2">½-½</option>
         <option value="0-1">0-1</option>
-        <option value="*">* (en cours ou inconnu)</option>
+        <option value="*">{t("dialogs.header.resultUnknown")}</option>
       </select>
     </div>
     <div class="row">
-      <label for="{uid}-eco">ECO</label>
+      <label for="{uid}-eco">{t("dialogs.header.eco")}</label>
       <div class="line">
         <input
           id="{uid}-eco"
@@ -217,14 +218,14 @@
           placeholder={header.ecoDeduced ? header.eco : ""}
           aria-invalid={submitted && !!errors.eco}
         />
-        <span class="hint">Vide : déduit des coups</span>
+        <span class="hint">{t("dialogs.header.ecoHint")}</span>
       </div>
     </div>
     {#if submitted && errors.eco}<p class="error">{errors.eco}</p>{/if}
     {#if failure}<p class="error failure" role="alert">{failure}</p>{/if}
   </form>
   {#snippet actions()}
-    <Button variant="primary" type="submit" form="{uid}-form" disabled={busy}>{busy ? "Enregistrement…" : applyLabel}</Button>
+    <Button variant="primary" type="submit" form="{uid}-form" disabled={busy}>{busy ? t("dialogs.header.saving") : (applyLabel ?? t("common.ok"))}</Button>
   {/snippet}
 </Dialog>
 

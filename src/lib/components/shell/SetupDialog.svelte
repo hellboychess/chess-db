@@ -10,6 +10,7 @@
   import { checkPosition } from "$lib/api";
   import { STARTING_FEN, parsePlacement, parseSquare, placementToFen, type Color, type Placement } from "$lib/chess/board";
   import { pieceSets, type PieceCode } from "$lib/chess/pieces";
+  import { t, type PlainKey } from "$lib/i18n/index.svelte";
   import { settings } from "$lib/settings.svelte";
 
   type Props = {
@@ -22,13 +23,7 @@
     title?: string;
     applyLabel?: string;
   };
-  let {
-    open = $bindable(false),
-    initial = STARTING_FEN,
-    onapply,
-    title = "Saisir une position",
-    applyLabel = "Afficher la position",
-  }: Props = $props();
+  let { open = $bindable(false), initial = STARTING_FEN, onapply, title, applyLabel }: Props = $props();
 
   let placement = $state<Placement>(new Map());
   let turn = $state<"w" | "b">("w");
@@ -72,7 +67,7 @@
   $effect(() => {
     const f = fen;
     const n = ++request;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       checkPosition(f)
         .then((r) => {
           if (n !== request) return;
@@ -87,7 +82,7 @@
           checkedFen = "";
         });
     }, 80);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   });
 
   // --- Échiquier ---
@@ -118,7 +113,7 @@
     if (loadFen(text.split(/\s+/).length === 1 ? `${text} w - - 0 1` : text)) {
       fenError = "";
       fenText = "";
-    } else fenError = "FEN illisible : vérifiez le placement des pièces.";
+    } else fenError = t("dialogs.setup.fenError");
   }
   let copied = $state(false);
   async function copyFen() {
@@ -139,13 +134,25 @@
 
   // Blancs et gomme sur la première ligne, Noirs sur la seconde.
   const palette: (PieceCode | "erase")[] = ["wK", "wQ", "wR", "wB", "wN", "wP", "erase", "bK", "bQ", "bR", "bB", "bN", "bP"];
-  const pieceNames: Record<string, string> = { K: "roi", Q: "dame", R: "tour", B: "fou", N: "cavalier", P: "pion" };
-  const toolLabel = (t: PieceCode | "erase") =>
-    t === "erase" ? "Gomme" : `${pieceNames[t[1]]} ${t[0] === "w" ? "blanc" : "noir"}`;
+  const toolNames: Record<PieceCode | "erase", PlainKey> = {
+    erase: "dialogs.setup.erase",
+    wK: "dialogs.setup.piece.wK",
+    wQ: "dialogs.setup.piece.wQ",
+    wR: "dialogs.setup.piece.wR",
+    wB: "dialogs.setup.piece.wB",
+    wN: "dialogs.setup.piece.wN",
+    wP: "dialogs.setup.piece.wP",
+    bK: "dialogs.setup.piece.bK",
+    bQ: "dialogs.setup.piece.bQ",
+    bR: "dialogs.setup.piece.bR",
+    bB: "dialogs.setup.piece.bB",
+    bN: "dialogs.setup.piece.bN",
+    bP: "dialogs.setup.piece.bP",
+  };
   const set = $derived(pieceSets[settings.pieceSet]);
 </script>
 
-<Dialog {title} bind:open width="50rem" closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={title ?? t("dialogs.setup.title")} bind:open width="50rem" closeLabel={t("common.cancel")} closeVariant="secondary">
   <div class="setup">
     <div class="left">
       <Board
@@ -157,18 +164,18 @@
         coordinates={settings.coordinates}
         animate={false}
         drawable={false}
-        label="Échiquier de saisie"
+        label={t("dialogs.setup.board")}
       />
-      <div class="palette" role="radiogroup" aria-label="Pièce à poser">
-        {#each palette as t (t)}
-          <label class="tool" title={toolLabel(t)}>
-            <input type="radio" bind:group={tool} value={t} aria-label={toolLabel(t)} />
+      <div class="palette" role="radiogroup" aria-label={t("dialogs.setup.palette")}>
+        {#each palette as piece (piece)}
+          <label class="tool" title={t(toolNames[piece])}>
+            <input type="radio" bind:group={tool} value={piece} aria-label={t(toolNames[piece])} />
             <span class="cell">
-              {#if t === "erase"}
+              {#if piece === "erase"}
                 <svg viewBox="0 0 16 16" class="erase" aria-hidden="true"><path d="m3 10 6-6 4 4-6 6H5zM6.5 6.5l4 4M7 14h6" /></svg>
               {:else}
                 <svg viewBox="0 0 {set.viewBox} {set.viewBox}" fill-rule={set.fillRule} aria-hidden="true">
-                  {#each set.pieces[t] as path, i (i)}
+                  {#each set.pieces[piece] as path, i (i)}
                     <path fill={path.fill === "gradient" ? "#fff" : path.fill} stroke={path.stroke} stroke-width={path.strokeWidth} d={path.d} />
                   {/each}
                 </svg>
@@ -177,39 +184,39 @@
           </label>
         {/each}
       </div>
-      <p class="muted hint">Clic : poser · clic droit : retirer · glisser : déplacer (hors de l'échiquier : retirer)</p>
+      <p class="muted hint">{t("dialogs.setup.hint")}</p>
     </div>
 
     <div class="right">
       <div class="buttons">
-        <Button compact onclick={() => loadFen(STARTING_FEN)}>Position initiale</Button>
-        <Button compact onclick={() => (placement = new Map())}>Vider</Button>
-        <Button compact onclick={() => (orientation = orientation === "white" ? "black" : "white")}>Retourner</Button>
+        <Button compact onclick={() => loadFen(STARTING_FEN)}>{t("dialogs.setup.startPosition")}</Button>
+        <Button compact onclick={() => (placement = new Map())}>{t("dialogs.setup.clear")}</Button>
+        <Button compact onclick={() => (orientation = orientation === "white" ? "black" : "white")}>{t("dialogs.setup.flip")}</Button>
       </div>
 
       <fieldset>
-        <legend>Trait</legend>
+        <legend>{t("dialogs.setup.turn")}</legend>
         <div class="inline">
-          <label><input type="radio" bind:group={turn} value="w" /> Blancs</label>
-          <label><input type="radio" bind:group={turn} value="b" /> Noirs</label>
+          <label><input type="radio" bind:group={turn} value="w" /> {t("common.white")}</label>
+          <label><input type="radio" bind:group={turn} value="b" /> {t("common.black")}</label>
         </div>
       </fieldset>
 
       <fieldset>
-        <legend>Roques possibles</legend>
+        <legend>{t("dialogs.setup.castling")}</legend>
         <div class="grid">
           <span></span><span class="muted">O-O</span><span class="muted">O-O-O</span>
-          <span>Blancs</span>
-          <input type="checkbox" bind:checked={castling.K} aria-label="Petit roque blanc" />
-          <input type="checkbox" bind:checked={castling.Q} aria-label="Grand roque blanc" />
-          <span>Noirs</span>
-          <input type="checkbox" bind:checked={castling.k} aria-label="Petit roque noir" />
-          <input type="checkbox" bind:checked={castling.q} aria-label="Grand roque noir" />
+          <span>{t("common.white")}</span>
+          <input type="checkbox" bind:checked={castling.K} aria-label={t("dialogs.setup.castle.wShort")} />
+          <input type="checkbox" bind:checked={castling.Q} aria-label={t("dialogs.setup.castle.wLong")} />
+          <span>{t("common.black")}</span>
+          <input type="checkbox" bind:checked={castling.k} aria-label={t("dialogs.setup.castle.bShort")} />
+          <input type="checkbox" bind:checked={castling.q} aria-label={t("dialogs.setup.castle.bLong")} />
         </div>
       </fieldset>
 
       <label class="field">
-        <span>Coup n°</span>
+        <span>{t("dialogs.setup.moveNumber")}</span>
         <input type="number" min="1" max="999" bind:value={fullmove} />
       </label>
 
@@ -220,14 +227,14 @@
           <input
             class="paste"
             type="text"
-            placeholder="Coller une FEN puis Entrée"
+            placeholder={t("dialogs.setup.pasteFen")}
             bind:value={fenText}
             onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), applyFenText())}
             spellcheck="false"
-            aria-label="FEN à charger"
+            aria-label={t("dialogs.setup.fenToLoad")}
           />
-          <Button compact onclick={applyFenText} disabled={!fenText.trim()}>Charger</Button>
-          <Button compact onclick={copyFen}>{copied ? "Copiée" : "Copier"}</Button>
+          <Button compact onclick={applyFenText} disabled={!fenText.trim()}>{t("dialogs.setup.load")}</Button>
+          <Button compact onclick={copyFen}>{copied ? t("dialogs.setup.copied") : t("common.copy")}</Button>
         </div>
         {#if fenError}<p class="error">{fenError}</p>{/if}
       </fieldset>
@@ -243,7 +250,7 @@
   </div>
 
   {#snippet actions()}
-    <Button variant="primary" onclick={apply} disabled={!checkedFen || !!error}>{applyLabel}</Button>
+    <Button variant="primary" onclick={apply} disabled={!checkedFen || !!error}>{applyLabel ?? t("dialogs.setup.apply")}</Button>
   {/snippet}
 </Dialog>
 

@@ -7,6 +7,7 @@
   import ProgressBar from "$lib/components/ui/ProgressBar.svelte";
   import { findDuplicates, onDuplicatesProgress, setGamesDeleted } from "$lib/api";
   import type { DuplicateScan, IndexProgress } from "$lib/chess/types";
+  import { fmt, t } from "$lib/i18n/index.svelte";
 
   type Props = {
     open?: boolean;
@@ -63,73 +64,64 @@
     }
   }
 
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
-  const plural = (n: number, word: string) => `${fmt(n)} ${word}${n > 1 ? "s" : ""}`;
-  const seconds = (ms: number) => `${(ms / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`;
+  const seconds = (ms: number) => t("dialogs.duration.seconds", { s: fmt(ms / 1000, { maximumFractionDigits: 1 }) });
   const pct = (p: IndexProgress | null) => (p ? p.done / Math.max(1, p.total) : null);
 </script>
 
 {#snippet actionButtons()}
   {#if searching}
-    <Button disabled>Recherche en cours…</Button>
+    <Button disabled>{t("dialogs.duplicates.searching")}</Button>
   {:else if markedNow && scan}
-    <Button variant="secondary" onclick={() => mark(false)} disabled={busy}>Annuler le marquage</Button>
+    <Button variant="secondary" onclick={() => mark(false)} disabled={busy}>{t("dialogs.duplicates.cancelMark")}</Button>
   {:else if scan && scan.marked.length > 0}
-    <Button variant="primary" onclick={() => mark(true)} disabled={busy}>Marquer pour la suppression</Button>
-    <Button variant="secondary" onclick={search} disabled={busy}>Rechercher à nouveau</Button>
+    <Button variant="primary" onclick={() => mark(true)} disabled={busy}>{t("dialogs.duplicates.mark")}</Button>
+    <Button variant="secondary" onclick={search} disabled={busy}>{t("dialogs.duplicates.again")}</Button>
   {:else}
-    <Button variant="primary" onclick={search} disabled={busy}>Rechercher</Button>
+    <Button variant="primary" onclick={search} disabled={busy}>{t("dialogs.duplicates.search")}</Button>
   {/if}
 {/snippet}
 
-<Dialog title="Rechercher les doublons" bind:open width="36rem" closeVariant="secondary" actions={actionButtons}>
+<Dialog title={t("dialogs.duplicates.title")} bind:open width="36rem" closeVariant="secondary" actions={actionButtons}>
   <div class="duplicates">
     {#if name}
-      <p class="hint muted">Base : « {name} »</p>
+      <p class="hint muted">{t("dialogs.duplicates.base", { name })}</p>
     {/if}
 
     {#if searching}
-      <ProgressBar value={pct(progress)} label="Recherche des doublons" />
+      <ProgressBar value={pct(progress)} label={t("dialogs.duplicates.progressLabel")} />
       <p class="hint">
-        Recherche : {fmt(progress?.done ?? 0)} / {fmt(progress?.total ?? 0)} parties
+        {t("dialogs.duplicates.progress", { done: fmt(progress?.done ?? 0), total: fmt(progress?.total ?? 0) })}
       </p>
     {:else if scan}
       {#if scan.marked.length === 0}
-        <p class="state ok">Aucun doublon.</p>
+        <p class="state ok">{t("dialogs.duplicates.none")}</p>
       {:else}
         <p class="state">
-          {fmt(scan.marked.length)} partie{scan.marked.length > 1 ? "s" : ""} en double dans {fmt(scan.groups)} groupe{scan.groups > 1 ? "s" : ""}
-          (sur {fmt(scan.games)} parties examinées, en {seconds(scan.elapsedMs)}).
+          {t("dialogs.duplicates.found", {
+            count: scan.marked.length,
+            groups: t("dialogs.duplicates.groups", { count: scan.groups }),
+            games: fmt(scan.games),
+            time: seconds(scan.elapsedMs),
+          })}
         </p>
         {#if scan.keptSeveral > 0}
-          <p class="hint">
-            {fmt(scan.keptSeveral)} groupe{scan.keptSeveral > 1 ? "s gardent" : " garde"} plusieurs versions annotées différentes.
-          </p>
+          <p class="hint">{t("dialogs.duplicates.kept", { count: scan.keptSeveral })}</p>
         {/if}
       {/if}
 
       {#if markedNow}
-        <p class="state" role="status">
-          {plural(scan.marked.length, "partie")} marquée{scan.marked.length > 1 ? "s" : ""} :
-          {scan.marked.length > 1 ? "elles sont barrées" : "elle est barrée"} dans la liste et
-          {scan.marked.length > 1 ? "seront retirées" : "sera retirée"} au compactage (Fichier › Maintenance).
-        </p>
+        <p class="state" role="status">{t("dialogs.duplicates.marked", { count: scan.marked.length })}</p>
       {/if}
     {/if}
 
     {#if !searching && !scan}
-      <p>
-        Doublons : même ligne principale, mêmes joueurs, même résultat et dates compatibles (« 2020 » va avec
-        « 2020.05.17 »). Dans chaque groupe :
-      </p>
+      <p>{t("dialogs.duplicates.explain")}</p>
       <ul class="rules">
-        <li>on garde la partie annotée ;</li>
-        <li>si plusieurs sont annotées et identiques, une seule est gardée ; si elles diffèrent, toutes sont gardées ;</li>
-        <li>sans annotation, on garde l'en-tête le plus complet.</li>
+        <li>{t("dialogs.duplicates.rule.annotated")}</li>
+        <li>{t("dialogs.duplicates.rule.identical")}</li>
+        <li>{t("dialogs.duplicates.rule.header")}</li>
       </ul>
-      <p class="hint muted">
-        Rien n'est modifié tant que vous ne marquez pas. Les parties déjà supprimées et sans coups sont ignorées.
-      </p>
+      <p class="hint muted">{t("dialogs.duplicates.untouched")}</p>
     {/if}
 
     {#if error}

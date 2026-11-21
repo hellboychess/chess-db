@@ -1,35 +1,662 @@
 // Accès au backend. Dans l'app, appelle les commandes Tauri ; dans un simple
-// navigateur (aperçu Vite), répond avec une base fictive générée en mémoire
-// pour pouvoir développer et vérifier l'interface sans le backend.
+// navigateur (aperçu Vite), répond avec des bases fictives générées en mémoire
+// pour pouvoir développer et vérifier l'interface sans le backend. Dans
+// l'aperçu, les « fenêtres » sont des pages du même onglet (/, /base, /game).
 
 import { invoke } from "@tauri-apps/api/core";
+import { goto } from "$app/navigation";
 import type {
+  AnalysisEvent,
+  BaseReviewEvent,
+  GameReviewEvent,
+  ReviewEstimate,
+  ReviewNote,
+  ReviewSettings,
+  ReviewView,
+  BackupInfo,
+  BaseMoved,
+  BaseRenumbered,
+  BaseSummary,
+  CompactEstimate,
+  CompactReport,
+  MaintenanceProgress,
+  CheckedPosition,
+  ClipboardGame,
+  CopyReport,
   DatabaseInfo,
+  DuplicateScan,
+  EngineConfig,
+  EngineInfo,
+  ExportReport,
   Game,
   GameQuery,
+  GameSelection,
   GamesPage,
+  GameWindowParams,
   ImportProgress,
+  IndexProgress,
+  IndexStatus,
   ImportReport,
+  LibraryView,
+  NameKind,
+  NameSuggestion,
+  PasteReport,
+  PlayerDetail,
+  PlayerQuery,
+  PlayersPage,
+  ClipboardBaseReport,
+  ClipboardSource,
+  TournamentQuery,
+  TournamentsPage,
+  PositionMoves,
+  PositionSearch,
+  PositionTree,
+  SavedGame,
+  VerifyReport,
 } from "$lib/chess/types";
+import { gamePgn } from "$lib/chess/pgn";
+import { settings } from "$lib/settings.svelte";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 const mock = () => import("$lib/mock/database");
 
-export async function getDatabaseInfo(): Promise<DatabaseInfo> {
-  if (inTauri) return invoke<DatabaseInfo>("get_database_info");
-  return (await mock()).getDatabaseInfo();
+// --- Bibliothèque ---
+
+export async function getLibrary(): Promise<LibraryView> {
+  if (inTauri) return invoke<LibraryView>("get_library");
+  return (await mock()).getLibrary();
 }
 
-export async function getGames(query: GameQuery, offset: number, limit: number): Promise<GamesPage> {
-  if (inTauri) return invoke<GamesPage>("get_games", { query, offset, limit });
-  return (await mock()).getGames(query, offset, limit);
+export async function createBase(name: string): Promise<BaseSummary> {
+  if (inTauri) return invoke<BaseSummary>("create_base", { name });
+  return (await mock()).createBase(name);
 }
 
-export async function getGame(id: number): Promise<Game> {
-  if (inTauri) return invoke<Game>("get_game", { id });
-  return (await mock()).getGame(id);
+export async function addBase(path: string): Promise<BaseSummary> {
+  if (inTauri) return invoke<BaseSummary>("add_base", { path });
+  return (await mock()).addBase(path);
 }
+
+/** Retire une base de la liste ; ses fichiers restent sur le disque. */
+export async function removeBase(path: string): Promise<void> {
+  if (inTauri) return invoke("remove_base", { path });
+  return (await mock()).removeBase(path);
+}
+
+export async function setMyBasesDir(path: string): Promise<LibraryView> {
+  if (inTauri) return invoke<LibraryView>("set_my_bases_dir", { path });
+  return (await mock()).getLibrary();
+}
+
+// --- Fenêtres ---
+
+/** Paramètres de la fenêtre courante (base, partie) ; dans l'aperçu, ceux de l'adresse. */
+export async function windowParams<T>(): Promise<T | null> {
+  if (inTauri) return invoke<T | null>("window_params");
+  const q = new URLSearchParams(location.search);
+  const id = q.get("id");
+  return {
+    base: q.get("base"),
+    id: id === null ? null : Number(id),
+    fen: q.get("fen"),
+  } as T;
+}
+
+export async function openBaseWindow(path: string): Promise<void> {
+  if (inTauri) return invoke("open_base_window", { path });
+  (await mock()).touchRecent(path);
+  await goto(`/base?base=${encodeURIComponent(path)}`);
+}
+
+/** Nouvelle fenêtre de partie : une partie d'une base, ou une position à jouer. */
+export async function openGameWindow(p: Partial<GameWindowParams>): Promise<void> {
+  const params = { base: p.base ?? null, id: p.id ?? null, fen: p.fen ?? null };
+  if (inTauri) return invoke("open_game_window", params);
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== null) q.set(k, String(v));
+  await goto(`/game?${q}`);
+}
+
+export async function showHome(): Promise<void> {
+  if (inTauri) return invoke("show_home");
+  await goto("/");
+}
+
+export async function setWindowTitle(title: string): Promise<void> {
+  document.title = title;
+  if (!inTauri) return;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  await getCurrentWindow().setTitle(title);
+  // Les menus « Fenêtre » des autres fenêtres affichent ce titre.
+  const { emit } = await import("@tauri-apps/api/event");
+  await emit("windows-changed");
+}
+
+/** Une fenêtre ouverte du programme (menu « Fenêtre »). */
+export type WindowInfo = { label: string; title: string; kind: "main" | "base" | "game"; current: boolean };
+
+/** Fenêtres ouvertes ; dans l'aperçu, seulement la page affichée. */
+export async function listWindows(): Promise<WindowInfo[]> {
+  if (inTauri) return invoke<WindowInfo[]>("list_windows");
+  const path = location.pathname;
+  const kind = path.startsWith("/base") ? "base" : path.startsWith("/game") ? "game" : "main";
+  return [{ label: kind, title: document.title, kind, current: true }];
+}
+
+/** Ramène devant une autre fenêtre du programme. */
+export async function focusWindow(label: string): Promise<void> {
+  if (inTauri) return invoke("focus_window", { label });
+}
+
+/** Écoute un évènement du backend ; renvoie la fonction qui arrête l'écoute. */
+async function on<T>(event: string, handler: (payload: T) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<T>(event, (e) => handler(e.payload));
+}
+
+/** La liste des bases a changé (création, ajout, retrait, import, ouverture). */
+export const onLibraryChanged = (handler: () => void) => on("library-changed", handler);
+/** Une fenêtre s'est ouverte, fermée ou a changé de titre. */
+export const onWindowsChanged = (handler: () => void) => on("windows-changed", handler);
+/** Des parties ont été ajoutées à une base (son chemin), ou son index des positions est prêt. */
+export const onBaseChanged = (handler: (base: string) => void) => on<string>("base-changed", handler);
+
+/** Avancement de la construction de l'index des positions d'une base (toutes les bases). */
+export async function onIndexProgress(handler: (p: IndexProgress) => void): Promise<() => void> {
+  if (inTauri) return on<IndexProgress>("index-progress", handler);
+  return (await mock()).onIndexProgress(handler);
+}
+
+// --- Contenu d'une base ---
+
+export async function getDatabaseInfo(base: string): Promise<DatabaseInfo> {
+  if (inTauri) return invoke<DatabaseInfo>("get_database_info", { base });
+  return (await mock()).getDatabaseInfo(base);
+}
+
+export async function getGames(base: string, query: GameQuery, offset: number, limit: number): Promise<GamesPage> {
+  if (inTauri) return invoke<GamesPage>("get_games", { base, query, offset, limit });
+  return (await mock()).getGames(base, query, offset, limit);
+}
+
+export async function getGame(base: string, id: number): Promise<Game> {
+  if (inTauri) return invoke<Game>("get_game", { base, id });
+  return (await mock()).getGame(base, id);
+}
+
+/**
+ * Enregistre la partie dans la base : remplace la partie `id` (même numéro) ou l'ajoute
+ * à la fin (`id` nul). La partie est transmise en PGN, relu par le lecteur de l'import.
+ */
+export async function saveGame(base: string, id: number | null, game: Game): Promise<SavedGame> {
+  if (inTauri) return invoke<SavedGame>("save_game", { base, id, pgn: gamePgn(game) });
+  return (await mock()).saveGame(base, id, game);
+}
+
+/** La fenêtre a (ou n'a plus) une partie modifiée non enregistrée (question en quittant). */
+export async function setUnsaved(unsaved: boolean): Promise<void> {
+  if (inTauri) await invoke("set_unsaved", { unsaved });
+}
+
+/** Quitte le programme sans enregistrer les parties modifiées des autres fenêtres. */
+export async function quitApp(): Promise<void> {
+  if (inTauri) await invoke("quit_app");
+}
+
+/** Fermer l'accueil quitterait le programme : fenêtres dont la partie n'est pas enregistrée. */
+export const onQuitBlocked = (handler: (windows: string[]) => void) => on<string[]>("quit-blocked", handler);
+
+/** Supprime des parties (ou annule leur suppression) ; renvoie le nombre de parties changées. */
+export async function setGamesDeleted(base: string, ids: number[], deleted: boolean): Promise<number> {
+  if (inTauri) return invoke<number>("set_games_deleted", { base, ids, deleted });
+  return (await mock()).setGamesDeleted(base, ids, deleted);
+}
+
+/** Supprime les parties choisies dans une liste (ou les rétablit) ; renvoie le nombre de parties changées. */
+export async function setSelectionDeleted(base: string, selection: GameSelection, deleted: boolean): Promise<number> {
+  if (inTauri) return invoke<number>("set_selection_deleted", { base, selection, deleted });
+  return (await mock()).setSelectionDeleted(base, selection, deleted);
+}
+
+// --- Presse-papiers et export ---
+
+/**
+ * Copie des parties d'une liste : leur PGN va dans le presse-papiers de Windows, et le
+ * programme garde la copie pour les coller dans une autre base avec leurs annotations.
+ */
+export async function copyGames(base: string, selection: GameSelection): Promise<CopyReport> {
+  if (inTauri) return invoke<CopyReport>("copy_games", { base, selection });
+  return (await mock()).copyGames(base, selection);
+}
+
+/**
+ * Colle à la fin de la base les parties du presse-papiers : celles copiées dans le programme,
+ * ou un PGN copié ailleurs (navigateur, ChessBase, lichess). `onProgress` suit l'avancement ;
+ * avec `index`, l'index des positions est mis à jour ensuite s'il le faut.
+ */
+export async function pasteGames(base: string, onProgress: (p: IndexProgress) => void, index = true): Promise<PasteReport> {
+  if (!inTauri) return (await mock()).pasteGames(base, onProgress);
+  const stop = await on<IndexProgress>("paste-progress", (p) => {
+    if (p.base === base) onProgress(p);
+  });
+  try {
+    return await invoke<PasteReport>("paste_games", { base, index });
+  } finally {
+    stop();
+  }
+}
+
+/**
+ * Copie les parties choisies d'une liste de `base` à la fin de la base `target` (menu
+ * contextuel « Copier vers une base… »), sans passer par le presse-papiers.
+ */
+export async function copyGamesTo(
+  base: string,
+  selection: GameSelection,
+  target: string,
+  onProgress: (p: IndexProgress) => void,
+  index = true,
+): Promise<PasteReport> {
+  if (!inTauri) return (await mock()).copyGamesTo(base, selection, target, onProgress);
+  const stop = await on<IndexProgress>("paste-progress", (p) => {
+    if (p.base === target) onProgress(p);
+  });
+  try {
+    return await invoke<PasteReport>("copy_games_to", { base, selection, target, index });
+  } finally {
+    stop();
+  }
+}
+
+/** Met un texte (le PGN d'une partie) dans le presse-papiers de Windows. */
+export async function copyText(text: string): Promise<void> {
+  if (inTauri) return invoke("copy_text", { text });
+  await navigator.clipboard.writeText(text);
+}
+
+/** Première partie du presse-papiers, pour l'ouvrir dans une fenêtre Partie ; rejeté s'il n'y en a pas. */
+export async function clipboardGame(): Promise<ClipboardGame> {
+  if (inTauri) return invoke<ClipboardGame>("clipboard_game");
+  return (await mock()).clipboardGame();
+}
+
+/**
+ * Exporte en PGN dans le fichier `path` : les parties choisies d'une liste, ou toute la
+ * base sans ses parties supprimées (`selection` nul). `onProgress` suit l'avancement.
+ */
+export async function exportGames(
+  base: string,
+  selection: GameSelection | null,
+  path: string,
+  onProgress: (p: IndexProgress) => void,
+): Promise<ExportReport> {
+  if (!inTauri) return (await mock()).exportGames(base, selection, onProgress);
+  const stop = await on<IndexProgress>("export-progress", (p) => {
+    if (p.base === base) onProgress(p);
+  });
+  try {
+    return await invoke<ExportReport>("export_games", { base, selection, path, evals: settings.exportEvals });
+  } finally {
+    stop();
+  }
+}
+
+/** Écrit le PGN d'une partie dans un fichier. */
+export async function writePgnFile(path: string, pgn: string): Promise<void> {
+  if (inTauri) return invoke("write_pgn_file", { path, pgn });
+}
+
+/** Choix du fichier PGN à écrire ; `null` si l'utilisateur annule. */
+export async function pickSaveFile(title: string, defaultName: string): Promise<string | null> {
+  if (!inTauri) return (await mock()).pickSaveFile(defaultName);
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const path = await save({
+    title,
+    defaultPath: defaultName,
+    filters: [{ name: "Parties PGN", extensions: ["pgn"] }],
+  });
+  return path ?? null;
+}
+
+/** Autocomplétion : noms (joueurs, tournois ou lieux) qui contiennent `text`, les plus joués d'abord. */
+export async function suggestNames(base: string, kind: NameKind, text: string, limit = 12): Promise<NameSuggestion[]> {
+  if (inTauri) return invoke<NameSuggestion[]>("suggest_names", { base, kind, text, limit });
+  return (await mock()).suggestNames(base, kind, text, limit);
+}
+
+/** Tranche de la liste des joueurs de la base, filtrée et triée. */
+export async function getPlayers(base: string, query: PlayerQuery, offset: number, limit: number): Promise<PlayersPage> {
+  if (inTauri) return invoke<PlayersPage>("get_players", { base, query, offset, limit });
+  return (await mock()).getPlayers(base, query, offset, limit);
+}
+
+/** Fiche d'un joueur : score par couleur et tournois (ses parties : `getGames` avec `playerId`). */
+export async function getPlayer(base: string, id: number): Promise<PlayerDetail> {
+  if (inTauri) return invoke<PlayerDetail>("get_player", { base, id });
+  return (await mock()).getPlayer(base, id);
+}
+
+/** Tranche de la liste des tournois de la base (un nom et une édition), filtrée et triée. */
+export async function getTournaments(base: string, query: TournamentQuery, offset: number, limit: number): Promise<TournamentsPage> {
+  if (inTauri) return invoke<TournamentsPage>("get_tournaments", { base, query, offset, limit });
+  return (await mock()).getTournaments(base, query, offset, limit);
+}
+
+// --- Base temporaire « Presse-papiers » ---
+
+/** Chemin de la base « Presse-papiers » (dans le dossier de données du programme). */
+export async function clipboardBasePath(): Promise<string> {
+  if (inTauri) return invoke<string>("clipboard_base_path");
+  return (await mock()).clipboardBasePath();
+}
+
+/**
+ * Remplace le contenu de la base « Presse-papiers » par les parties d'un tournoi ou d'un
+ * joueur de `base` ; la fenêtre du presse-papiers s'ouvre ensuite avec `openBaseWindow`.
+ */
+export async function fillClipboardBase(base: string, source: ClipboardSource): Promise<ClipboardBaseReport> {
+  if (inTauri) return invoke<ClipboardBaseReport>("fill_clipboard_base", { base, source });
+  return (await mock()).fillClipboardBase(base, source);
+}
+
+// --- Index des positions ---
+
+/**
+ * Construit l'index des positions de la base s'il manque ou n'est plus à jour
+ * (bases d'avant l'étape 15) ; l'avancement arrive par `onIndexProgress`.
+ */
+export async function buildPositionIndex(base: string): Promise<void> {
+  if (inTauri) {
+    await invoke("build_position_index", { base });
+    return;
+  }
+  return (await mock()).buildPositionIndex(base);
+}
+
+/** État de l'index des positions (fenêtre Maintenance). */
+export async function getIndexStatus(base: string): Promise<IndexStatus> {
+  if (inTauri) return invoke<IndexStatus>("get_index_status", { base });
+  return (await mock()).getIndexStatus(base);
+}
+
+/** Reconstruit l'index même s'il est à jour ; l'avancement arrive par `onIndexProgress`. */
+export async function rebuildPositionIndex(base: string): Promise<void> {
+  if (inTauri) {
+    await invoke("rebuild_position_index", { base });
+    return;
+  }
+  return (await mock()).buildPositionIndex(base, true);
+}
+
+/** Supprime l'index des positions (il sera reconstruit plus tard). */
+export async function deletePositionIndex(base: string): Promise<void> {
+  if (inTauri) return invoke("delete_position_index", { base });
+  return (await mock()).deletePositionIndex(base);
+}
+
+/** Vérifie toutes les parties de la base (et l'index s'il est à jour). */
+export async function verifyBase(base: string, onProgress: (p: IndexProgress) => void): Promise<VerifyReport> {
+  if (!inTauri) return (await mock()).verifyBase(base, onProgress);
+  const stop = await on<IndexProgress>("verify-progress", (p) => {
+    if (p.base === base) onProgress(p);
+  });
+  try {
+    return await invoke<VerifyReport>("verify_base", { base });
+  } finally {
+    stop();
+  }
+}
+
+/** Recherche les doublons de la base (ne modifie rien : voir `setGamesDeleted` pour marquer). */
+export async function findDuplicates(base: string): Promise<DuplicateScan> {
+  if (inTauri) return invoke<DuplicateScan>("find_duplicates", { base });
+  return (await mock()).findDuplicates(base);
+}
+
+/** Avancement de la recherche de doublons (même forme que la vérification). */
+export async function onDuplicatesProgress(handler: (p: IndexProgress) => void): Promise<() => void> {
+  if (inTauri) return on<IndexProgress>("duplicates-progress", handler);
+  return (await mock()).onDuplicatesProgress(handler);
+}
+
+// --- Entretien des bases : compactage, sauvegarde, restauration, renommer, supprimer ---
+
+/** Avancement d'un compactage, d'une copie de sauvegarde ou d'une restauration (toutes les bases). */
+export async function onMaintenanceProgress(handler: (p: MaintenanceProgress) => void): Promise<() => void> {
+  if (inTauri) return on<MaintenanceProgress>("maintenance-progress", handler);
+  return (await mock()).onMaintenanceProgress(handler);
+}
+/** Parties d'une base renumérotées (compactage) ou base remplacée (restauration). */
+export const onBaseRenumbered = (handler: (ev: BaseRenumbered) => void) => on<BaseRenumbered>("base-renumbered", handler);
+/** Base renommée ou supprimée. */
+export const onBaseMoved = (handler: (ev: BaseMoved) => void) => on<BaseMoved>("base-moved", handler);
+
+/**
+ * Nouveau numéro d'une partie après un compactage qui a retiré les numéros `removed`
+ * (intervalles [début, fin[ croissants) ; `null` si elle a été retirée.
+ */
+export function renumbered(id: number, removed: [number, number][]): number | null {
+  let shift = 0;
+  for (const [start, end] of removed) {
+    if (id < start) break;
+    if (id < end) return null;
+    shift += end - start;
+  }
+  return id - shift;
+}
+
+/** Ce que le compactage retirerait (parties supprimées, place perdue). */
+export async function compactEstimate(base: string): Promise<CompactEstimate> {
+  if (inTauri) return invoke<CompactEstimate>("compact_estimate", { base });
+  return (await mock()).compactEstimate(base);
+}
+
+/**
+ * Compacte la base (définitif) ; avec `backup`, écrit d'abord une copie de sauvegarde dans
+ * ce fichier. L'avancement arrive par `onMaintenanceProgress` (clé : la base).
+ */
+export async function compactBase(base: string, backup: string | null): Promise<CompactReport> {
+  if (inTauri) return invoke<CompactReport>("compact_base", { base, backup });
+  return (await mock()).compactBase(base, backup);
+}
+
+/** Dossier proposé pour les copies de sauvegarde (créé au besoin). */
+export async function backupDir(): Promise<string> {
+  if (inTauri) return invoke<string>("backup_dir");
+  return "C:\\Users\\Vous\\Documents\\Chess DB\\Sauvegardes";
+}
+
+/** Nom proposé pour une copie de sauvegarde : « Nom de la base 2026-11-17 22h40.cdbak ». */
+export function backupFileName(baseName: string, date = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}h${two(date.getMinutes())}`;
+  const name = baseName.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Base";
+  return `${name} ${stamp}.cdbak`;
+}
+
+/** Chemin proposé pour une nouvelle copie de sauvegarde de la base `baseName`. */
+export async function suggestedBackupPath(baseName: string): Promise<string> {
+  return `${await backupDir()}\\${backupFileName(baseName)}`;
+}
+
+/** Écrit une copie de sauvegarde de la base dans `path` (avancement : `onMaintenanceProgress`). */
+export async function backupBase(base: string, path: string): Promise<BackupInfo> {
+  if (inTauri) return invoke<BackupInfo>("backup_base", { base, path });
+  return (await mock()).backupBase(base, path);
+}
+
+/** En-tête d'une copie de sauvegarde (nom, parties, date), avant de la restaurer. */
+export async function backupInfo(path: string): Promise<BackupInfo> {
+  if (inTauri) return invoke<BackupInfo>("backup_info", { path });
+  return (await mock()).backupInfo(path);
+}
+
+/**
+ * Restaure une copie de sauvegarde : dans une nouvelle base de Mes bases (`target` nul) ou
+ * à la place de la base `target`. Avancement : `onMaintenanceProgress` (clé : le fichier).
+ */
+export async function restoreBackup(path: string, target: string | null, index = true): Promise<BaseSummary> {
+  if (inTauri) return invoke<BaseSummary>("restore_backup", { path, target, index });
+  return (await mock()).restoreBackup(path, target);
+}
+
+/** Renomme une base (nom affiché et dossier) ; sa fenêtre doit être fermée. */
+export async function renameBase(path: string, name: string): Promise<BaseSummary> {
+  if (inTauri) return invoke<BaseSummary>("rename_base", { path, name });
+  return (await mock()).renameBase(path, name);
+}
+
+/** Met une base dans la corbeille de Windows ; sa fenêtre doit être fermée. */
+export async function deleteBase(path: string): Promise<void> {
+  if (inTauri) return invoke("delete_base", { path });
+  return (await mock()).deleteBase(path);
+}
+
+/** Choix du fichier où écrire une copie de sauvegarde ; `null` si l'utilisateur annule. */
+export async function pickBackupSaveFile(defaultPath: string): Promise<string | null> {
+  if (!inTauri) return defaultPath;
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const path = await save({
+    title: "Copie de sauvegarde de la base",
+    defaultPath,
+    filters: [{ name: "Copie de sauvegarde Chess DB", extensions: ["cdbak"] }],
+  });
+  return path ?? null;
+}
+
+/** Choix d'une copie de sauvegarde à restaurer ; `null` si l'utilisateur annule. */
+export async function pickBackupFile(): Promise<string | null> {
+  if (!inTauri) return (await mock()).pickBackupFile();
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const path = await open({
+    title: "Restaurer une copie de sauvegarde",
+    defaultPath: await backupDir(),
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Copie de sauvegarde Chess DB", extensions: ["cdbak"] }],
+  });
+  return typeof path === "string" ? path : null;
+}
+
+/** Fenêtres dont la partie n'est pas enregistrée (pour quitter). */
+export async function unsavedWindows(): Promise<WindowInfo[]> {
+  if (inTauri) return invoke<WindowInfo[]>("unsaved_windows");
+  return [];
+}
+
+/** Demande aux fenêtres Partie non enregistrées d'enregistrer leur partie. */
+export async function requestSaves(): Promise<string[]> {
+  if (inTauri) return invoke<string[]>("request_saves");
+  return [];
+}
+
+/** L'accueil demande à cette fenêtre Partie d'enregistrer sa partie (avant de quitter). */
+export async function onSaveRequest(handler: () => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  // Évènement adressé à cette seule fenêtre.
+  return getCurrentWebviewWindow().listen("save-request", () => handler());
+}
+
+/** Parties de la base qui atteignent la position, avec leur score (construit l'index au besoin). */
+export async function searchPosition(base: string, fen: string): Promise<PositionSearch> {
+  if (inTauri) return invoke<PositionSearch>("search_position", { base, fen });
+  return (await mock()).searchPosition(base, fen);
+}
+
+/**
+ * Arbre d'ouvertures de la position dans la base (coups suivants, score, joueurs
+ * notables) ; `null` si l'index des positions de la base n'est pas construit.
+ */
+export async function getPositionTree(base: string, fen: string): Promise<PositionTree | null> {
+  if (inTauri) return invoke<PositionTree | null>("get_position_tree", { base, fen });
+  return (await mock()).getPositionTree(base, fen);
+}
+
+// --- Échiquier ---
+
+/** Coups légaux de la position `fen`. */
+export async function legalMoves(fen: string): Promise<PositionMoves> {
+  if (inTauri) return invoke<PositionMoves>("legal_moves", { fen });
+  return (await import("$lib/mock/movegen")).legalMoves(fen);
+}
+
+/** Vérifie une position saisie ; la promesse est rejetée avec la raison du refus. */
+export async function checkPosition(fen: string): Promise<CheckedPosition> {
+  if (inTauri) return invoke<CheckedPosition>("check_position", { fen });
+  return (await import("$lib/mock/movegen")).checkPosition(fen);
+}
+
+// --- Moteurs UCI ---
+
+const mockEngine = () => import("$lib/mock/engine");
+
+/** Moteurs de l'utilisateur. */
+export async function listEngines(): Promise<EngineConfig[]> {
+  if (inTauri) return invoke<EngineConfig[]>("list_engines");
+  return (await mockEngine()).listEngines();
+}
+
+/** Remplace la liste des moteurs ; renvoie la liste enregistrée (identifiants des nouveaux). */
+export async function saveEngines(engines: EngineConfig[]): Promise<EngineConfig[]> {
+  if (inTauri) return invoke<EngineConfig[]>("save_engines", { engines });
+  return (await mockEngine()).saveEngines(engines);
+}
+
+/** Lance le programme le temps de lire son nom et ses options ; rejeté si ce n'est pas un moteur UCI. */
+export async function probeEngine(path: string): Promise<EngineInfo> {
+  if (inTauri) return invoke<EngineInfo>("probe_engine", { path });
+  return (await mockEngine()).probeEngine(path);
+}
+
+/**
+ * Analyse `fen` avec le moteur `engine` et `lines` lignes, à la place de la position
+ * précédente de cette fenêtre ; l'analyse arrive par `onEngineAnalysis`.
+ */
+export async function engineAnalyse(engine: string, fen: string, lines: number): Promise<void> {
+  if (inTauri) return invoke("engine_analyse", { engine, fen, lines });
+  return (await mockEngine()).engineAnalyse(engine, fen, lines);
+}
+
+/** Arrête le moteur de cette fenêtre. */
+export async function engineStop(): Promise<void> {
+  if (inTauri) return invoke("engine_stop");
+  return (await mockEngine()).engineStop();
+}
+
+/** Analyse en cours du moteur de cette fenêtre. */
+export async function onEngineAnalysis(handler: (ev: AnalysisEvent) => void): Promise<() => void> {
+  if (!inTauri) return (await mockEngine()).onEngineAnalysis(handler);
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  // Évènement adressé à cette seule fenêtre.
+  return getCurrentWebviewWindow().listen<AnalysisEvent>("engine-analysis", (e) => handler(e.payload));
+}
+
+/** La liste des moteurs a changé (dans n'importe quelle fenêtre). */
+export async function onEnginesChanged(handler: () => void): Promise<() => void> {
+  if (!inTauri) return (await mockEngine()).onEnginesChanged(handler);
+  return on("engines-changed", handler);
+}
+
+/** Choix du programme d'un moteur ; `null` si l'utilisateur annule. */
+export async function pickEngineFile(): Promise<string | null> {
+  if (!inTauri) return (await mockEngine()).pickEngineFile();
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const path = await open({
+    title: "Ajouter un moteur UCI",
+    multiple: false,
+    directory: false,
+    filters: [
+      { name: "Programmes", extensions: ["exe"] },
+      { name: "Tous les fichiers", extensions: ["*"] },
+    ],
+  });
+  return typeof path === "string" ? path : null;
+}
+
+// --- Fichiers ---
 
 /** Choix d'un fichier PGN à importer ; `null` si l'utilisateur annule. */
 export async function pickPgnFile(): Promise<string | null> {
@@ -47,14 +674,150 @@ export async function pickPgnFile(): Promise<string | null> {
   return typeof path === "string" ? path : null;
 }
 
-/** Importe un fichier PGN à la suite de la base ; `onProgress` suit l'avancement. */
-export async function importPgn(path: string, onProgress: (p: ImportProgress) => void): Promise<ImportReport> {
-  if (!inTauri) return (await mock()).importPgn(path, onProgress);
+/** Choix d'un fichier son (coup, prise) ; `null` si l'utilisateur annule (ou hors de l'app). */
+export async function pickSoundFile(name: string): Promise<string | null> {
+  if (!inTauri) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const path = await open({
+    title: `Choisir le son « ${name} »`,
+    multiple: false,
+    directory: false,
+    filters: [
+      { name: "Sons", extensions: ["wav", "mp3", "ogg", "flac"] },
+      { name: "Tous les fichiers", extensions: ["*"] },
+    ],
+  });
+  return typeof path === "string" ? path : null;
+}
+
+/** Contenu d'un fichier son choisi par l'utilisateur. */
+export async function readSoundFile(path: string): Promise<ArrayBuffer> {
+  if (!inTauri) throw new Error("Son personnalisé indisponible dans l'aperçu.");
+  return invoke<ArrayBuffer>("read_sound_file", { path });
+}
+
+/** Choix d'un dossier ; `null` si l'utilisateur annule. */
+export async function pickFolder(title: string): Promise<string | null> {
+  if (!inTauri) return (await mock()).pickFolder();
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const path = await open({ title, directory: true, multiple: false });
+  return typeof path === "string" ? path : null;
+}
+
+/** Montre un dossier dans l'Explorateur. */
+export async function revealFolder(path: string): Promise<void> {
+  if (!inTauri) return;
+  const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+  await revealItemInDir(path);
+}
+
+/**
+ * Importe un fichier PGN à la suite de la base `base` ; `onProgress` suit l'avancement.
+ * Avec `index`, l'index des positions est ensuite reconstruit (avancement : `onIndexProgress`).
+ */
+export async function importPgn(
+  base: string,
+  path: string,
+  onProgress: (p: ImportProgress) => void,
+  index = true,
+): Promise<ImportReport> {
+  if (!inTauri) return (await mock()).importPgn(base, path, onProgress);
   const { listen } = await import("@tauri-apps/api/event");
-  const stop = await listen<ImportProgress>("import-progress", (e) => onProgress(e.payload));
+  const stop = await listen<ImportProgress & { base: string }>("import-progress", (e) => {
+    if (e.payload.base === base) onProgress(e.payload);
+  });
   try {
-    return await invoke<ImportReport>("import_pgn", { path });
+    return await invoke<ImportReport>("import_pgn", { base, path, index });
   } finally {
     stop();
   }
+}
+
+// --- Analyse de toute une partie, d'une sélection ou d'une base (étape 25) ---
+
+const mockReview = () => import("$lib/mock/review");
+
+/**
+ * Analyse la ligne principale (`moves` en UCI depuis `fen`, `null` = position initiale) pour
+ * cette fenêtre ; progression et résultat par `onGameReview`. Si c'est la partie `id` de
+ * `base` et que ses coups n'ont pas changé, l'analyse y est enregistrée.
+ */
+export async function startGameReview(
+  base: string | null,
+  id: number | null,
+  fen: string | null,
+  moves: string[],
+  settings: ReviewSettings,
+): Promise<void> {
+  if (inTauri) return invoke("start_game_review", { base, id, fen, moves, settings });
+  return (await mockReview()).startGameReview(base, id, fen, moves, settings);
+}
+
+/** Arrête l'analyse de cette fenêtre (partie ou base). */
+export async function stopReview(): Promise<void> {
+  if (inTauri) return invoke("stop_review");
+  return (await mockReview()).stopReview();
+}
+
+/** Analyse enregistrée de la partie `id`, ou `null`. */
+export async function getGameReview(base: string, id: number): Promise<ReviewView | null> {
+  if (inTauri) return invoke<ReviewView | null>("get_game_review", { base, id });
+  return (await mockReview()).getGameReview(base, id);
+}
+
+/** La partie vient d'être enregistrée : son analyse en attente y est enregistrée si les coups sont les mêmes. */
+export async function attachReview(base: string, id: number): Promise<boolean> {
+  if (inTauri) return invoke<boolean>("attach_review", { base, id });
+  return (await mockReview()).attachReview(base, id);
+}
+
+/** Efface l'analyse de la fenêtre (en attente) et, si elle est donnée, l'analyse enregistrée de la partie. */
+export async function deleteGameReview(base: string | null, id: number | null): Promise<boolean> {
+  if (inTauri) return invoke<boolean>("delete_game_review", { base, id });
+  return (await mockReview()).deleteGameReview(base, id);
+}
+
+/** La partie avec les annotations de l'analyse (signe, commentaire, ligne du moteur en variante). */
+export async function annotateGame(game: Game, notes: ReviewNote[]): Promise<Game> {
+  if (inTauri) return invoke<Game>("annotate_game", { pgn: gamePgn(game), notes });
+  return (await mockReview()).annotateGame(game, notes);
+}
+
+/** Parties à analyser (toute la base si `selection` est `null`), pour annoncer la durée. */
+export async function baseReviewEstimate(base: string, selection: GameSelection | null): Promise<ReviewEstimate> {
+  if (inTauri) return invoke<ReviewEstimate>("base_review_estimate", { base, selection });
+  return (await mockReview()).baseReviewEstimate(base, selection);
+}
+
+/**
+ * Analyse des parties d'une base avec `workers` moteurs en parallèle ; chaque partie est
+ * remplacée par sa version annotée. Progression par `onBaseReview`.
+ */
+export async function startBaseReview(
+  base: string,
+  selection: GameSelection | null,
+  settings: ReviewSettings,
+  workers: number,
+  redo: boolean,
+): Promise<void> {
+  if (inTauri) return invoke("start_base_review", { base, selection, settings, workers, redo });
+  return (await mockReview()).startBaseReview(base, selection, settings, workers, redo);
+}
+
+async function windowListen<T>(event: string, handler: (p: T) => void): Promise<() => void> {
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  // Évènement adressé à cette seule fenêtre.
+  return getCurrentWebviewWindow().listen<T>(event, (e) => handler(e.payload));
+}
+
+/** Progression et résultat de l'analyse de la partie de cette fenêtre. */
+export async function onGameReview(handler: (ev: GameReviewEvent) => void): Promise<() => void> {
+  if (!inTauri) return (await mockReview()).onGameReview(handler);
+  return windowListen("game-review", handler);
+}
+
+/** Progression de l'analyse d'une sélection ou d'une base lancée par cette fenêtre. */
+export async function onBaseReview(handler: (ev: BaseReviewEvent) => void): Promise<() => void> {
+  if (!inTauri) return (await mockReview()).onBaseReview(handler);
+  return windowListen("base-review", handler);
 }

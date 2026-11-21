@@ -1,22 +1,31 @@
-//! Parser PGN minimal, en streaming, basé sur `pgn-reader`.
+//! Parser PGN en streaming, basé sur `pgn-reader`.
 //!
-//! Pour chaque partie : extraction des tags utiles et rejeu de la ligne
-//! principale avec `shakmaty` (validation des coups + encodage 1 octet/coup).
-//! Les variantes sont sautées, les commentaires et NAG ignorés à ce stade.
+//! Pour chaque partie : tags, rejeu de la ligne principale avec `shakmaty`
+//! (validation des coups + encodage 1 octet/coup), et flux d'annotations
+//! ([`annot`]) qui conserve variantes, commentaires et NAG dans l'ordre du PGN.
 //!
 //! Robustesse : un coup illégal ou une FEN invalide n'interrompt pas l'import.
-//! La partie est conservée jusqu'au dernier coup valide et marquée en erreur.
+//! Dans la ligne principale, la partie est conservée jusqu'au dernier coup valide
+//! et marquée en erreur ; dans une variante, seule la fin de la variante est
+//! abandonnée (signalé à part, sans marquer la partie).
 
+pub mod annot;
 pub mod fields;
 pub mod movecode;
+pub mod tree;
+pub mod write;
 
 use std::io::{self, Read};
 use std::ops::ControlFlow;
 
-use pgn_reader::{Outcome, RawTag, Reader, SanPlus, Visitor};
+use pgn_reader::{Nag, Outcome, RawComment, RawTag, Reader, SanPlus, Skip, Visitor};
 use serde::Serialize;
 use shakmaty::uci::UciMove;
+use shakmaty::san::San;
 use shakmaty::{CastlingMode, Chess, EnPassantMode, KnownOutcome, Position, Color, fen::Fen};
+
+use annot::AnnotWriter;
+use movecode::NULL_MOVE;
 
 pub use fields::GameResult;
 use fields::{decode_text, parse_date, parse_eco, parse_elo, parse_round};
@@ -43,9 +52,21 @@ pub struct ParsedGame {
     pub fen: Option<String>,
     /// Ligne principale, 1 octet par demi-coup (voir [`movecode`]).
     pub moves: Vec<u8>,
-    /// Première anomalie rencontrée (coup illégal, FEN invalide…).
+    /// Tags autres que ceux stockés dans l'index, dans l'ordre du PGN.
+    pub tags: Vec<(String, String)>,
+    /// Variantes, commentaires et NAG (voir [`annot`]) ; vide si aucun.
+    pub annotations: Vec<u8>,
+    /// Première anomalie de la ligne principale (coup illégal, FEN invalide…).
     pub error: Option<String>,
+    /// Première variante abandonnée sur un coup illégal (la partie reste valide).
+    pub variation_error: Option<String>,
 }
+
+/// Tags repris dans l'index ou recalculés : non conservés dans [`ParsedGame::tags`].
+const INDEXED_TAGS: &[&[u8]] = &[
+    b"Event", b"Site", b"Date", b"Round", b"White", b"Black", b"Result",
+    b"ECO", b"WhiteElo", b"BlackElo", b"FEN", b"SetUp", b"PlyCount",
+];
 
 /// Construit une position depuis une FEN, en mode standard puis Chess960.
 pub fn position_from_fen(fen: &str) -> Result<Chess, String> {
@@ -63,11 +84,48 @@ pub struct TagState {
     skip_moves: bool,
 }
 
+/// Une ligne en cours de lecture : la ligne principale (niveau 0) ou une variante.
+struct Frame {
+    pos: Chess,
+    /// Position avant le dernier coup : point de départ d'une variante ouverte ici.
+    prev: Option<Chess>,
+    /// Coups ignorés jusqu'à la fin de la ligne (coup illégal, ligne non rattachable).
+    skipping: bool,
+    /// `VAR_START` a été écrit : il faudra écrire le `VAR_END` correspondant.
+    emitted: bool,
+}
+
 pub struct MoveState {
     game: ParsedGame,
-    pos: Chess,
+    frames: Vec<Frame>,
+    /// Ligne principale arrêtée sur une anomalie.
     stopped: bool,
+    writer: AnnotWriter,
+    /// Morceaux d'un commentaire plus long que le tampon du lecteur.
+    comment_buf: Vec<u8>,
     movetext_outcome: GameResult,
+}
+
+impl MoveState {
+    /// Le texte à cet endroit se rapporte à des coups non conservés.
+    fn dropping(&self) -> bool {
+        let f = self.frames.last().expect("au moins la ligne principale");
+        f.skipping || (self.frames.len() == 1 && self.stopped)
+    }
+}
+
+/// Joue un coup SAN (ou le coup nul) : code à stocker et nouvelle position.
+fn play_san(pos: &Chess, san_plus: &SanPlus) -> Result<(u8, Chess), String> {
+    if san_plus.san == San::Null {
+        return movecode::play_null(pos)
+            .map(|p| (NULL_MOVE, p))
+            .ok_or_else(|| "coup nul impossible : le roi est en échec".to_owned());
+    }
+    let mv = san_plus.san.to_move(pos).map_err(|e| e.to_string())?;
+    let code = movecode::encode_move(pos, &mv);
+    let mut next = pos.clone();
+    next.play_unchecked(mv);
+    Ok((code, next))
 }
 
 /// Visitor sans état : peut être réutilisé pour toutes les parties d'un fichier.
@@ -112,41 +170,113 @@ impl Visitor for GameVisitor {
                     }
                 }
             }
-            _ => {}
+            _ if INDEXED_TAGS.contains(&name) => {}
+            _ => {
+                let value = decode_text(&value.decode());
+                if !matches!(value.as_str(), "" | "?" | "-") {
+                    g.tags.push((String::from_utf8_lossy(name).into_owned(), value));
+                }
+            }
         }
         ControlFlow::Continue(())
     }
 
     fn begin_movetext(&mut self, t: TagState) -> ControlFlow<ParsedGame, MoveState> {
         ControlFlow::Continue(MoveState {
-            pos: t.start.unwrap_or_default(),
+            frames: vec![Frame { pos: t.start.unwrap_or_default(), prev: None, skipping: false, emitted: false }],
             game: t.game,
             stopped: t.skip_moves,
+            writer: AnnotWriter::default(),
+            comment_buf: Vec::new(),
             movetext_outcome: GameResult::Unknown,
         })
     }
 
     fn san(&mut self, m: &mut MoveState, san_plus: SanPlus) -> ControlFlow<ParsedGame> {
-        if m.stopped {
-            return ControlFlow::Continue(());
-        }
-        if m.game.moves.len() >= MAX_PLIES {
-            m.game.error.get_or_insert("partie tronquée : trop de demi-coups".into());
-            m.stopped = true;
-            return ControlFlow::Continue(());
-        }
-        match san_plus.san.to_move(&m.pos) {
-            Ok(mv) => {
-                m.game.moves.push(movecode::encode_move(&m.pos, &mv));
-                m.pos.play_unchecked(mv);
+        if m.frames.len() == 1 {
+            if m.stopped {
+                return ControlFlow::Continue(());
             }
-            Err(e) => {
-                let ply = m.game.moves.len() + 1;
-                m.game
-                    .error
-                    .get_or_insert(format!("coup « {san_plus} » refusé au demi-coup {ply} : {e}"));
+            if m.game.moves.len() >= MAX_PLIES {
+                m.game.error.get_or_insert("partie tronquée : trop de demi-coups".into());
                 m.stopped = true;
+                return ControlFlow::Continue(());
             }
+            let f = &mut m.frames[0];
+            match play_san(&f.pos, &san_plus) {
+                Ok((code, next)) => {
+                    m.game.moves.push(code);
+                    f.prev = Some(std::mem::replace(&mut f.pos, next));
+                    m.writer.main_move();
+                }
+                Err(e) => {
+                    let ply = m.game.moves.len() + 1;
+                    m.game.error.get_or_insert(format!("coup « {san_plus} » refusé au demi-coup {ply} : {e}"));
+                    m.stopped = true;
+                }
+            }
+        } else {
+            let f = m.frames.last_mut().expect("variante ouverte");
+            if f.skipping {
+                return ControlFlow::Continue(());
+            }
+            match play_san(&f.pos, &san_plus) {
+                Ok((code, next)) => {
+                    f.prev = Some(std::mem::replace(&mut f.pos, next));
+                    m.writer.var_move(code);
+                }
+                Err(e) => {
+                    f.skipping = true;
+                    m.game.variation_error.get_or_insert(format!("variante abandonnée au coup « {san_plus} » : {e}"));
+                }
+            }
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn nag(&mut self, m: &mut MoveState, nag: Nag) -> ControlFlow<ParsedGame> {
+        if !m.dropping() {
+            m.writer.nag(nag.0);
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn partial_comment(&mut self, m: &mut MoveState, comment: RawComment<'_>) -> ControlFlow<ParsedGame> {
+        m.comment_buf.extend_from_slice(comment.as_bytes());
+        ControlFlow::Continue(())
+    }
+
+    fn comment(&mut self, m: &mut MoveState, comment: RawComment<'_>) -> ControlFlow<ParsedGame> {
+        m.comment_buf.extend_from_slice(comment.as_bytes());
+        let bytes = std::mem::take(&mut m.comment_buf);
+        if !m.dropping() {
+            let text = decode_text(&bytes);
+            if !text.is_empty() {
+                m.writer.comment(&text);
+            }
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn begin_variation(&mut self, m: &mut MoveState) -> ControlFlow<ParsedGame, Skip> {
+        let dropping = m.dropping();
+        let parent = m.frames.last().expect("au moins la ligne principale");
+        // Une variante remplace le dernier coup joué : elle part de la position d'avant.
+        let frame = match (&parent.prev, dropping) {
+            (Some(prev), false) => {
+                m.writer.var_start();
+                Frame { pos: prev.clone(), prev: None, skipping: false, emitted: true }
+            }
+            _ => Frame { pos: parent.pos.clone(), prev: None, skipping: true, emitted: false },
+        };
+        m.frames.push(frame);
+        ControlFlow::Continue(Skip(false))
+    }
+
+    fn end_variation(&mut self, m: &mut MoveState) -> ControlFlow<ParsedGame> {
+        // Une `)` sans `(` correspondante est ignorée.
+        if m.frames.len() > 1 && m.frames.pop().is_some_and(|f| f.emitted) {
+            m.writer.var_end();
         }
         ControlFlow::Continue(())
     }
@@ -161,8 +291,15 @@ impl Visitor for GameVisitor {
         ControlFlow::Continue(())
     }
 
-    fn end_game(&mut self, m: MoveState) -> ParsedGame {
+    fn end_game(&mut self, mut m: MoveState) -> ParsedGame {
+        // Variantes non refermées en fin de partie : le flux reste équilibré.
+        while m.frames.len() > 1 {
+            if m.frames.pop().is_some_and(|f| f.emitted) {
+                m.writer.var_end();
+            }
+        }
         let mut game = m.game;
+        game.annotations = m.writer.finish();
         // Le tag Result fait foi ; à défaut, on prend la terminaison du texte des coups.
         if game.result == GameResult::Unknown {
             game.result = m.movetext_outcome;
@@ -203,6 +340,19 @@ pub struct DecodedMove {
     pub fen: String,
 }
 
+/// Joue un coup encodé sur `pos` : SAN (`--` pour le coup nul) et UCI (`0000`).
+/// `None` si le code ne correspond à aucun coup légal.
+pub fn play_code(pos: &mut Chess, code: u8) -> Option<(String, String)> {
+    if code == NULL_MOVE {
+        *pos = movecode::play_null(pos)?;
+        return Some(("--".to_owned(), "0000".to_owned()));
+    }
+    let mv = movecode::decode_move(pos, code)?;
+    let uci = UciMove::from_move(mv, CastlingMode::Standard).to_string();
+    let san = SanPlus::from_move_and_play_unchecked(pos, mv).to_string();
+    Some((san, uci))
+}
+
 /// Rejoue une ligne encodée : position de départ (FEN) et, pour chaque
 /// demi-coup, SAN + UCI + FEN de la position atteinte.
 pub fn decode_line(fen: Option<&str>, moves: &[u8]) -> Result<(String, Vec<DecodedMove>), String> {
@@ -213,10 +363,8 @@ pub fn decode_line(fen: Option<&str>, moves: &[u8]) -> Result<(String, Vec<Decod
     let start = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
     let mut out = Vec::with_capacity(moves.len());
     for (i, &code) in moves.iter().enumerate() {
-        let mv = movecode::decode_move(&pos, code)
+        let (san, uci) = play_code(&mut pos, code)
             .ok_or_else(|| format!("code de coup invalide au demi-coup {}", i + 1))?;
-        let uci = UciMove::from_move(mv, CastlingMode::Standard).to_string();
-        let san = SanPlus::from_move_and_play_unchecked(&mut pos, mv).to_string();
         let fen = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
         out.push(DecodedMove { san, uci, fen });
     }
@@ -231,9 +379,9 @@ pub fn decode_san(fen: Option<&str>, moves: &[u8]) -> Result<Vec<String>, String
     };
     let mut out = Vec::with_capacity(moves.len());
     for (i, &code) in moves.iter().enumerate() {
-        let mv = movecode::decode_move(&pos, code)
+        let (san, _) = play_code(&mut pos, code)
             .ok_or_else(|| format!("code de coup invalide au demi-coup {}", i + 1))?;
-        out.push(SanPlus::from_move_and_play_unchecked(&mut pos, mv).to_string());
+        out.push(san);
     }
     Ok(out)
 }
@@ -301,6 +449,79 @@ mod tests {
         assert_eq!(fields::format_eco(g.eco), "C65");
         assert_eq!(g.error, None);
         assert_eq!(sans(g), ["e4", "e5", "Nf3", "Nc6", "Bb5", "Nf6", "O-O"]);
+    }
+
+    /// Réécrit une partie lue (texte des coups seul) puis la relit.
+    fn rewrite(g: &ParsedGame) -> String {
+        let start = g.fen.as_deref().map(|f| position_from_fen(f).unwrap()).unwrap_or_default();
+        write::movetext(start, &g.moves, &g.annotations, g.result.as_str()).unwrap()
+    }
+
+    #[test]
+    fn variantes_commentaires_nag_conserves_et_reecrits() {
+        let pgn = br#"[White "Carlsen, Magnus"]
+[Black "Giri, Anish"]
+[Result "1/2-1/2"]
+[Annotator "Giri, Anish"]
+[PlyCount "7"]
+[WhiteTitle "?"]
+
+1. e4 {<b>HTML</b> dans un commentaire} e5 $1 2. Nf3 (2. Bc4 Nf6 (2... Bc5) 3. d3) 2... Nc6!? 3. Bb5 Nf6 4. O-O 1/2-1/2
+"#;
+        let g = &parse_all(pgn).unwrap()[0];
+        assert_eq!(g.error, None);
+        assert_eq!(g.variation_error, None);
+        // PlyCount est recalculé, « ? » est une valeur absente.
+        assert_eq!(g.tags, [("Annotator".to_owned(), "Giri, Anish".to_owned())]);
+        let toks: Vec<_> = annot::tokens(&g.annotations).collect::<Result<_, _>>().unwrap();
+        use annot::Token::*;
+        assert!(matches!(
+            toks[..],
+            [Main(1), Comment("<b>HTML</b> dans un commentaire"), Main(1), Nag(1), Main(1), VarStart, Move(_), Move(_),
+             VarStart, Move(_), VarEnd, Move(_), VarEnd, Main(1), Nag(5)]
+        ));
+        let text = rewrite(g);
+        assert_eq!(
+            text.replace('\n', " "),
+            "1. e4 {<b>HTML</b> dans un commentaire} 1... e5 $1 2. Nf3 (2. Bc4 Nf6 (2... Bc5) 3. d3) \
+             2... Nc6 $5 3. Bb5 Nf6 4. O-O 1/2-1/2"
+        );
+        assert!(text.lines().all(|l| l.len() <= 80));
+        // Relecture : même partie.
+        let again = format!(
+            "[White \"Carlsen, Magnus\"]\n[Black \"Giri, Anish\"]\n[Result \"1/2-1/2\"]\n\
+             [Annotator \"Giri, Anish\"]\n\n{text}\n"
+        );
+        assert_eq!(&parse_all(again.as_bytes()).unwrap()[0], g);
+    }
+
+    #[test]
+    fn variante_illegale_abandonnee_sans_marquer_la_partie() {
+        let g = &parse_all(b"1. e4 e5 (1... d5 2. Ke3 {perdu} 2... dxe4) 2. Nf3 {suite} *").unwrap()[0];
+        assert_eq!(g.error, None);
+        assert!(g.variation_error.as_deref().unwrap().contains("Ke3"));
+        assert_eq!(sans(g), ["e4", "e5", "Nf3"]);
+        assert_eq!(rewrite(g), "1. e4 e5 (1... d5) 2. Nf3 {suite} *");
+    }
+
+    #[test]
+    fn coup_nul_dans_la_ligne_et_les_variantes() {
+        let g = &parse_all(b"1. e4 -- 2. d4 (2. Nf3 -- 3. d4) 2... Z0 3. c4 *").unwrap()[0];
+        assert_eq!(g.error, None);
+        assert_eq!(sans(g), ["e4", "--", "d4", "--", "c4"]);
+        assert_eq!(g.moves[1], NULL_MOVE);
+        assert_eq!(rewrite(g), "1. e4 -- 2. d4 (2. Nf3 -- 3. d4) 2... -- 3. c4 *");
+        // Coup nul en échec : refusé.
+        let g = &parse_all(b"1. e4 f5 2. Qh5+ -- *").unwrap()[0];
+        assert!(g.error.as_deref().unwrap().contains("coup nul"));
+    }
+
+    #[test]
+    fn commentaire_long_en_plusieurs_morceaux() {
+        let long = "x".repeat(20_000);
+        let g = &parse_all(format!("1. e4 {{{long}}} e5 *").as_bytes()).unwrap()[0];
+        let toks: Vec<_> = annot::tokens(&g.annotations).collect::<Result<_, _>>().unwrap();
+        assert_eq!(toks, [annot::Token::Main(1), annot::Token::Comment(&long)]);
     }
 
     #[test]

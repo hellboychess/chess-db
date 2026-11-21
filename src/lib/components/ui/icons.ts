@@ -1,0 +1,42 @@
+// Icônes des barres d'outils : dessins au trait sur une grille de 16 × 16 (contour
+// `currentColor`, 1,5 px, voir `.tool svg` dans app.css). Chaque entrée est le contenu
+// d'un <svg viewBox="0 0 16 16">.
+export const icons = {
+  home: '<path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h8V6.5" />',
+  base: '<ellipse cx="8" cy="4" rx="5" ry="1.8" /><path d="M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4M3 8c0 1 2.2 1.8 5 1.8S13 9 13 8" />',
+  plus: '<path d="M8 3v10M3 8h10" />',
+  folder: '<path d="M2 4.5h4l1.5 1.5H14v6.5H2z" />',
+  import: '<path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" />',
+  export: '<path d="M8 10.5v-8M4.5 6 8 2.5 11.5 6M3 13.5h10" />',
+  open: '<path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7" />',
+  newGame: '<rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M8 5.5v5M5.5 8h5" />',
+  up: '<path d="M3.5 10 8 5.5l4.5 4.5" />',
+  down: '<path d="M3.5 6 8 10.5 12.5 6" />',
+  save: '<path d="M3 2.5h8l2.5 2.5v8.5h-11zM5 2.5v3.5h5.5V2.5M5 13.5V9.5h6v4" />',
+  saveAs: '<path d="M8.5 13.5h-6v-11h8l2.5 2.5v3M5 2.5v3.5h5.5V2.5M5 13.5V9.5h3M12.5 10v4M10.5 12h4" />',
+  header: '<rect x="2.5" y="3" width="11" height="10" rx="1" /><path d="M5 6h6M5 8.5h6M5 11h3.5" />',
+  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5" />',
+  paste: '<path d="M10.5 3h1.5a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h1.5" /><rect x="5.5" y="2" width="5" height="2.5" rx=".8" />',
+  copyTo: '<rect x="2.5" y="2.5" width="7" height="7" rx="1.2" /><path d="M9 13.5h4.5V9M13.5 13.5 9.5 9.5" />',
+  trash: '<path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9M6.7 7v4.5M9.3 7v4.5" />',
+  flip: '<path d="M5 2.5v10.5M2.5 10.5 5 13l2.5-2.5M11 13.5V3M8.5 5.5 11 3l2.5 2.5" />',
+  board: '<rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11" />',
+  fen: '<rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 8h11M8 2.5v11" />',
+  findPosition: '<rect x="2" y="2" width="8.5" height="8.5" rx="1" /><path d="M2 6.2h8.5M6.2 2v8.5" /><circle cx="11" cy="11" r="2.5" /><path d="m12.8 12.8 1.7 1.7" />',
+  filter: '<path d="M2.5 3h11l-4.25 5v4.5l-2.5 1.25V8z" />',
+  search: '<circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" />',
+  engine: '<path d="M2.5 13.5 6 8l2.5 3 5-7.5" /><path d="M10.5 3.5h3v3" />',
+  review: '<path d="M2.5 2.5v11h11" /><path d="m4.5 10 2.5-3 2 1.5 4-5" />',
+  comment: '<path d="M2.5 3.5h11v7.5h-6l-3 2.5V11h-2z" />',
+  clearSigns: '<path d="M3 13 13 3" /><path d="M5.5 3.5h-2v9h2M10.5 3.5h2v9h-2" />',
+  promote: '<path d="M8 13.5V4M4.5 7.5 8 4l3.5 3.5M3.5 2.5h9" />',
+  cutVariation: '<path d="M4 3v5.5a2 2 0 0 0 2 2h7M10.5 8l2.5 2.5L10.5 13" /><path d="m3 13 3-3M6 13l-3-3" />',
+  cutRest: '<path d="M2.5 8h6M12 5.5 9.5 8 12 10.5M14 3.5v9" />',
+  rename: '<path d="M10.5 2.5 13.5 5.5 6 13H3v-3z" /><path d="m9 4 3 3" />',
+  backup: '<path d="M8 2.5a5.5 5.5 0 1 1-5.3 4" /><path d="M2.5 3v3.5H6" /><path d="M8 5.5V8l2 1.5" />',
+  star: '<path d="M8 2.2l1.75 3.6 3.95.55-2.85 2.8.7 3.95L8 11.2l-3.55 1.9.7-3.95-2.85-2.8 3.95-.55z" />',
+  settings: '<circle cx="8" cy="8" r="2" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />',
+  chevron: '<path d="M4.5 6.5 8 10l3.5-3.5" />',
+} as const;
+
+export type IconName = keyof typeof icons;

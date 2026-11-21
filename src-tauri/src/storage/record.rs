@@ -1,4 +1,4 @@
-//! Enregistrement de taille fixe de `index.bin` (40 octets, little-endian).
+//! Enregistrement de taille fixe de `index.bin` (48 octets, little-endian).
 //!
 //! | octets | champ        | type |
 //! |--------|--------------|------|
@@ -15,13 +15,16 @@
 //! | 36     | result       | u8   |
 //! | 37     | flags        | u8   |
 //! | 38..40 | round        | u8 + u8 |
+//! | 40..48 | extras       | u64 (dans extras.bin : tags supplémentaires + annotations) |
 
-pub const RECORD_SIZE: usize = 40;
+pub const RECORD_SIZE: usize = 48;
 
 /// La partie a une position de départ non standard (FEN dans SQLite `game_fen`).
 pub const FLAG_HAS_FEN: u8 = 1 << 0;
 /// Une anomalie a été rencontrée à l'import (ligne tronquée au dernier coup valide).
 pub const FLAG_PARSE_ERROR: u8 = 1 << 1;
+/// Partie supprimée par l'utilisateur : barrée dans la liste, retirée au compactage.
+pub const FLAG_DELETED: u8 = 1 << 2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IndexRecord {
@@ -38,6 +41,8 @@ pub struct IndexRecord {
     pub result: u8,
     pub flags: u8,
     pub round: (u8, u8),
+    /// Début de l'entrée de la partie dans `extras.bin` (longueur varint + contenu).
+    pub extras: u64,
 }
 
 impl IndexRecord {
@@ -57,6 +62,7 @@ impl IndexRecord {
         b[37] = self.flags;
         b[38] = self.round.0;
         b[39] = self.round.1;
+        b[40..48].copy_from_slice(&self.extras.to_le_bytes());
         b
     }
 
@@ -77,6 +83,7 @@ impl IndexRecord {
             result: b[36],
             flags: b[37],
             round: (b[38], b[39]),
+            extras: u64::from_le_bytes(b[40..48].try_into().unwrap()),
         }
     }
 
@@ -105,6 +112,7 @@ mod tests {
             result: 3,
             flags: FLAG_HAS_FEN | FLAG_PARSE_ERROR,
             round: (7, 3),
+            extras: 1 << 33,
         };
         assert_eq!(IndexRecord::from_bytes(&r.to_bytes()), r);
     }

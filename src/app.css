@@ -51,6 +51,7 @@
   --stat-border: #4b4f56;
 
   /* --- Symboles NAG dans la notation -------------------------------------- */
+  --comment: #9ccf8f;         /* commentaires de la notation en ligne */
   --nag-brilliant: #3fc9a8;   /* !! */
   --nag-good: #72c46f;        /* !  */
   --nag-interesting: #e27fd8; /* !? */
@@ -107,6 +108,7 @@
   --stat-black: #34363b;
   --stat-border: #aeaba3;
 
+  --comment: #2e6b2a;
   --nag-brilliant: #0a6e56;
   --nag-good: #276f25;
   --nag-interesting: #a2329a;
@@ -140,6 +142,26 @@
   /* Texte posé sur les segments blanc / nul / noir des barres de résultats. */
   --stat-text-on-light: #1c1d1f;
   --stat-text-on-dark: #ebe9e4;
+}
+
+/* Couleurs de l'échiquier au choix (Paramètres) ; « Bois » est la valeur ci-dessus. */
+[data-board="blue"] {
+  --square-light: #dee3e6;
+  --square-dark: #8ca2ad;
+  --coord-on-light: #6b818c;
+  --coord-on-dark: #eef1f3;
+}
+[data-board="green"] {
+  --square-light: #ebecd0;
+  --square-dark: #779556;
+  --coord-on-light: #5f7a42;
+  --coord-on-dark: #f0f1dc;
+}
+[data-board="grey"] {
+  --square-light: #d9d9d9;
+  --square-dark: #9a9a9a;
+  --coord-on-light: #777777;
+  --coord-on-dark: #f0f0f0;
 }
 
 /* --- Typographie, espacement, formes, mouvement (communs aux deux thèmes) --- */
@@ -202,7 +224,7 @@
   :root {
     --duration-fast: 0ms;
     --duration: 0ms;
-    --duration-piece: 0ms;
+    --duration-piece: 0ms !important; /* l'emporte sur le réglage des Paramètres */
   }
 }
 
@@ -303,6 +325,13 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* Figurines et signes dessinés avec la police FigurineCB de ChessBase (option des
+   Paramètres, police installée par ChessBase, non fournie avec le programme). */
+.cb {
+  font-family: "FigurineCB AriesSP", "Segoe UI Symbol", sans-serif;
+  font-style: normal;
+}
+
 .muted {
   color: var(--text-muted);
 }
@@ -314,4 +343,203 @@ kbd {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ==========================================================================
+   Fenêtres : charpente commune (accueil, base, partie)
+   ========================================================================== */
+
+.window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.window-top {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+.window-top .menubar {
+  height: 28px;
+}
+.window-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* --- Barre d'outils --- */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  height: 36px;
+  padding: 0 var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  min-width: 28px;
+  height: 28px;
+  padding: 0 var(--space-1-5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tool.labelled {
+  padding: 0 var(--space-2);
+}
+.tool:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.tool:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+.tool svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tool[aria-pressed="true"] {
+  background: var(--accent-subtle);
+  color: var(--text-primary);
+}
+/* Libellés « wide » (ToolButton) : cachés quand la barre est étroite, l'icône et l'infobulle restent. */
+.toolbar {
+  container-type: inline-size;
+}
+@container (max-width: 1180px) {
+  .tool.wide {
+    padding: 0 var(--space-1-5);
+  }
+  .tool.wide .tool-label {
+    display: none;
+  }
+}
+.tool-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-1-5);
+  background: var(--border);
+}
+.push {
+  margin-left: auto;
+}
+
+/* --- Champ de recherche avec loupe --- */
+.searchbox {
+  position: relative;
+  flex: 0 1 20rem;
+  display: flex;
+  align-items: center;
+  margin-left: var(--space-3);
+}
+.searchbox svg {
+  position: absolute;
+  left: var(--space-2);
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.searchbox input {
+  width: 100%;
+  height: 26px;
+  padding: 0 var(--space-2) 0 calc(var(--space-2) + 14px + var(--space-2));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+.searchbox input::placeholder {
+  color: var(--text-muted);
+}
+
+/* --- Bandeau d'avertissement sous la barre d'outils --- */
+.window-notice {
+  flex: none;
+  padding: var(--space-1-5) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--warning-subtle);
+  font-size: var(--text-sm);
+}
+
+/* --- Barre d'état --- */
+.statusbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 var(--space-1);
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.statusbar .cell {
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.statusbar .cell:not(:empty) + .cell:not(:empty) {
+  border-left: 1px solid var(--border);
+}
+.statusbar .grow {
+  flex: 1;
+}
+.statusbar .error {
+  color: var(--danger);
+}
+.spinner {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: var(--space-1-5);
+  border: 1.5px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: var(--radius-full);
+  vertical-align: -1px;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* --- Liste de raccourcis (Aide) --- */
+.shortcuts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.shortcuts dt {
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.shortcuts dd {
+  margin: 0;
 }

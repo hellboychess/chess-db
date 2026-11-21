@@ -1,0 +1,17 @@
+# Données d'ouvertures
+
+- `lichess.tsv` : noms d'ouvertures (code ECO, nom anglais, coups), fichiers `a.tsv` à `e.tsv`
+  du dépôt [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings),
+  domaine public (CC0 1.0), téléchargés le 17 novembre 2026 et mis bout à bout.
+  C'est la seule classification utilisée : l'ouverture d'une partie est la dernière
+  position de sa ligne principale qui figure dans ce fichier.
+- `lichess_fr.tsv` : traduction française des noms lichess (« nom anglais », tabulation,
+  « nom français »). Un nom absent reste en anglais.
+- `nomenclature.py` : `export` écrit un fichier CSV (ouvrable dans Excel) des 3 177 noms
+  lichess distincts, avec une colonne « Traduction » ; `import` reporte les traductions
+  dans `lichess_fr.tsv`. Nécessite python-chess.
+
+Les deux fichiers TSV sont intégrés au programme à la compilation (`src/storage/openings.rs`).
+Les numéros d'ouvertures enregistrés dans les bases (`openings.bin`) ne dépendent que des
+coups de `lichess.tsv` : changer un nom ou une traduction ne demande pas de reconstruire
+l'index des positions.

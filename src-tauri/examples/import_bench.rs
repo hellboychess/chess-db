@@ -60,6 +60,17 @@ impl Visitor for Reference {
         if s.stopped || s.plies >= MAX_PLIES {
             return ControlFlow::Continue(());
         }
+        if san_plus.san == shakmaty::san::San::Null {
+            match movecode::play_null(&s.pos) {
+                Some(p) => {
+                    "0000".hash(&mut s.hasher);
+                    s.pos = p;
+                    s.plies += 1;
+                }
+                None => s.stopped = true,
+            }
+            return ControlFlow::Continue(());
+        }
         match san_plus.san.to_move(&s.pos) {
             Ok(m) => {
                 UciMove::from_move(m, CastlingMode::Chess960).to_string().hash(&mut s.hasher);
@@ -155,14 +166,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let size = |f: &str| fs::metadata(db_dir.join(f)).map(|m| m.len()).unwrap_or(0);
     let (idx, games, sql) = (size("index.bin"), size("games.bin"), size("meta.sqlite") + size("meta.sqlite-wal"));
+    let extras = size("extras.bin");
     println!(
-        "    Taille base     : index.bin {:.2} Mo, games.bin {:.2} Mo ({:.2} octet/demi-coup), SQLite {:.2} Mo — total {:.1} % du PGN",
+        "    Taille base     : index.bin {:.2} Mo, games.bin {:.2} Mo ({:.2} octet/demi-coup), extras.bin {:.2} Mo, \
+         SQLite {:.2} Mo — total {:.1} % du PGN",
         mb(idx),
         mb(games),
         games as f64 / report.plies.max(1) as f64,
+        mb(extras),
         mb(sql),
-        (idx + games + sql) as f64 * 100.0 / pgn_size as f64
+        (idx + games + extras + sql) as f64 * 100.0 / pgn_size as f64
     );
+    println!("    Variantes tronquées : {} partie(s)", fmt_int(report.games_with_variation_errors));
+    println!("    Journal SQLite (meta.sqlite-wal), base ouverte : {:.2} Mo", mb(size("meta.sqlite-wal")));
     drop(db);
 
     // 3. Vérification
@@ -182,9 +198,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let mut h = DefaultHasher::new();
         for &code in db.raw_moves(&rec)? {
-            let m = movecode::decode_move(&pos, code).ok_or("code de coup invalide")?;
-            UciMove::from_move(m, CastlingMode::Chess960).to_string().hash(&mut h);
-            pos.play_unchecked(m);
+            if code == movecode::NULL_MOVE {
+                pos = movecode::play_null(&pos).ok_or("coup nul invalide")?;
+                "0000".hash(&mut h);
+            } else {
+                let m = movecode::decode_move(&pos, code).ok_or("code de coup invalide")?;
+                UciMove::from_move(m, CastlingMode::Chess960).to_string().hash(&mut h);
+                pos.play_unchecked(m);
+            }
             decoded_plies += 1;
         }
         stored_hashes.push(h.finish());
@@ -246,7 +267,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let h = &sample.header;
-    let preview: Vec<&str> = sample.moves.iter().take(12).map(|m| m.san.as_str()).collect();
+    let preview: Vec<&str> = sample.sans().into_iter().take(12).collect();
     println!(
         "\nExemple (partie n° {}) : {} ({}) – {} ({}), {} {} ronde {}, {} [{}] {} demi-coups\n    {} …",
         h.id, h.white, h.white_elo, h.black, h.black_elo, h.event, h.date, h.round, h.result, h.eco, h.plycount,

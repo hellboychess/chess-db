@@ -1,5 +1,5 @@
 // Utilitaires d'affichage : lecture de FEN, cases, suivi des pièces d'une position à l'autre.
-// Aucune règle du jeu ici : la légalité est vérifiée côté Rust (shakmaty).
+// Aucune règle du jeu ici : la légalité est calculée côté Rust (shakmaty).
 
 import type { PieceCode } from "./pieces";
 
@@ -8,6 +8,8 @@ export type Color = "white" | "black";
 export type Square = number;
 
 export const FILES = "abcdefgh";
+
+export const STARTING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export const squareName = (sq: Square) => `${FILES[sq % 8]}${Math.floor(sq / 8) + 1}`;
 
@@ -49,6 +51,27 @@ export function parsePlacement(fen: string): Placement {
     if (file !== 8) throw new Error(`FEN invalide : ${fen}`);
   });
   return out;
+}
+
+/** Premier champ de la FEN pour un placement. */
+export function placementToFen(placement: Placement): string {
+  const rows: string[] = [];
+  for (let rank = 7; rank >= 0; rank--) {
+    let row = "";
+    let empty = 0;
+    for (let file = 0; file < 8; file++) {
+      const p = placement.get(rank * 8 + file);
+      if (!p) {
+        empty++;
+        continue;
+      }
+      if (empty) row += empty;
+      empty = 0;
+      row += p[0] === "w" ? p[1] : p[1].toLowerCase();
+    }
+    rows.push(row + (empty ? empty : ""));
+  }
+  return rows.join("/");
 }
 
 /** Camp au trait (deuxième champ de la FEN). */
@@ -98,5 +121,9 @@ export function trackPieces(prev: TrackedPiece[], next: Placement): TrackedPiece
     if (best) left.delete(best.id);
     out.push({ id: best ? best.id : nextId++, code, square });
   }
-  return out;
+  // Ordre d'avant conservé (nouvelles pièces à la fin) : une pièce déplacée garde sa
+  // place dans le DOM. Si son élément était déplacé, le navigateur annulerait la
+  // transition CSS et la pièce sauterait au lieu de glisser.
+  const rank = new Map(prev.map((p, i) => [p.id, i]));
+  return out.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || a.id - b.id);
 }

@@ -21,14 +21,18 @@ La variable d'environnement `CHESS_DB_DIR` permet d'en utiliser une autre (tests
 ## Backend (`src-tauri/src`)
 
 - `parser/` — lecture PGN en streaming (`pgn-reader`), validation des coups (`shakmaty`),
-  encodage 1 octet/demi-coup.
-- `storage/` — `index.bin` (40 octets/partie), `games.bin` (coups), `meta.sqlite` (noms, FEN).
+  encodage 1 octet/demi-coup (255 = coup nul `--`) ; variantes, commentaires et NAG
+  conservés dans un flux d'annotations (`annot.rs`) ; réécriture PGN (`write.rs`).
+- `storage/` — format 2 : `index.bin` (48 octets/partie), `games.bin` (ligne principale),
+  `extras.bin` (tags supplémentaires + annotations), `meta.sqlite` (noms, valeurs de tags, FEN).
+  Une base au format 1 est mise de côté au démarrage (`…-format-1`) : il faut réimporter.
 - `commands.rs` — commandes Tauri.
 
 ```bash
 cd src-tauri
 cargo test --lib
 cargo run --release --example import_bench -- ../testdata/twic_10k.pgn ../testdata/db10k
+cargo run --release --example roundtrip -- <fichier.pgn> <dossier_base>   # PGN → base → PGN
 ```
 
 ## Tester les commandes depuis la console JS
@@ -61,8 +65,10 @@ await invoke('get_games', {
 // que la lecture des en-têtes.
 
 await invoke('get_game', { id: 42 });
-// → { header, fen, startFen,
-//     moves: [{ san: 'e4', uci: 'e2e4', fen: '<position après le coup>' }, …] }
+// → { header, fen, startFen, tags: [['Annotator', '…'], …],
+//     nodes: [{ parent, children, san, uci, fen, number, white,
+//               nags?, commentsBefore?, commentsAfter? }, …] }
+// nodes[0] = position de départ ; children[0] = suite de la ligne, les autres = variantes.
 ```
 
 ## Interface
@@ -76,10 +82,13 @@ await invoke('get_game', { id: 42 });
   Entrée ou double-clic ouvre la partie par-dessus la liste (échiquier + notation),
   qui garde ses filtres, son tri et sa position. Dans la partie : Page↑ Page↓ pour
   la partie précédente / suivante de la liste, Échap ou retour arrière pour revenir.
-- `/viewer?id=N` — la même vue, seule : échiquier SVG (figurines Alpha), navigation
-  ← → (coup par coup), ↑ ↓ ou Origine/Fin (début, fin), F (retourner),
-  clic droit pour dessiner cercles et flèches (Maj = rouge, Alt = bleu,
-  Maj+Alt = jaune). Figurines Alpha ou Merida (choix mémorisé).
+- `/viewer?id=N` — la même vue, seule : échiquier SVG, notation complète
+  (variantes en retrait, commentaires, NAG en symboles, flèches et cercles `[%cal]`
+  `[%csl]` des commentaires sur l'échiquier). Navigation : ← → coup par coup,
+  ↑ / Origine début, ↓ / Fin fin de la ligne, Maj+↑ / Maj+↓ variante précédente ou
+  suivante au même coup, clic sur un coup, molette sur l'échiquier, F retourner ;
+  clic droit pour dessiner
+  (Maj = rouge, Alt = bleu, Maj+Alt = jaune). Figurines Alpha ou Merida.
 - `/design` — référence du design system.
 
 Hors de Tauri (aperçu Vite), `src/lib/api.ts` répond avec une base fictive de
@@ -89,20 +98,20 @@ démonstration générée par `cargo run --example game_json -- <fichier.pgn>`.
 Licence des figurines : voir `src/lib/chess/pieces/LICENSES.md`
 (Alpha : usage personnel non commercial uniquement).
 
-## Performances (base de 500 000 parties TWIC, version optimisée)
+## Performances (format 2, version optimisée)
 
-| Mesure | Résultat |
-|---|---|
-| Import | 10,5 s (2,85 M parties/min), base = 14,7 % du PGN |
-| Réouverture de la base | 10 ms |
-| Ouverture d'une partie (`get_game`) | 0,12 ms |
-| Page de 500 en-têtes | 0,3 ms |
-| Liste triée par date / par Blancs | 13,5 ms / 75 ms |
-| Filtre joueur (1 225 parties), avec tri Elo | 1,9 ms / 3,3 ms |
+| Mesure | 500 000 parties TWIC | 131 216 parties annotées (VCS) |
+|---|---|---|
+| Import | 13,0 s (2,3 M parties/min) | 8,3 s (0,95 M parties/min) |
+| Taille de la base / taille du PGN | 18,2 % | 55,0 % (commentaires : 142 Mo) |
+| Réouverture de la base | 17 ms | 44 ms |
+| Ouverture d'une partie (`get_game`, arbre des coups) | 0,13 ms | 0,26 ms en moyenne |
+| Liste triée par date / par Blancs | 14 ms / 79 ms | 4 ms / 63 ms |
+| Filtre joueur, avec tri Elo | 2,1 ms / 3,7 ms | 1,3 ms / 1,9 ms |
+| Aller-retour PGN → base → PGN | aucun écart | aucun écart |
 
-`cargo run --release --example import_bench -- <fichier.pgn> <dossier>` reproduit
-ces mesures. Les 23 anomalies sur 500 000 parties sont des coups nuls (`--`),
-pas encore pris en charge.
+`import_bench` et `roundtrip` reproduisent ces mesures. Les 6 anomalies du TWIC
+sont des coups refusés dans le fichier lui-même (roques impossibles).
 
 Pendant un import, les autres commandes sont refusées avec le message
 « Un import est en cours… » plutôt que de bloquer. Il n'y a pas encore de

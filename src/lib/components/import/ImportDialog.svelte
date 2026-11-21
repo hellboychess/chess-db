@@ -2,16 +2,19 @@
   // Import d'un fichier PGN : choix du fichier, progression, puis bilan.
   // La boîte est modale pendant l'import : le backend refuse les autres
   // commandes tant qu'il écrit dans la base.
-  import { importPgn, pickPgnFile } from "$lib/api";
+  import { importPgn, onIndexProgress, pickPgnFile } from "$lib/api";
+  import { settings } from "$lib/settings.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import ProgressBar from "$lib/components/ui/ProgressBar.svelte";
-  import type { ImportProgress, ImportReport } from "$lib/chess/types";
+  import type { ImportProgress, ImportReport, IndexProgress } from "$lib/chess/types";
 
   type Props = {
     /** Appelé dès que l'import est terminé (même partiellement) : la base a changé. */
     onimported?: (report: ImportReport) => void;
+    /** Tâche en cours, pour la barre d'état (« Import de x.pgn : 42 % »), vide sinon. */
+    status?: string;
   };
-  let { onimported }: Props = $props();
+  let { onimported, status = $bindable("") }: Props = $props();
 
   type Phase =
     | { kind: "idle" }
@@ -29,8 +32,22 @@
     return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
   }
 
-  /** Demande un fichier puis l'importe. Sans effet si un import est déjà en cours. */
-  export async function start() {
+  let target = $state({ base: "", name: "" });
+
+  // Après l'import, l'index des positions est reconstruit : son avancement s'affiche ici.
+  let indexing = $state<IndexProgress | null>(null);
+  $effect(() => {
+    const stop = onIndexProgress((p) => {
+      if (phase.kind === "running" && p.base === target.base) indexing = p.finished ? null : p;
+    });
+    return () => void stop.then((f) => f());
+  });
+
+  /**
+   * Demande un fichier puis l'importe dans la base `base` (nommée `name` dans
+   * les messages). Sans effet si un import est déjà en cours.
+   */
+  export async function start(base: string, name = "") {
     if (phase.kind === "running") return;
     let path: string | null;
     try {
@@ -42,12 +59,20 @@
     }
     if (!path) return;
     const file = fileName(path);
+    target = { base, name };
     phase = { kind: "running", file, progress: null };
+    indexing = null;
     dialog.showModal();
     try {
-      const report = await importPgn(path, (progress) => {
-        if (phase.kind === "running") phase = { ...phase, progress };
-      });
+      const report = await importPgn(
+        base,
+        path,
+        (progress) => {
+          if (phase.kind === "running") phase = { ...phase, progress };
+        },
+        settings.autoIndex,
+      );
+      indexing = null;
       phase = { kind: "done", file, report };
       onimported?.(report);
     } catch (e) {
@@ -75,11 +100,21 @@
     const remaining = share && share > 0.02 ? (p.elapsedMs * (1 - share)) / share : null;
     return { share, rate, remaining };
   });
+
+  const indexPct = $derived(indexing ? Math.floor((indexing.done * 100) / Math.max(1, indexing.total)) : null);
+
+  $effect(() => {
+    status = running
+      ? indexPct !== null
+        ? `Index des positions : ${indexPct} %`
+        : `Import de ${running.file}${stats?.share != null ? ` : ${Math.floor(stats.share * 100)} %` : "…"}`
+      : "";
+  });
 </script>
 
 <dialog bind:this={dialog} class="import" aria-labelledby="import-title" oncancel={onCancel}>
   {#if phase.kind === "running"}
-    <h2 id="import-title">Import de {phase.file}</h2>
+    <h2 id="import-title">Import de {phase.file}{target.name ? ` dans ${target.name}` : ""}</h2>
     <ProgressBar value={stats?.share ?? null} label="Avancement de l'import" />
     <dl class="figures tabular">
       <dt>Parties lues</dt>
@@ -91,13 +126,17 @@
       <dt>Temps restant</dt>
       <dd>{stats?.remaining != null ? `environ ${duration(stats.remaining)}` : "estimation…"}</dd>
     </dl>
-    <p class="muted">La liste se met à jour à la fin de l'import.</p>
+    {#if indexPct !== null}
+      <p>Parties enregistrées. Construction de l'index des positions : {indexPct} %</p>
+    {:else}
+      <p class="muted">La liste se met à jour à la fin de l'import.</p>
+    {/if}
   {:else if phase.kind === "done"}
     {@const r = phase.report}
     <h2 id="import-title">{r.fatal ? "Import interrompu" : "Import terminé"}</h2>
     <p>
-      {fmt(r.games)} partie{r.games > 1 ? "s" : ""} importée{r.games > 1 ? "s" : ""} depuis {phase.file}
-      en {duration(r.elapsedMs)}.
+      {fmt(r.games)} partie{r.games > 1 ? "s" : ""} importée{r.games > 1 ? "s" : ""} depuis {phase.file}{target.name ? ` dans ${target.name}` : ""}
+        en {duration(r.elapsedMs)}.
     </p>
     <dl class="figures tabular">
       <dt>Nouveaux joueurs</dt>
@@ -125,6 +164,12 @@
           {/each}
         </ul>
       </div>
+    {/if}
+    {#if r.gamesWithVariationErrors > 0}
+      <p class="muted">
+        {fmt(r.gamesWithVariationErrors)} partie{r.gamesWithVariationErrors > 1 ? "s ont" : " a"} une variante
+        contenant un coup illégal : la variante est conservée jusqu'à ce coup.
+      </p>
     {/if}
     <div class="actions"><Button variant="primary" onclick={close}>Fermer</Button></div>
   {:else if phase.kind === "failed"}

@@ -1,30 +1,258 @@
-// Préférences de l'utilisateur, mémorisées localement.
+// Préférences de l'utilisateur, mémorisées localement (fenêtre Paramètres).
 // Un stockage indisponible n'empêche rien : les valeurs valent pour la session.
-// (Le thème a son propre module, src/lib/theme.ts.)
+// L'enregistrement est automatique (voir src/routes/+layout.svelte).
 
 import { isPieceSetId, type PieceSetId } from "$lib/chess/pieces";
+import type { FigurineStyle } from "$lib/chess/notation";
+import type { ReviewProfile } from "$lib/chess/types";
 
 const KEY = "chess-db.settings";
+/** Ancienne clé du thème (avant l'étape 11), reprise une fois. */
+const OLD_THEME_KEY = "chess-db.theme";
 
-type Settings = { pieceSet: PieceSetId };
-const defaults: Settings = { pieceSet: "alpha" };
+export type Theme = "dark" | "light";
+export type BoardColors = "brown" | "blue" | "green" | "grey";
+export type ListDensity = "compact" | "comfortable";
+/** Notation de la fenêtre Partie : feuille de partie en colonnes, ou texte continu. */
+export type NotationStyle = "columns" | "inline";
+
+/** Vitesses de glissement des pièces, de instantané à lent (durée en ms). */
+export const pieceSpeeds = [
+  { ms: 0, name: "Instantané" },
+  { ms: 100, name: "Rapide" },
+  { ms: 180, name: "Normal" },
+  { ms: 280, name: "Assez lent" },
+  { ms: 420, name: "Lent" },
+] as const;
+
+export type Settings = {
+  theme: Theme;
+  pieceSet: PieceSetId;
+  boardColors: BoardColors;
+  coordinates: boolean;
+  /** Durée du glissement des pièces d'une case à l'autre, en ms (0 : instantané). */
+  pieceDuration: number;
+  listDensity: ListDensity;
+  /** En avançant sur un coup qui a des variantes, proposer de choisir la suite. */
+  variationMenu: boolean;
+  notation: NotationStyle;
+  /** Figurines et signes de la notation : Unicode, ou la police FigurineCB de ChessBase. */
+  figurines: FigurineStyle;
+  /** Construire l'index des positions sans demander (ouverture d'une base, import). */
+  autoIndex: boolean;
+  /** Fenêtre Base : ne pas montrer les parties supprimées. */
+  hideDeleted: boolean;
+  /**
+   * Base de référence de l'arbre d'ouvertures et de la zone Référence (dossier) ;
+   * vide : la base de la partie affichée.
+   */
+  referenceBase: string;
+  /** Moteur de la zone Moteur (identifiant) ; vide : le premier de la liste. */
+  engine: string;
+  /** Lignes d'analyse de la zone Moteur. */
+  engineLines: number;
+  /** Flèche du meilleur coup : celui du moteur en marche, ou celui de l'analyse avant un coup jugé. */
+  bestArrow: boolean;
+  /** Clic droit sur l'échiquier (sans glisser) : reprendre le coup ; sinon, cercle sur la case (comme lichess). */
+  rightClickUndo: boolean;
+  /** Appréciation du coup affiché (!, ?, !!…) en badge coloré sur l'échiquier, comme lichess. */
+  boardGlyphs: boolean;
+  /** Fenêtre Partie : barre des signes d'annotation sous la barre d'outils. */
+  annotationBar: boolean;
+  /** Promotion automatique en dame : pas de choix de la pièce à la promotion. */
+  autoQueen: boolean;
+  /** Export PGN : `[%eval …]` après chaque coup des parties analysées. */
+  exportEvals: boolean;
+  /** Son à chaque coup (coup joué ou coup suivant). */
+  sound: boolean;
+  /** Volume du son des coups, de 0 à 100. */
+  soundVolume: number;
+  /** Fichiers son choisis par l'utilisateur, par sorte ; vide : son intégré. */
+  soundFiles: Record<SoundKind, string>;
+  /** Analyse de partie (étape 25) : moteur ("" = celui de la zone Moteur), secondes par coup (0 = un profil), cœurs, Hash en Mo. */
+  reviewEngine: string;
+  reviewSeconds: number;
+  /** Dernier profil d'analyse choisi (utilisé quand `reviewSeconds` vaut 0). */
+  reviewProfile: ReviewProfile;
+  reviewThreads: number;
+  reviewHash: number;
+  /** Analyse d'une base : moteurs en parallèle (un cœur chacun). */
+  reviewWorkers: number;
+  /** Durée mesurée d'une position en qualité Standard avec un cœur, en ms, par moteur (durée estimée). */
+  reviewSpeed: Record<string, number>;
+};
+
+/** Sons des pièces : coup simple, prise. */
+export type SoundKind = "move" | "capture";
+
+/** Lignes d'analyse au plus (comme côté Rust, engine::MAX_LINES). */
+export const MAX_ENGINE_LINES = 8;
+
+export const boardColorNames: Record<BoardColors, string> = {
+  brown: "Bois",
+  blue: "Bleu",
+  green: "Vert",
+  grey: "Gris",
+};
+
+export const defaults: Settings = {
+  theme: "dark",
+  pieceSet: "alpha",
+  boardColors: "brown",
+  coordinates: true,
+  pieceDuration: 180,
+  listDensity: "compact",
+  variationMenu: true,
+  notation: "columns",
+  figurines: "unicode",
+  autoIndex: true,
+  hideDeleted: false,
+  referenceBase: "",
+  engine: "",
+  engineLines: 3,
+  bestArrow: true,
+  rightClickUndo: true,
+  boardGlyphs: true,
+  annotationBar: true,
+  autoQueen: false,
+  exportEvals: true,
+  sound: true,
+  soundVolume: 70,
+  soundFiles: { move: "", capture: "" },
+  reviewEngine: "",
+  reviewSeconds: 0,
+  reviewProfile: "balanced",
+  reviewThreads: 1,
+  reviewHash: 256,
+  reviewWorkers: 1,
+  reviewSpeed: {},
+};
+
+/** Hauteur d'une ligne de la liste de parties, en px. */
+export const rowHeight = (d: ListDensity) => (d === "compact" ? 22 : 28);
+
+const oneOf = <T extends string>(v: unknown, values: readonly T[], fallback: T): T =>
+  values.includes(v as T) ? (v as T) : fallback;
+
+function loadSoundFiles(raw: Record<string, unknown>): Record<SoundKind, string> {
+  const files = (raw.soundFiles ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return {
+    // `soundFile` : réglage d'un seul son, d'avant les sons par sorte.
+    move: str(files.move) || str(raw.soundFile),
+    capture: str(files.capture),
+  };
+}
+
+const intIn = (v: unknown, min: number, max: number, fallback: number) =>
+  Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : fallback;
+
+function loadSpeeds(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (v && typeof v === "object")
+    for (const [k, ms] of Object.entries(v)) if (typeof ms === "number" && ms > 0 && ms < 600_000) out[k] = ms;
+  return out;
+}
 
 function load(): Settings {
+  let raw: Record<string, unknown> = {};
+  let oldTheme: string | null = null;
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    return { pieceSet: isPieceSetId(raw?.pieceSet) ? raw.pieceSet : defaults.pieceSet };
+    raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") ?? {};
+    oldTheme = localStorage.getItem(OLD_THEME_KEY);
   } catch {
-    return { ...defaults };
+    /* stockage indisponible ou illisible : valeurs par défaut */
   }
+  return {
+    theme: oneOf(raw.theme ?? oldTheme, ["dark", "light"], defaults.theme),
+    pieceSet: isPieceSetId(raw.pieceSet) ? raw.pieceSet : defaults.pieceSet,
+    boardColors: oneOf(raw.boardColors, ["brown", "blue", "green", "grey"], defaults.boardColors),
+    coordinates: typeof raw.coordinates === "boolean" ? raw.coordinates : defaults.coordinates,
+    pieceDuration: pieceSpeeds.some((s) => s.ms === raw.pieceDuration)
+      ? (raw.pieceDuration as number)
+      : raw.animate === false // réglage d'avant l'étape 14 : glissement oui / non
+        ? 0
+        : defaults.pieceDuration,
+    listDensity: oneOf(raw.listDensity, ["compact", "comfortable"], defaults.listDensity),
+    variationMenu: typeof raw.variationMenu === "boolean" ? raw.variationMenu : defaults.variationMenu,
+    notation: oneOf(raw.notation, ["columns", "inline"], defaults.notation),
+    figurines: oneOf(raw.figurines, ["unicode", "figurinecb"], defaults.figurines),
+    autoIndex: typeof raw.autoIndex === "boolean" ? raw.autoIndex : defaults.autoIndex,
+    hideDeleted: typeof raw.hideDeleted === "boolean" ? raw.hideDeleted : defaults.hideDeleted,
+    referenceBase: typeof raw.referenceBase === "string" ? raw.referenceBase : defaults.referenceBase,
+    engine: typeof raw.engine === "string" ? raw.engine : defaults.engine,
+    engineLines:
+      Number.isInteger(raw.engineLines) && (raw.engineLines as number) >= 1 && (raw.engineLines as number) <= MAX_ENGINE_LINES
+        ? (raw.engineLines as number)
+        : defaults.engineLines,
+    bestArrow: typeof raw.bestArrow === "boolean" ? raw.bestArrow : defaults.bestArrow,
+    rightClickUndo: typeof raw.rightClickUndo === "boolean" ? raw.rightClickUndo : defaults.rightClickUndo,
+    boardGlyphs: typeof raw.boardGlyphs === "boolean" ? raw.boardGlyphs : defaults.boardGlyphs,
+    annotationBar: typeof raw.annotationBar === "boolean" ? raw.annotationBar : defaults.annotationBar,
+    autoQueen: typeof raw.autoQueen === "boolean" ? raw.autoQueen : defaults.autoQueen,
+    exportEvals: typeof raw.exportEvals === "boolean" ? raw.exportEvals : defaults.exportEvals,
+    sound: typeof raw.sound === "boolean" ? raw.sound : defaults.sound,
+    soundVolume:
+      Number.isInteger(raw.soundVolume) && (raw.soundVolume as number) >= 0 && (raw.soundVolume as number) <= 100
+        ? (raw.soundVolume as number)
+        : defaults.soundVolume,
+    soundFiles: loadSoundFiles(raw),
+    reviewEngine: typeof raw.reviewEngine === "string" ? raw.reviewEngine : defaults.reviewEngine,
+    reviewSeconds: intIn(raw.reviewSeconds, 0, 300, defaults.reviewSeconds),
+    reviewProfile: oneOf(raw.reviewProfile, ["fast", "balanced", "deep"] as const, defaults.reviewProfile),
+    reviewThreads: intIn(raw.reviewThreads, 1, 256, defaults.reviewThreads),
+    reviewHash: intIn(raw.reviewHash, 1, 65536, defaults.reviewHash),
+    reviewWorkers: intIn(raw.reviewWorkers, 1, 64, defaults.reviewWorkers),
+    reviewSpeed: loadSpeeds(raw.reviewSpeed),
+  };
 }
 
 export const settings = $state<Settings>(typeof window === "undefined" ? { ...defaults } : load());
 
-/** Enregistre les préférences ; à appeler après une modification. */
+// Une autre fenêtre a changé les préférences : celle-ci les reprend aussitôt.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === KEY) Object.assign(settings, load());
+  });
+}
+
+/** Enregistre les préférences (appelé à chaque modification). */
 export function saveSettings() {
   try {
     localStorage.setItem(KEY, JSON.stringify(settings));
+    localStorage.removeItem(OLD_THEME_KEY);
   } catch {
     /* stockage indisponible */
   }
 }
+
+// --- Police FigurineCB (ChessBase) ---
+
+/** Nom de famille de la police de figurines de ChessBase (non fournie avec le programme). */
+export const FIGURINE_CB_FONT = "FigurineCB AriesSP";
+
+let cbInstalled: boolean | null = null;
+
+/**
+ * La police FigurineCB est installée : ses figurines (¢ £ ¤…) n'ont pas la même
+ * largeur que dans les polices génériques. Mesuré une fois par fenêtre.
+ */
+export function figurineCbInstalled(): boolean {
+  if (cbInstalled !== null) return cbInstalled;
+  if (typeof document === "undefined") return false;
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) return (cbInstalled = false);
+  const sample = "¢£¤¥¦§±²‡";
+  cbInstalled = ["monospace", "serif"].some((generic) => {
+    ctx.font = `40px ${generic}`;
+    const fallback = ctx.measureText(sample).width;
+    ctx.font = `40px "${FIGURINE_CB_FONT}", ${generic}`;
+    return ctx.measureText(sample).width !== fallback;
+  });
+  return cbInstalled;
+}
+
+/** Style de figurines à employer : FigurineCB seulement si elle est choisie et installée. */
+export const figurineStyle = (): FigurineStyle =>
+  settings.figurines === "figurinecb" && figurineCbInstalled() ? "figurinecb" : "unicode";
+

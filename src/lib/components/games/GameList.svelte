@@ -1,6 +1,7 @@
 <script lang="ts" module>
-  /** Hauteur d'une ligne, en px : doit rester égale à --row-h. */
-  export const ROW_H = 28;
+  import type { GameHeader as Header } from "$lib/chess/types";
+  /** Partie visée par un clic droit et colonne cliquée (`null` : ailleurs dans la ligne). */
+  export type MenuTarget = { header: Header; column: "white" | "black" | "event" | null };
 </script>
 
 <script lang="ts">
@@ -9,20 +10,62 @@
   // Au-delà de ~285 000 lignes, la hauteur réelle dépasserait ce que le navigateur
   // sait faire défiler : la barre de défilement est alors mise à l'échelle et la
   // molette / le clavier déplacent la vue ligne par ligne.
+  // Sélection de plusieurs lignes : Maj+clic ou Maj+flèches (suite de lignes), Ctrl+clic
+  // (une ligne de plus ou de moins), Ctrl+A (toute la liste). Elle est notée par places
+  // dans la liste (intervalles), pas par parties : tout sélectionner ne charge rien.
   import { untrack } from "svelte";
   import { getGames } from "$lib/api";
-  import type { GameHeader, GameQuery, SortKey } from "$lib/chess/types";
+  import type { GameHeader, GameQuery, GameSelection, ResultScore, SortKey } from "$lib/chess/types";
+  import { openingTitle } from "$lib/chess/opening";
+  import { hasCriteria, withoutFilters } from "$lib/search";
+  import OpeningLabel from "./OpeningLabel.svelte";
 
   type Props = {
+    /** Dossier de la base dont la liste montre les parties. */
+    base: string;
     /** Filtres et tri ; les champs texte sont appliqués après une courte pause de frappe. */
     query: GameQuery;
     /** Nombre de parties correspondant à la requête (null pendant le premier chargement). */
     total?: number | null;
-    /** Ouverture d'une partie (Entrée, double-clic) : son numéro et sa place dans la liste. */
+    /** Score des parties de la liste quand elle est filtrée par position (sinon null). */
+    score?: ResultScore | null;
+    /** Hauteur d'une ligne, en px (densité choisie dans les Paramètres). */
+    rowHeight?: number;
+    /** Partie sélectionnée (clic, flèches) : son numéro, sa place dans la liste et son en-tête. */
+    onselect?: (id: number, index: number, header: GameHeader) => void;
+    /**
+     * Touche Suppr : supprimer les parties sélectionnées, ou les rétablir si la ligne active
+     * est barrée (`deleted` : état voulu).
+     */
+    ondelete?: (selection: GameSelection, deleted: boolean) => void;
+    /** Nombre de lignes sélectionnées (0 si la liste est vide). */
+    selectedCount?: number;
+    /** Entrée ou double-clic sur une partie. */
     onopen?: (id: number, index: number) => void;
+    /** Colonnes réduites (zone Référence) : sans ouverture, nombre de coups ni annotations. */
+    compact?: boolean;
+    /**
+     * Clic droit sur une partie (elle est d'abord sélectionnée si elle ne l'était pas),
+     * touche Menu ou Maj+F10 : menu contextuel à ouvrir en (x, y).
+     */
+    /** Clic droit (ou touche Menu) : partie visée et colonne cliquée (joueur ou tournoi). */
+    onmenu?: (x: number, y: number, target?: MenuTarget) => void;
   };
 
-  let { query = $bindable(), total = $bindable(null), onopen }: Props = $props();
+  let {
+    base,
+    query = $bindable(),
+    total = $bindable(null),
+    score = $bindable(null),
+    rowHeight = 22,
+    onselect,
+    ondelete,
+    onopen,
+    compact = false,
+    selectedCount = $bindable(0),
+    onmenu,
+  }: Props = $props();
+  const ROW_H = $derived(rowHeight);
 
   const uid = $props.id();
   const BLOCK = 200;
@@ -36,10 +79,13 @@
     title?: string;
     align?: "end" | "center";
     filter?: "white" | "black" | "event";
+    /** Case à cocher dans la ligne des filtres (parties annotées seulement). */
+    check?: boolean;
     /** Premier clic : ordre décroissant (le plus fort, le plus récent, le plus long). */
     descFirst?: boolean;
   };
   const columns: Column[] = [
+    { key: "id", label: "N°", title: "Numéro de la partie dans la base (ordre d'import)", align: "end" },
     { key: "white", label: "Blancs", filter: "white" },
     { key: "whiteElo", label: "Elo", title: "Elo des Blancs", align: "end", descFirst: true },
     { key: "black", label: "Noirs", filter: "black" },
@@ -47,8 +93,16 @@
     { key: "result", label: "Résultat", align: "center" },
     { key: "event", label: "Tournoi", filter: "event" },
     { key: "date", label: "Date", descFirst: true },
-    { key: "eco", label: "ECO" },
+    { key: "eco", label: "Ouverture", title: "Trier par code ECO" },
     { key: "plycount", label: "Coups", align: "end", descFirst: true },
+    {
+      key: "annotations",
+      label: "VCS",
+      title: "Annotations : V variantes, C commentaires, S symboles (trier : parties commentées d'abord)",
+      align: "center",
+      descFirst: true,
+      check: true,
+    },
   ];
 
   // --- Requête appliquée (texte : après une pause de frappe ; tri : immédiat) ---
@@ -56,7 +110,7 @@
   let generation = 0;
   $effect(() => {
     const next = { ...query };
-    const textChanged = (["player", "white", "black", "event"] as const).some(
+    const textChanged = (["player", "white", "black", "event", "site"] as const).some(
       (k) => (next[k] ?? "") !== (untrack(() => applied[k]) ?? ""),
     );
     const t = setTimeout(() => reset(next), textChanged ? DEBOUNCE_MS : 0);
@@ -76,7 +130,10 @@
     inflight.clear();
     error = "";
     total = null;
+    score = null;
     selected = 0;
+    anchor = 0;
+    ranges = [[0, 1]];
     setOffset(0);
   }
 
@@ -93,9 +150,10 @@
   async function fetchBlock(b: number) {
     const gen = generation;
     try {
-      const page = await getGames(applied, b * BLOCK, BLOCK);
+      const page = await getGames(base, applied, b * BLOCK, BLOCK);
       if (gen !== generation) return;
       total = page.total;
+      score = page.score ?? null;
       const next = new Map(blocks).set(b, page.games);
       // On garde les blocs proches de la vue, on oublie les plus lointains.
       if (next.size > MAX_BLOCKS) {
@@ -113,6 +171,8 @@
 
   let attempt = $state(0);
   function retry() {
+    // La sélection reste (Suppr une seconde fois rétablit les mêmes parties) ; elle est
+    // bornée à la liste si celle-ci a raccourci.
     generation++;
     blocks = new Map();
     inflight.clear();
@@ -168,7 +228,9 @@
   // Charge les blocs visibles et un peu de marge de chaque côté.
   $effect(() => {
     void attempt;
-    if (total === null) {
+    // Liste vide (base vide, filtre sans résultat) : rien de visible, mais il faut relire
+    // le premier bloc pour savoir si des parties sont arrivées (coller, importer).
+    if (total === null || total === 0) {
       void applied;
       load(0);
       return;
@@ -179,15 +241,97 @@
   });
 
   // --- Sélection et clavier ---
+  /** Ligne active : celle de l'aperçu, que le clavier déplace. */
   let selected = $state(0);
+  /** Début d'une sélection étendue avec Maj. */
+  let anchor = 0;
+  /** Lignes sélectionnées : intervalles [début, fin[ triés et disjoints. */
+  let ranges = $state.raw<[number, number][]>([[0, 1]]);
   const selectedRow = $derived(row(selected));
+  const isSelected = (i: number) => ranges.some(([a, b]) => i >= a && i < b);
+  $effect(() => {
+    selectedCount = ranges.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, count) - Math.min(a, count)), 0);
+  });
 
-  function select(i: number) {
-    if (count === 0) return;
-    selected = Math.max(0, Math.min(count - 1, i));
-    const top = selected * ROW_H;
+  /** Intervalles triés, ceux qui se touchent fusionnés. */
+  function merged(list: [number, number][]): [number, number][] {
+    const out: [number, number][] = [];
+    for (const [a, b] of [...list].sort((x, y) => x[0] - y[0])) {
+      const last = out[out.length - 1];
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+      else out.push([a, b]);
+    }
+    return out;
+  }
+
+  // Signale la partie sélectionnée dès que sa ligne est chargée.
+  $effect(() => {
+    const g = selectedRow;
+    if (g) untrack(() => onselect?.(g.id, selected, g));
+  });
+
+  // Changement de densité : la ligne sélectionnée reste en vue.
+  $effect(() => {
+    void ROW_H;
+    untrack(() => reveal(selected));
+  });
+
+  // Liste raccourcie (parties masquées, base changée) : la ligne active reste dans la liste.
+  $effect(() => {
+    if (total !== null && total > 0 && untrack(() => selected) >= total) untrack(() => select(total! - 1));
+  });
+
+  function reveal(i: number) {
+    const top = i * ROW_H;
     if (top < offsetY) setOffset(top);
     else if (top + ROW_H > offsetY + viewH) setOffset(top + ROW_H - viewH);
+  }
+
+  /**
+   * Rend la ligne `i` active. `one` : elle seule est sélectionnée ; `extend` : les lignes
+   * depuis le début de la sélection (Maj) ; `toggle` : ajoutée ou retirée (Ctrl+clic).
+   */
+  function select(i: number, mode: "one" | "extend" | "toggle" = "one") {
+    if (count === 0) return;
+    const at = Math.max(0, Math.min(count - 1, i));
+    if (mode === "extend") {
+      ranges = [[Math.min(anchor, at), Math.max(anchor, at) + 1]];
+    } else if (mode === "toggle") {
+      ranges = isSelected(at)
+        ? ranges.flatMap(([a, b]): [number, number][] => (at >= a && at < b ? ([[a, at], [at + 1, b]] as [number, number][]).filter(([x, y]) => y > x) : [[a, b]]))
+        : merged([...ranges, [at, at + 1]]);
+      anchor = at;
+    } else {
+      ranges = [[at, at + 1]];
+      anchor = at;
+    }
+    selected = at;
+    reveal(at);
+  }
+
+  /** Sélectionne toute la liste (Ctrl+A) ; la ligne active ne change pas. */
+  export function selectAll() {
+    if (count === 0) return;
+    ranges = [[0, count]];
+    anchor = 0;
+  }
+
+  /** Parties sélectionnées, à transmettre au backend (copier, exporter, supprimer) ; `null` si aucune. */
+  export function getSelection(): GameSelection | null {
+    if (count === 0 || selectedCount === 0) return null;
+    return { query: { ...applied }, ranges: ranges.map(([a, b]): [number, number] => [a, Math.min(b, count)]) };
+  }
+
+  /** Toute la liste affichée (résultat d'une recherche) ; `null` si elle est vide. */
+  export function getAll(): GameSelection | null {
+    return count === 0 ? null : { query: { ...applied }, ranges: null };
+  }
+
+  /** Suppr : supprime la sélection, ou la rétablit si la ligne active est barrée. */
+  export function deleteSelection() {
+    const sel = getSelection();
+    const g = row(selected);
+    if (sel && g && ondelete) ondelete(sel, !g.deleted);
   }
 
   function open(i: number) {
@@ -219,17 +363,46 @@
     return g ? { id: g.id, index: i } : null;
   }
 
+  /** Clic droit sur la ligne `i` : la sélection est gardée si la ligne en fait partie. */
+  function rowMenu(e: MouseEvent, i: number) {
+    if (!onmenu) return;
+    e.preventDefault();
+    if (!isSelected(i)) select(i);
+    grid.focus({ preventScroll: true });
+    const g = row(i);
+    const col = (e.target as Element | null)?.closest<HTMLElement>("[data-col]")?.dataset.col as MenuTarget["column"] | undefined;
+    onmenu(e.clientX, e.clientY, g ? { header: g, column: col ?? null } : undefined);
+  }
+
   function onKeydown(e: KeyboardEvent) {
     if ((e.target as HTMLElement).closest("input, button")) return;
+    if (onmenu && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = document.getElementById(`${uid}-r${selected}`)?.getBoundingClientRect() ?? grid.getBoundingClientRect();
+      const g = row(selected);
+      onmenu(r.left + 24, r.bottom, g ? { header: g, column: null } : undefined);
+      return;
+    }
     const page = Math.max(1, Math.floor(viewH / ROW_H) - 1);
+    // Maj : la sélection s'étend jusqu'à la nouvelle ligne active.
+    const mode = e.shiftKey ? "extend" : "one";
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && !e.altKey && (e.key === "a" || e.key === "A")) {
+      e.preventDefault();
+      selectAll();
+      return;
+    }
+    if (ctrl || e.altKey) return;
     const moves: Record<string, () => void> = {
-      ArrowDown: () => select(selected + 1),
-      ArrowUp: () => select(selected - 1),
-      PageDown: () => select(selected + page),
-      PageUp: () => select(selected - page),
-      Home: () => select(0),
-      End: () => select(count - 1),
+      ArrowDown: () => select(selected + 1, mode),
+      ArrowUp: () => select(selected - 1, mode),
+      PageDown: () => select(selected + page, mode),
+      PageUp: () => select(selected - page, mode),
+      Home: () => select(0, mode),
+      End: () => select(count - 1, mode),
       Enter: () => open(selected),
+      Delete: deleteSelection,
     };
     const action = moves[e.key];
     if (action) {
@@ -246,9 +419,10 @@
   const ariaSort = (c: Column) =>
     (query.sort ?? "id") === c.key ? (query.descending ? "descending" : "ascending") : "none";
 
-  const hasColumnFilters = $derived(!!(query.white || query.black || query.event || query.player));
+  // Filtres effaçables d'ici (pas le joueur ou le tournoi imposés par la fiche d'un joueur).
+  const hasColumnFilters = $derived(hasCriteria(query) || !!query.player?.trim());
   function clearFilters() {
-    query = { ...query, player: "", white: "", black: "", event: "" };
+    query = withoutFilters(query);
   }
 
   // --- Mise en forme ---
@@ -257,6 +431,16 @@
   const date = (d: string) => d.replace(/\.\?\?/g, "").replace(/^\?{4}.*/, "");
   const name = (s: string) => (s === "?" ? "" : s);
   const moves = (plies: number) => Math.ceil(plies / 2);
+  /** Colonnes gardées en présentation réduite (les premières). */
+  const COMPACT_COLUMNS = 7;
+
+  const VCS = [
+    { bit: 2, letter: "V", name: "variantes" },
+    { bit: 4, letter: "C", name: "commentaires" },
+    { bit: 1, letter: "S", name: "symboles" },
+  ];
+  const vcsTitle = (a: number) =>
+    a ? `Annotée : ${VCS.filter((x) => a & x.bit).map((x) => x.name).join(", ")}` : "";
 </script>
 
 <!-- Grille ARIA : le focus reste sur la grille, la ligne active est désignée par
@@ -264,10 +448,13 @@
 <div
   bind:this={grid}
   class="list"
+  class:compact
+  style:--row-h="{ROW_H}px"
   role="grid"
   aria-label="Parties"
   aria-rowcount={count + 2}
-  aria-colcount={columns.length}
+  aria-multiselectable="true"
+  aria-colcount={compact ? COMPACT_COLUMNS : columns.length}
   aria-activedescendant={selectedRow ? `${uid}-r${selected}` : undefined}
   tabindex="0"
   onkeydown={onKeydown}
@@ -286,7 +473,16 @@
     <div class="cols filters" role="row" aria-rowindex={2}>
       {#each columns as c (c.key)}
         <div role="gridcell" class="cell">
-          {#if c.filter}
+          {#if c.check}
+            <label class="check" title="N'afficher que les parties annotées (variantes, commentaires ou symboles)">
+              <input
+                type="checkbox"
+                checked={!!query.annotated}
+                onchange={(e) => (query = { ...query, annotated: e.currentTarget.checked })}
+                aria-label="Parties annotées seulement"
+              />
+            </label>
+          {:else if c.filter}
             {@const f = c.filter}
             <input
               class="filter"
@@ -315,29 +511,47 @@
             id="{uid}-r{i}"
             role="row"
             aria-rowindex={i + 3}
-            aria-selected={i === selected}
+            aria-selected={isSelected(i)}
             tabindex="-1"
             class="cols row"
-            class:selected={i === selected}
+            class:selected={isSelected(i)}
+            class:active={i === selected}
             class:odd={i % 2 === 1}
+            class:deleted={!!g?.deleted}
+            class:rapid={g?.cadence === "rapid"}
+            class:blitz={g?.cadence === "blitz"}
+            title={g?.deleted
+              ? "Partie supprimée : elle disparaîtra au compactage de la base (Suppr pour la rétablir)"
+              : g?.cadence === "rapid"
+                ? "Rapide"
+                : g?.cadence === "blitz"
+                  ? "Blitz"
+                  : undefined}
             style:transform="translateY({i * ROW_H - offsetY}px)"
-            onclick={() => (select(i), grid.focus({ preventScroll: true }))}
+            onclick={(e) => (select(i, e.shiftKey ? "extend" : e.ctrlKey || e.metaKey ? "toggle" : "one"), grid.focus({ preventScroll: true }))}
             ondblclick={() => open(i)}
+            oncontextmenu={(e) => rowMenu(e, i)}
           >
             {#if g}
-              <div role="gridcell" class="cell name">{name(g.white)}</div>
+              <div role="gridcell" class="cell end tabular muted num">{(g.id + 1).toLocaleString("fr-FR")}</div>
+              <div role="gridcell" class="cell name" data-col="white">{name(g.white)}</div>
               <div role="gridcell" class="cell end tabular muted">{elo(g.whiteElo)}</div>
-              <div role="gridcell" class="cell name">{name(g.black)}</div>
+              <div role="gridcell" class="cell name" data-col="black">{name(g.black)}</div>
               <div role="gridcell" class="cell end tabular muted">{elo(g.blackElo)}</div>
               <div role="gridcell" class="cell center tabular">{result(g.result)}</div>
-              <div role="gridcell" class="cell name secondary">{name(g.event)}</div>
+              <div role="gridcell" class="cell name secondary" data-col="event">{name(g.event)}</div>
               <div role="gridcell" class="cell tabular secondary">{date(g.date)}</div>
-              <div role="gridcell" class="cell tabular secondary">{g.eco}</div>
+              <div role="gridcell" class="cell secondary" title={openingTitle(g)}>
+                <OpeningLabel h={g} />
+              </div>
               <div role="gridcell" class="cell end tabular secondary">
                 {#if g.hasError}
                   <span class="warn" title="Partie tronquée à l'import : un coup illégal a arrêté la lecture">!</span>
                 {/if}
                 {moves(g.plycount)}
+              </div>
+              <div role="gridcell" class="cell center vcs" title={vcsTitle(g.annotations)}>
+                {#each VCS as x (x.bit)}<span class:on={(g.annotations & x.bit) !== 0}>{x.letter}</span>{/each}
               </div>
             {:else}
               {#each columns as c (c.key)}
@@ -361,7 +575,7 @@
           <button class="link" onclick={clearFilters}>Effacer les filtres</button>
         {:else}
           <p>La base est vide.</p>
-          <p class="muted">Ajoutez des parties avec « Importer un PGN ».</p>
+          <p class="muted">Ajoutez des parties avec Fichier › Importer un PGN dans cette base (<kbd>Ctrl</kbd>+<kbd>I</kbd>).</p>
         {/if}
       </div>
     {/if}
@@ -370,14 +584,23 @@
 
 <style>
   .list {
-    --cols: minmax(9rem, 1.3fr) 3.5rem minmax(9rem, 1.3fr) 3.5rem 4.5rem minmax(9rem, 1.6fr) 6.25rem 3.25rem 4rem;
+    --cols: 4.75rem minmax(9rem, 1.3fr) 3.5rem minmax(9rem, 1.3fr) 3.5rem 4.5rem minmax(9rem, 1.4fr) 6.25rem
+      minmax(10rem, 1.6fr) 4rem 3.75rem;
     display: flex;
     flex-direction: column;
-    min-width: 760px;
+    min-width: 1056px;
     height: 100%;
     font-size: var(--text-sm);
   }
 
+  .list.compact {
+    --cols: minmax(7rem, 1.3fr) 3.25rem minmax(7rem, 1.3fr) 3.25rem 3.75rem minmax(7rem, 1.2fr) 5.75rem;
+    min-width: 560px;
+  }
+  .list.compact .cols > :nth-child(1),
+  .list.compact .cols > :nth-child(n + 9) {
+    display: none;
+  }
   .cols {
     display: grid;
     grid-template-columns: var(--cols);
@@ -404,7 +627,7 @@
     background: var(--bg-surface);
   }
   .head .cols {
-    height: var(--header-h);
+    height: 26px;
   }
   .head .cell {
     padding: 0 var(--space-1);
@@ -414,7 +637,7 @@
     align-items: center;
     gap: var(--space-1);
     max-width: 100%;
-    height: var(--control-h-sm);
+    height: 22px;
     padding: 0 var(--space-1);
     border: 0;
     border-radius: var(--radius-sm);
@@ -460,14 +683,14 @@
   }
 
   .filters {
-    padding-bottom: var(--space-2);
+    padding-bottom: var(--space-1);
   }
   .filters .cell {
     padding: 0 var(--space-1);
   }
   .filter {
     width: 100%;
-    height: var(--control-h-sm);
+    height: 22px;
     padding: 0 var(--space-1-5);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
@@ -487,7 +710,7 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
   }
-  .list:focus-visible .row.selected {
+  .list:focus-visible .row.active {
     box-shadow: inset 2px 0 0 var(--focus-ring);
   }
   .scroller {
@@ -513,9 +736,19 @@
     height: var(--row-h);
     color: var(--text-primary);
     cursor: default;
+    /* Maj+clic sélectionne des lignes, pas du texte. */
+    user-select: none;
   }
   .row.odd {
     background: var(--bg-surface);
+  }
+  /* Cadence rapide : fond à peine teinté ; blitz : texte estompé. Sélection, survol et
+     partie supprimée gardent leur lisibilité (déclarés après, ils l'emportent). */
+  .row.rapid {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .row.blitz .cell {
+    opacity: 0.6;
   }
   .row:hover {
     background: var(--bg-hover);
@@ -523,8 +756,47 @@
   .row.selected {
     background: var(--bg-selected);
   }
+  .row.blitz:hover .cell,
+  .row.blitz.selected .cell,
+  .row.blitz.active .cell,
+  .row.blitz.deleted .cell {
+    opacity: 1;
+  }
+  /* Partie supprimée : barrée et estompée, comme dans ChessBase. */
+  .row.deleted .cell {
+    color: var(--text-muted);
+    text-decoration: line-through;
+  }
   .secondary {
     color: var(--text-secondary);
+  }
+  /* Colonne VCS : lettres à place fixe, seules les présentes sont visibles. */
+  .vcs {
+    display: flex;
+    justify-content: center;
+    gap: 2px;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.02em;
+  }
+  .vcs span {
+    visibility: hidden;
+    color: var(--accent);
+  }
+  .vcs span.on {
+    visibility: visible;
+  }
+  .filters .check {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 22px;
+    cursor: pointer;
+  }
+  .filters .check input {
+    margin: 0;
+    accent-color: var(--accent-solid);
+    cursor: pointer;
   }
   .warn {
     margin-right: var(--space-1);

@@ -1,26 +1,48 @@
 <script lang="ts" module>
+  import type { LegalMove } from "$lib/chess/types";
+
   export type Brush = "green" | "red" | "blue" | "yellow";
   export type Arrow = { from: string; to: string; brush?: Brush };
   export type Circle = { square: string; brush?: Brush };
+  /** Mode saisie de position : ce que l'utilisateur fait sur l'échiquier. */
+  export type EditAction =
+    | { kind: "click"; square: string; button: 0 | 2 }
+    | { kind: "move"; from: string; to: string }
+    | { kind: "remove"; from: string };
+  export type { LegalMove };
 </script>
 
 <script lang="ts">
-  // Échiquier SVG en lecture : position (FEN), dernier coup, échec, flèches et cercles.
-  // Clic droit sur une case : cercle ; clic droit glissé : flèche
-  // (Maj = rouge, Alt = bleu, Maj+Alt = jaune). Clic gauche : efface les annotations.
+  // Échiquier SVG.
+  // Jeu (`moves` fourni) : clic sur une pièce puis sur sa case d'arrivée, ou
+  // glisser-déposer ; les arrivées possibles sont marquées ; une promotion
+  // propose le choix de la pièce, sauf si la promotion automatique en dame est réglée (Paramètres).
+  // Une pièce qui n'a qu'une seule case d'arrivée joue
+  // son coup dès qu'on clique dessus.
+  // Par la case d'arrivée : un clic sur une case où une seule pièce peut aller joue
+  // le coup aussitôt ; si plusieurs le peuvent, elles sont entourées et l'on glisse
+  // de la case d'arrivée vers celle qui doit s'y rendre (ou on la clique ensuite).
+  // Clic droit : reprend le dernier coup (`onundo`), ou dessine un cercle quand
+  // `rightClickUndo` est coupé (comme lichess). Clic droit glissé : flèche ;
+  // Ctrl+clic droit : cercle (Maj = rouge, Alt = bleu, Maj+Alt = jaune).
+  // Clic gauche : efface les annotations dessinées.
+  // Saisie de position (`edit`) : les clics et déplacements sont transmis à `onedit`.
   import {
     FILES,
     kingSquare,
     parsePlacement,
     parseSquare,
     parseUci,
+    squareName,
     trackPieces,
     turnOf,
     type Color,
     type Square,
     type TrackedPiece,
   } from "$lib/chess/board";
-  import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
+  import { pieceSets, type PieceCode, type PieceSetId } from "$lib/chess/pieces";
+  import { settings } from "$lib/settings.svelte";
+  import type { BoardGlyph } from "$lib/chess/glyphs";
   import { untrack } from "svelte";
 
   type Props = {
@@ -33,12 +55,31 @@
     /** Annotations imposées (par exemple lues dans un commentaire PGN). */
     arrows?: Arrow[];
     circles?: Circle[];
-    /** Autorise le dessin au clic droit. Les dessins sont effacés à chaque changement de position. */
+    /** Appréciation du coup (badge coloré en haut à droite de la case d'arrivée), au-dessus des flèches. */
+    appraisal?: BoardGlyph | null;
+    /** Flèches ajoutées, que le dessin ne touche pas (meilleur coup du moteur…). */
+    hints?: Arrow[];
+    /**
+     * Autorise le dessin au clic droit. Sans `onshapes`, les dessins sont effacés à chaque
+     * changement de position ; avec, ils modifient `arrows` / `circles` (gardés par le parent).
+     */
     drawable?: boolean;
+    /** Dessin au clic droit : nouvelles flèches et nouveaux cercles de la position. */
+    onshapes?: (shapes: { arrows: Arrow[]; circles: Circle[] }) => void;
     coordinates?: boolean;
     pieceSet?: PieceSetId;
     animate?: boolean;
     label?: string;
+    /** Coups légaux de la position : l'échiquier devient jouable. */
+    moves?: LegalMove[] | null;
+    onmove?: (move: LegalMove) => void;
+    /** Clic droit simple : reprendre le dernier coup. */
+    onundo?: () => void;
+    /** Le clic droit simple reprend le coup (`onundo`) ; sinon il dessine un cercle. */
+    rightClickUndo?: boolean;
+    /** Mode saisie de position. */
+    edit?: boolean;
+    onedit?: (action: EditAction) => void;
   };
 
   let {
@@ -48,11 +89,20 @@
     check = false,
     arrows = [],
     circles = [],
+    appraisal = null,
+    hints = [],
     drawable = true,
+    onshapes,
     coordinates = true,
     pieceSet = "alpha",
     animate = true,
     label = "Échiquier",
+    moves = null,
+    onmove,
+    onundo,
+    rightClickUndo = true,
+    edit = false,
+    onedit,
   }: Props = $props();
 
   const uid = $props.id();
@@ -103,18 +153,107 @@
     }),
   );
 
+  let svg: SVGSVGElement;
+  /** Position du pointeur en unités de l'échiquier (0 à 8), sans bornage. */
+  function boardPoint(e: PointerEvent) {
+    const r = svg.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * 8, y: ((e.clientY - r.top) / r.height) * 8 };
+  }
+  function squareAt(e: PointerEvent): Square | null {
+    const { x, y } = boardPoint(e);
+    const c = Math.floor(x);
+    const rw = Math.floor(y);
+    if (c < 0 || c > 7 || rw < 0 || rw > 7) return null;
+    return flipped ? rw * 8 + (7 - c) : (7 - rw) * 8 + c;
+  }
+
+  // --- Jeu ---
+  const playable = $derived(!!moves && !edit);
+  /** Coups légaux par case de départ. */
+  const byFrom = $derived.by(() => {
+    const m = new Map<Square, LegalMove[]>();
+    for (const mv of moves ?? []) {
+      const from = parseSquare(mv.from);
+      if (from === null) continue;
+      m.set(from, [...(m.get(from) ?? []), mv]);
+    }
+    return m;
+  });
+
+  /** Pièces (cases de départ distinctes) qui peuvent aller sur chaque case. */
+  const byTo = $derived.by(() => {
+    const m = new Map<Square, Square[]>();
+    for (const mv of moves ?? []) {
+      const from = parseSquare(mv.from);
+      const to = parseSquare(mv.to);
+      if (from === null || to === null) continue;
+      const list = m.get(to) ?? [];
+      if (!list.includes(from)) list.push(from);
+      m.set(to, list);
+    }
+    return m;
+  });
+
+  let selected = $state<Square | null>(null);
+  /**
+   * Case d'arrivée choisie d'abord, quand plusieurs pièces peuvent s'y rendre :
+   * `held` tant que le bouton reste enfoncé (glisser vers la pièce), `hover` = case survolée.
+   */
+  let destination = $state<{ to: Square; sources: Square[]; held: boolean; hover: Square | null } | null>(null);
+  let drag = $state<{ from: Square; code: PieceCode; x: number; y: number; moved: boolean; wasSelected: boolean } | null>(null);
+  let promotion = $state<{ to: Square; options: LegalMove[] } | null>(null);
+  /** Coup posé à la main : pas de glissement de la pièce depuis sa case de départ. */
+  let dropped = $state(false);
+
+  // Nouvelle position : sélection, promotion et dessins ne la concernent plus.
+  $effect(() => {
+    void fen;
+    untrack(() => {
+      selected = null;
+      destination = null;
+      promotion = null;
+      drawn = [];
+    });
+    requestAnimationFrame(() => (dropped = false));
+  });
+
+  const targets = $derived.by(() => {
+    const from = drag?.from ?? selected;
+    if (from === null || !playable) return [];
+    const seen = new Set<Square>();
+    for (const mv of byFrom.get(from) ?? []) {
+      const to = parseSquare(mv.to);
+      if (to !== null) seen.add(to);
+    }
+    return [...seen];
+  });
+
+  function play(from: Square, to: Square) {
+    const options = (byFrom.get(from) ?? []).filter((m) => m.to === squareName(to));
+    selected = null;
+    if (options.length === 0) return false;
+    if (options.length > 1) {
+      // Promotion automatique en dame : jouer directement le coup de dame.
+      const queen = options.find((m) => m.promotion === "q");
+      if (settings.autoQueen && queen) {
+        onmove?.(queen);
+        return true;
+      }
+      // Promotion : la dame d'abord, comme dans le menu affiché.
+      const order = "qrbn";
+      promotion = { to, options: [...options].sort((a, b) => order.indexOf(a.promotion!) - order.indexOf(b.promotion!)) };
+      return true;
+    }
+    onmove?.(options[0]);
+    return true;
+  }
+
   // --- Annotations ---
   type Shape = { kind: "arrow"; from: Square; to: Square; brush: Brush } | { kind: "circle"; at: Square; brush: Brush };
 
   let drawn = $state<Shape[]>([]);
-  let dragFrom = $state<{ sq: Square; brush: Brush } | null>(null);
+  let dragFrom = $state<{ sq: Square; brush: Brush; ctrl: boolean } | null>(null);
   let dragTo = $state<Square | null>(null);
-
-  // Nouvelle position : les dessins de l'utilisateur ne la concernent plus.
-  $effect(() => {
-    void fen;
-    drawn = [];
-  });
 
   const fixedShapes = $derived<Shape[]>([
     ...circles.flatMap((c): Shape[] => {
@@ -128,10 +267,28 @@
     }),
   ]);
 
+  const hintShapes = $derived<Shape[]>(
+    hints.flatMap((a): Shape[] => {
+      const from = parseSquare(a.from);
+      const to = parseSquare(a.to);
+      return from === null || to === null || from === to ? [] : [{ kind: "arrow", from, to, brush: a.brush ?? "blue" }];
+    }),
+  );
+
+  // Saisie par la case d'arrivée : flèche de la pièce survolée vers la case choisie.
+  const destinationArrow = $derived<Shape | null>(
+    destination?.hover != null && destination.sources.includes(destination.hover)
+      ? { kind: "arrow", from: destination.hover, to: destination.to, brush: "green" }
+      : null,
+  );
+
+  // Aperçu : la flèche dès que le pointeur quitte la case ; le cercle seulement avec Ctrl.
   const preview = $derived<Shape | null>(
     dragFrom && dragTo !== null
       ? dragTo === dragFrom.sq
-        ? { kind: "circle", at: dragTo, brush: dragFrom.brush }
+        ? dragFrom.ctrl
+          ? { kind: "circle", at: dragTo, brush: dragFrom.brush }
+          : null
         : { kind: "arrow", from: dragFrom.sq, to: dragTo, brush: dragFrom.brush }
       : null,
   );
@@ -139,48 +296,179 @@
   const brushOf = (e: PointerEvent): Brush =>
     e.shiftKey && e.altKey ? "yellow" : e.shiftKey ? "red" : e.altKey ? "blue" : "green";
 
-  let svg: SVGSVGElement;
-  function squareAt(e: PointerEvent): Square | null {
-    const r = svg.getBoundingClientRect();
-    const c = Math.floor(((e.clientX - r.left) / r.width) * 8);
-    const rw = Math.floor(((e.clientY - r.top) / r.height) * 8);
-    if (c < 0 || c > 7 || rw < 0 || rw > 7) return null;
-    return flipped ? rw * 8 + (7 - c) : (7 - rw) * 8 + c;
-  }
-
-  function onPointerDown(e: PointerEvent) {
-    if (e.button === 0) {
-      drawn = [];
-      return;
-    }
-    if (e.button !== 2 || !drawable) return;
-    const sq = squareAt(e);
-    if (sq === null) return;
-    svg.setPointerCapture(e.pointerId);
-    dragFrom = { sq, brush: brushOf(e) };
-    dragTo = sq;
-  }
-
-  function onPointerMove(e: PointerEvent) {
-    if (!dragFrom) return;
-    const sq = squareAt(e);
-    if (sq !== null) dragTo = sq;
-  }
-
-  function onPointerUp() {
-    const shape = preview;
-    dragFrom = null;
-    dragTo = null;
-    if (!shape) return;
+  function toggleShape(shape: Shape) {
     // Même tracé, même couleur : on l'efface ; autre couleur : on la remplace.
     const same = (s: Shape) =>
       s.kind === shape.kind &&
       (s.kind === "circle"
         ? s.at === (shape as typeof s).at
         : s.from === (shape as typeof s).from && s.to === (shape as typeof s).to);
-    const existing = drawn.find(same);
-    drawn = drawn.filter((s) => !same(s));
-    if (!existing || existing.brush !== shape.brush) drawn = [...drawn, shape];
+    const toggled = (list: Shape[]) => {
+      const existing = list.find(same);
+      const rest = list.filter((s) => !same(s));
+      return !existing || existing.brush !== shape.brush ? [...rest, shape] : rest;
+    };
+    if (onshapes) {
+      // Dessins gardés par le parent (dans le coup) : il reçoit la nouvelle liste.
+      const next = toggled(fixedShapes);
+      onshapes({
+        arrows: next.flatMap((s) => (s.kind === "arrow" ? [{ from: squareName(s.from), to: squareName(s.to), brush: s.brush }] : [])),
+        circles: next.flatMap((s) => (s.kind === "circle" ? [{ square: squareName(s.at), brush: s.brush }] : [])),
+      });
+      return;
+    }
+    drawn = toggled(drawn);
+  }
+
+  // --- Pointeur ---
+  function onPointerDown(e: PointerEvent) {
+    if (promotion) {
+      promotion = null; // clic hors du choix : annulé
+      return;
+    }
+    if (e.button === 2) {
+      const sq = squareAt(e);
+      if (sq === null) return;
+      svg.setPointerCapture(e.pointerId);
+      dragFrom = { sq, brush: brushOf(e), ctrl: e.ctrlKey || e.metaKey };
+      dragTo = sq;
+      return;
+    }
+    if (e.button !== 0) return;
+    drawn = [];
+    const sq = squareAt(e);
+    if (sq === null) return;
+    const code = placement?.get(sq);
+
+    if (edit) {
+      if (code) {
+        svg.setPointerCapture(e.pointerId);
+        drag = { from: sq, code, ...boardPoint(e), moved: false, wasSelected: false };
+      } else onedit?.({ kind: "click", square: squareName(sq), button: 0 });
+      return;
+    }
+    if (!playable) return;
+    // Case d'arrivée déjà choisie : clic sur l'une des pièces qui peuvent s'y rendre.
+    if (destination && destination.sources.includes(sq)) {
+      const to = destination.to;
+      destination = null;
+      dropped = false;
+      play(sq, to);
+      return;
+    }
+    destination = null;
+    // Deuxième clic : sur une case d'arrivée de la pièce choisie.
+    if (selected !== null && selected !== sq && targets.includes(sq)) {
+      dropped = false;
+      play(selected, sq);
+      return;
+    }
+    if (code && byFrom.has(sq)) {
+      e.preventDefault();
+      svg.setPointerCapture(e.pointerId);
+      const wasSelected = selected === sq;
+      selected = sq;
+      drag = { from: sq, code, ...boardPoint(e), moved: false, wasSelected };
+      return;
+    }
+    selected = null;
+    // Clic sur une case d'arrivée : une seule pièce peut y aller, le coup est joué ;
+    // plusieurs, on glisse (ou on clique ensuite) vers celle qui doit s'y rendre.
+    const sources = byTo.get(sq) ?? [];
+    if (sources.length === 1) {
+      dropped = false;
+      play(sources[0], sq);
+    } else if (sources.length > 1) {
+      e.preventDefault();
+      svg.setPointerCapture(e.pointerId);
+      destination = { to: sq, sources, held: true, hover: sq };
+    }
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    if (destination?.held) {
+      destination = { ...destination, hover: squareAt(e) };
+      return;
+    }
+    if (dragFrom) {
+      const sq = squareAt(e);
+      if (sq !== null) dragTo = sq;
+      return;
+    }
+    if (!drag) return;
+    const p = boardPoint(e);
+    const moved = drag.moved || Math.hypot(p.x - (col(drag.from) + 0.5), p.y - (row(drag.from) + 0.5)) > 0.35;
+    drag = { ...drag, ...p, moved };
+  }
+
+  function onPointerUp(e: PointerEvent) {
+    if (destination?.held) {
+      const d = destination;
+      const at = squareAt(e);
+      if (at !== null && at !== d.to && d.sources.includes(at)) {
+        destination = null;
+        dropped = false;
+        play(at, d.to);
+      } else if (at === d.to) {
+        destination = { ...d, held: false, hover: null }; // simple clic : choisir la pièce ensuite
+      } else {
+        destination = null; // relâché ailleurs : abandon
+      }
+      return;
+    }
+    if (dragFrom) {
+      const from = dragFrom;
+      const to = dragTo;
+      dragFrom = null;
+      dragTo = null;
+      if (to === null) return;
+      if (to !== from.sq) {
+        if (drawable) toggleShape({ kind: "arrow", from: from.sq, to, brush: from.brush });
+      } else if (edit && !from.ctrl) {
+        onedit?.({ kind: "click", square: squareName(to), button: 2 });
+      } else if (from.ctrl || !rightClickUndo || !onundo) {
+        if (drawable) toggleShape({ kind: "circle", at: to, brush: from.brush });
+      } else {
+        onundo();
+      }
+      return;
+    }
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    const target = squareAt(e);
+    if (edit) {
+      if (!d.moved) onedit?.({ kind: "click", square: squareName(d.from), button: 0 });
+      else if (target === null) onedit?.({ kind: "remove", from: squareName(d.from) });
+      else if (target !== d.from) onedit?.({ kind: "move", from: squareName(d.from), to: squareName(target) });
+      return;
+    }
+    if (d.moved && target !== null && target !== d.from && targets.includes(target)) {
+      dropped = true;
+      play(d.from, target);
+    } else if (!d.moved && !d.wasSelected) {
+      // Simple clic sur une pièce qu'on vient de choisir : si elle n'a qu'une case
+      // d'arrivée, le coup est joué tout de suite (sinon la pièce reste choisie).
+      const dests = [
+        ...new Set((byFrom.get(d.from) ?? []).map((mv) => parseSquare(mv.to)).filter((s): s is Square => s !== null)),
+      ];
+      if (dests.length === 1) {
+        dropped = false;
+        play(d.from, dests[0]);
+      }
+    } else if (!d.moved && d.wasSelected) {
+      selected = null; // clic sur la pièce déjà choisie : on la repose
+    }
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && (promotion || selected !== null || destination)) {
+      e.preventDefault();
+      e.stopPropagation();
+      promotion = null;
+      selected = null;
+      destination = null;
+    }
   }
 
   // Flèche : trait de centre à centre, arrêté à la base de la pointe (pas de recouvrement
@@ -213,22 +501,62 @@
       .join(" ");
     return { startX, startY, baseX, baseY, head };
   }
+
+  // Badge de l'appréciation : coin haut-droit de la case d'arrivée (unités = fraction de case).
+  // Le dessin suit l'orientation de l'échiquier.
+  const BADGE_R = 0.2;
+  const badge = $derived.by(() => {
+    const sq = appraisal ? parseSquare(appraisal.square) : null;
+    if (!appraisal || sq === null) return null;
+    return { x: col(sq) + 0.91, y: row(sq) + 0.08, text: appraisal.text, color: appraisal.color };
+  });
+
+  /** Case de la k-ième pièce du choix de promotion : vers le centre depuis la case d'arrivée. */
+  function promoSlot(to: Square, k: number) {
+    const down = row(to) === 0;
+    return { x: col(to), y: down ? k : 7 - k };
+  }
+  const promoCode = (m: LegalMove): PieceCode =>
+    `${turnOf(fen) === "white" ? "w" : "b"}${m.promotion!.toUpperCase()}` as PieceCode;
 </script>
+
+<!-- Capture : Échap ferme le choix de promotion avant les raccourcis de la fenêtre. -->
+<svelte:window onkeydowncapture={onKeydown} />
+
+<!-- Une pièce dessinée dans un carré d'une unité. -->
+{#snippet glyph(code: PieceCode)}
+  <svg width="1" height="1" viewBox="0 0 {set.viewBox} {set.viewBox}" fill-rule={set.fillRule}>
+    {#each set.pieces[code] as path, i (i)}
+      <path
+        fill={path.fill === "gradient" ? `url(#${uid}-pieces)` : path.fill}
+        stroke={path.stroke}
+        stroke-width={path.strokeWidth}
+        d={path.d}
+      />
+    {/each}
+  </svg>
+{/snippet}
 
 <svg
   bind:this={svg}
   class="board"
-  class:animate
+  class:animate={animate && !dropped}
+  class:playable
+  class:edit
+  class:dragging={drag?.moved}
   viewBox="0 0 8 8"
   role="img"
   aria-label={placementError ? `${label} : ${placementError}` : label}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
-  onpointercancel={() => ((dragFrom = null), (dragTo = null))}
+  onpointercancel={() => ((dragFrom = null), (dragTo = null), (drag = null), (destination = null))}
   oncontextmenu={(e) => e.preventDefault()}
 >
   <defs>
+    <filter id="{uid}-glyph-shadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="0.04" dy="0.07" stdDeviation="0.05" flood-opacity="0.5" />
+    </filter>
     <radialGradient id="{uid}-check">
       <stop offset="0%" style:stop-color="var(--square-check)" stop-opacity="1" />
       <stop offset="30%" style:stop-color="var(--square-check)" stop-opacity="0.85" />
@@ -260,6 +588,12 @@
       <rect x={col(sq)} y={row(sq)} width="1" height="1" style:fill="var(--square-last-move)" />
     {/each}
   {/if}
+  {#if selected !== null}
+    <rect x={col(selected)} y={row(selected)} width="1" height="1" style:fill="var(--square-selected)" />
+  {/if}
+  {#if destination}
+    <rect x={col(destination.to)} y={row(destination.to)} width="1" height="1" style:fill="var(--square-selected)" />
+  {/if}
   {#if checkSquare !== null}
     <rect x={col(checkSquare)} y={row(checkSquare)} width="1" height="1" fill="url(#{uid}-check)" />
   {/if}
@@ -285,28 +619,42 @@
     </g>
   {/if}
 
-  <!-- Pièces -->
+  <!-- Pièces (la pièce tirée reste en place, estompée, pendant le glisser) -->
   <g aria-hidden="true">
     {#each pieces as p (p.id)}
-      <g class="piece" style:transform="translate({col(p.square)}px, {row(p.square)}px)">
-        <svg width="1" height="1" viewBox="0 0 {set.viewBox} {set.viewBox}" fill-rule={set.fillRule}>
-          {#each set.pieces[p.code] as path, i (i)}
-            <path
-              fill={path.fill === "gradient" ? `url(#${uid}-pieces)` : path.fill}
-              stroke={path.stroke}
-              stroke-width={path.strokeWidth}
-              d={path.d}
-            />
-          {/each}
-        </svg>
+      <g
+        class="piece"
+        class:lifted={drag?.moved && drag.from === p.square}
+        style:transform="translate({col(p.square)}px, {row(p.square)}px)"
+      >
+        {@render glyph(p.code)}
       </g>
+    {/each}
+  </g>
+
+  <!-- Arrivées possibles : point sur une case vide, anneau sur une prise -->
+  <g class="targets" aria-hidden="true">
+    {#each targets as sq (sq)}
+      {#if placement?.has(sq)}
+        <circle cx={col(sq) + 0.5} cy={row(sq) + 0.5} r="0.46" class="capture" />
+      {:else}
+        <circle cx={col(sq) + 0.5} cy={row(sq) + 0.5} r="0.15" class="dot" />
+      {/if}
+    {/each}
+    <!-- Pièces qui peuvent aller sur la case d'arrivée choisie -->
+    {#each destination?.sources ?? [] as sq (sq)}
+      <circle cx={col(sq) + 0.5} cy={row(sq) + 0.5} r="0.46" class="capture" />
     {/each}
   </g>
 
   <!-- Annotations -->
   <g class="shapes" aria-hidden="true">
-    {#each [...fixedShapes, ...drawn, ...(preview ? [preview] : [])] as s, i (i)}
-      <g style:fill="var(--arrow-{s.brush})" style:stroke="var(--arrow-{s.brush})" class:preview={s === preview}>
+    {#each [...fixedShapes, ...hintShapes, ...drawn, ...(preview ? [preview] : []), ...(destinationArrow ? [destinationArrow] : [])] as s, i (i)}
+      <g
+        style:fill="var(--arrow-{s.brush})"
+        style:stroke="var(--arrow-{s.brush})"
+        class:preview={s === preview || s === destinationArrow}
+      >
         {#if s.kind === "circle"}
           <circle cx={col(s.at) + 0.5} cy={row(s.at) + 0.5} r="0.45" fill="none" stroke-width="0.07" />
         {:else}
@@ -317,6 +665,44 @@
       </g>
     {/each}
   </g>
+
+  <!-- Signes d'annotation du coup : au-dessus des pièces et des flèches -->
+  {#if badge}
+    <g class="glyphs" aria-hidden="true" filter="url(#{uid}-glyph-shadow)">
+      <circle cx={badge.x} cy={badge.y} r={BADGE_R} fill={badge.color} />
+      <text x={badge.x} y={badge.y} fill="#fff">{badge.text}</text>
+    </g>
+  {/if}
+
+  <!-- Pièce en cours de glisser, au-dessus de tout -->
+  {#if drag?.moved}
+    <g class="held" aria-hidden="true" style:transform="translate({drag.x - 0.5}px, {drag.y - 0.5}px)">
+      {@render glyph(drag.code)}
+    </g>
+  {/if}
+
+  <!-- Choix de la pièce de promotion -->
+  {#if promotion}
+    {@const p = promotion}
+    <rect class="veil" width="8" height="8" />
+    {#each p.options as m, k (m.uci)}
+      {@const slot = promoSlot(p.to, k)}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <g
+        class="promo"
+        style:transform="translate({slot.x}px, {slot.y}px)"
+        onpointerdown={(e) => {
+          e.stopPropagation();
+          promotion = null;
+          onmove?.(m);
+        }}
+      >
+        <title>{m.san}</title>
+        <circle cx="0.5" cy="0.5" r="0.48" />
+        {@render glyph(promoCode(m))}
+      </g>
+    {/each}
+  {/if}
 </svg>
 
 <style>
@@ -330,6 +716,13 @@
     border-radius: var(--radius-xs);
     box-shadow: var(--shadow-md);
   }
+  .playable,
+  .edit {
+    cursor: pointer;
+  }
+  .dragging {
+    cursor: grabbing;
+  }
   .coords {
     font-family: var(--font-sans);
     font-size: 0.19px;
@@ -339,10 +732,57 @@
   .animate .piece {
     transition: transform var(--duration-piece) var(--ease);
   }
+  .piece.lifted {
+    opacity: 0.35;
+  }
+  .held {
+    pointer-events: none;
+    filter: drop-shadow(0 0.06px 0.08px rgb(0 0 0 / 0.5));
+  }
+  .targets {
+    pointer-events: none;
+  }
+  .dot {
+    fill: var(--square-move-dest);
+  }
+  .capture {
+    fill: none;
+    stroke: var(--square-move-dest);
+    stroke-width: 0.08;
+  }
   .shapes {
     pointer-events: none;
   }
+  /* Les badges débordent de la case du bord droit : l'échiquier ne les coupe pas. */
+  .board {
+    overflow: visible;
+  }
+  .glyphs {
+    pointer-events: none;
+  }
+  .glyphs text {
+    font-family: var(--font-sans);
+    font-size: 0.24px;
+    font-weight: 700;
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
   .preview {
     opacity: 0.6;
+  }
+  .veil {
+    fill: rgb(0 0 0 / 0.45);
+  }
+  .promo {
+    cursor: pointer;
+  }
+  .promo circle {
+    fill: var(--bg-elevated);
+    stroke: var(--border-strong);
+    stroke-width: 0.03;
+  }
+  .promo:hover circle {
+    fill: var(--accent-subtle);
+    stroke: var(--accent);
   }
 </style>

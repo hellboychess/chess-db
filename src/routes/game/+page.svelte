@@ -107,6 +107,7 @@
   import type { Arrow } from "$lib/components/board/Board.svelte";
   import { moveGlyph, type BoardGlyph } from "$lib/chess/glyphs";
   import { movesLabel, requestPositionSearch } from "$lib/positionSearch";
+  import { t, tParts } from "$lib/i18n/index.svelte";
 
   const defaults = { boardWidth: 760 };
   const layout = persistedLayout("game", defaults);
@@ -165,7 +166,7 @@
         })
         .catch(() => {});
     } else {
-      session.load(blankGame(p?.fen ?? undefined, p?.fen ? "Position saisie" : "Nouvelle partie"));
+      session.load(blankGame(p?.fen ?? undefined, p?.fen ? t("game.positionEntered") : t("game.newGame")));
     }
   });
 
@@ -222,7 +223,7 @@
         baseName = "";
       }
       session.reload(fresh);
-      say(id === null ? `Partie enregistrée (n° ${saved.id + 1})` : "Partie enregistrée");
+      say(id === null ? t("game.say.savedNumbered", { n: saved.id + 1 }) : t("game.say.saved"));
       // Analyse faite avant l'enregistrement (partie hors base ou modifiée) : gardée avec la partie.
       if (reviewView && !reviewView.saved) {
         attachReview(target, saved.id)
@@ -253,7 +254,7 @@
       await write(base, currentId, game);
       return true;
     } catch (e) {
-      showError("Enregistrement impossible", e);
+      showError(t("game.error.save"), e);
       return false;
     }
   }
@@ -341,8 +342,8 @@
         if (id === null) {
           detach(
             ev.removed
-              ? "Base compactée : cette partie n'y est plus (Ctrl+S pour l'enregistrer dans une base)"
-              : "Base restaurée depuis une copie : cette partie n'y est plus rattachée (Ctrl+S pour l'enregistrer)",
+              ? t("game.detach.compacted")
+              : t("game.detach.restored"),
           );
           return;
         }
@@ -355,7 +356,7 @@
         if (settings.referenceBase === ev.from) settings.referenceBase = ev.to ?? "";
         if (ev.from !== base) return;
         if (!ev.to) {
-          detach("La base de cette partie a été supprimée (Ctrl+S pour l'enregistrer dans une autre base)");
+          detach(t("game.detach.deleted"));
           return;
         }
         base = ev.to;
@@ -477,9 +478,9 @@
 
   const treeMessage = $derived(
     !refBase
-      ? "Pas de base de référence : choisissez-en une dans les Paramètres (Bases), ou ouvrez une partie d'une base."
+      ? t("game.tree.noReference")
       : treeError
-        ? `Arbre indisponible : ${treeError}`
+        ? t("game.tree.unavailable", { error: treeError })
         : "",
   );
 
@@ -568,7 +569,7 @@
   function insertLine(moves: LegalMove[]) {
     const before = session.nodes.length;
     session.insertLine(moves);
-    say(session.nodes.length > before ? "Ligne ajoutée en variante" : "Cette ligne est déjà dans la partie");
+    say(session.nodes.length > before ? t("game.say.lineAdded") : t("game.say.lineExists"));
   }
 
   // --- Analyse de toute la partie (étape 25) : courbe sous l'échiquier, bilan sous la notation ---
@@ -665,7 +666,7 @@
       await startGameReview(base, currentId, game.fen ?? null, moves, s);
     } catch (e) {
       reviewProgress = null;
-      showError("Analyse impossible", e);
+      showError(t("game.error.review"), e);
     }
   }
 
@@ -675,11 +676,11 @@
       if (ev.view) reviewView = ev.view;
       if (!ev.finished) return;
       if (ev.error) {
-        if (ev.error !== "Analyse arrêtée.") showError("Analyse impossible", ev.error);
+        if (ev.error !== "Analyse arrêtée.") showError(t("game.error.review"), ev.error);
         reviewView = null;
         void loadReview();
       } else {
-        say(ev.view?.saved ? "Analyse terminée et enregistrée dans la base" : "Analyse terminée (elle sera enregistrée avec la partie)");
+        say(ev.view?.saved ? t("game.say.reviewSaved") : t("game.say.reviewDone"));
         const s = reviewSettings;
         if (s && s.seconds === 0) rememberSpeed(engines.find((e) => e.id === s.engine), s.threads, ev.total, ev.elapsedMs, s.profile);
       }
@@ -701,9 +702,9 @@
     try {
       await deleteGameReview(base || null, currentId);
     } catch (e) {
-      showError("Suppression de l'analyse impossible", e);
+      showError(t("game.error.clearReview"), e);
     }
-    say("Analyse effacée");
+    say(t("game.say.reviewCleared"));
   }
 
   /** Après une suppression du menu : si la partie n'a plus d'annotation (ou tout a été effacé), l'analyse part aussi. */
@@ -719,14 +720,14 @@
     const view = reviewView;
     if (!game || !view) return;
     const notes = reviewNotes(view).filter((n) => n.ply <= reviewValid);
-    if (!notes.length) return say("Aucun coup jugé à annoter");
+    if (!notes.length) return say(t("game.say.noJudged"));
     try {
       const annotated = await annotateGame(game, notes);
       session.replaceNodes(annotated.nodes);
       reviewAnnotated = true;
-      say(`${notes.length} coup${notes.length > 1 ? "s annotés" : " annoté"} : Ctrl+S pour enregistrer la partie`);
+      say(t("game.say.annotated", { count: notes.length }));
     } catch (e) {
-      showError("Annotations impossibles", e);
+      showError(t("game.error.annotate"), e);
     }
   }
 
@@ -760,9 +761,9 @@
     if (!fen) return;
     try {
       await navigator.clipboard.writeText(fen);
-      say("Position copiée (FEN)");
+      say(t("game.say.fenCopied"));
     } catch {
-      say("Impossible de copier la position");
+      say(t("game.say.fenFailed"));
     }
   }
 
@@ -772,9 +773,9 @@
     if (!game) return;
     try {
       await copyText(gamePgn(game));
-      say("Partie copiée (PGN)");
+      say(t("game.say.gameCopied"));
     } catch (e) {
-      showError("Copie impossible", e);
+      showError(t("game.error.copy"), e);
     }
   }
 
@@ -785,9 +786,9 @@
         const r = await clipboardGame();
         session.load({ ...r.game, header: { ...r.game.header, id: -1 } });
         error = "";
-        say(r.games > 1 ? `${r.games} parties dans le presse-papiers : la première est ouverte` : "Partie collée");
+        say(r.games > 1 ? t("game.say.pasteMany", { n: r.games }) : t("game.say.pasted"));
       } catch (e) {
-        showError("Collage impossible", e);
+        showError(t("game.error.paste"), e);
       }
     });
   }
@@ -811,17 +812,17 @@
     const h = game.header;
     const known = (s: string) => (s && s !== "?" ? s : "");
     const name = h.id < 0 && !h.black ? h.white : [known(h.white), known(h.black)].filter(Boolean).join(" - ");
-    const path = await pickSaveFile("Exporter la partie en PGN", `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "partie"}.pgn`);
+    const path = await pickSaveFile(t("game.export.dialog"), `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || t("game.export.fallbackName")}.pgn`);
     if (!path) return;
     try {
       await writePgnFile(path, gamePgn(game, settings.exportEvals ? reviewEvals() : undefined));
-      say(`Partie exportée dans ${path.split(/[\\/]/).pop()}`);
+      say(t("game.say.exported", { file: path.split(/[\\/]/).pop() ?? path }));
     } catch (e) {
-      showError("Export impossible", e);
+      showError(t("game.error.export"), e);
     }
   }
 
-  let errorTitle = $state("Enregistrement impossible");
+  let errorTitle = $state(t("game.error.save"));
   function showError(title: string, e: unknown) {
     errorTitle = title;
     saveError = String(e);
@@ -842,87 +843,114 @@
   let notationPanel = $state<ReturnType<typeof NotationPanel>>();
   const hasGame = $derived(!!session.game);
 
+  /** Touche citée dans une phrase d'aide (tParts) : nom de l'emplacement → texte affiché. */
+  const keyText = (slot: string): string => {
+    const labels: Record<string, string> = {
+      up: "↑",
+      down: "↓",
+      left: "←",
+      right: "→",
+      ctrl: "Ctrl",
+      menu: "Menu",
+      f10: "F10",
+      enter: t("game.key.enter"),
+      esc: t("game.key.esc"),
+      shift: t("game.key.shift"),
+    };
+    return labels[slot] ?? slot;
+  };
+
   const menus: Menu[] = $derived([
     {
-      label: "Fichier",
+      label: t("game.menu.file"),
       items: [
-        { label: "Nouvelle partie", shortcut: "Ctrl+N", run: () => openGameWindow({}) },
-        { label: "Accueil", run: showHome },
+        { label: t("game.newGame"), shortcut: "Ctrl+N", run: () => openGameWindow({}) },
+        { label: t("game.home"), run: showHome },
         "separator",
-        { label: session.blank ? "Enregistrer…" : "Enregistrer", shortcut: "Ctrl+S", run: () => void save(), disabled: !hasGame || saving },
-        { label: "Enregistrer sous…", shortcut: "Ctrl+Maj+S", run: () => void openHeader("save"), disabled: !hasGame || saving },
-        { label: "Exporter la partie en PGN…", run: () => void exportGame(), disabled: !hasGame },
+        { label: session.blank ? t("game.saveDots") : t("game.save"), shortcut: "Ctrl+S", run: () => void save(), disabled: !hasGame || saving },
+        { label: t("game.saveAs"), shortcut: t("game.key.ctrlShiftS"), run: () => void openHeader("save"), disabled: !hasGame || saving },
+        { label: t("game.export"), run: () => void exportGame(), disabled: !hasGame },
         "separator",
-        { label: "Paramètres…", shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
+        { label: t("game.settingsMenu"), shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
         "separator",
-        { label: "Fermer la fenêtre", shortcut: "Ctrl+W", run: closeWindow },
+        { label: t("game.close"), shortcut: "Ctrl+W", run: closeWindow },
       ],
     },
     {
-      label: "Édition",
+      label: t("game.menu.edit"),
       items: [
-        { label: "Copier la partie (PGN)", shortcut: "Ctrl+C", run: () => void copyGame(), disabled: !hasGame },
-        { label: "Coller une partie (PGN)", shortcut: "Ctrl+V", run: pasteGame },
+        { label: t("game.copyGame"), shortcut: "Ctrl+C", run: () => void copyGame(), disabled: !hasGame },
+        { label: t("game.pasteGame"), shortcut: "Ctrl+V", run: pasteGame },
         "separator",
-        { label: "Copier la position (FEN)", shortcut: "Ctrl+Maj+C", run: copyFen, disabled: !hasGame },
+        { label: t("game.copyFen"), shortcut: t("game.key.ctrlShiftC"), run: copyFen, disabled: !hasGame },
       ],
     },
     {
-      label: "Partie",
+      label: t("game.menu.game"),
       items: [
-        { label: "Partie précédente de la base", shortcut: "Page↑", run: () => stepGame(-1), disabled: !hasPrev },
-        { label: "Partie suivante de la base", shortcut: "Page↓", run: () => stepGame(1), disabled: !hasNext },
+        { label: t("game.prevGame"), shortcut: "Page↑", run: () => stepGame(-1), disabled: !hasPrev },
+        { label: t("game.nextGame"), shortcut: "Page↓", run: () => stepGame(1), disabled: !hasNext },
         "separator",
-        { label: "Début", shortcut: "Origine", run: session.start, disabled: session.atStart },
-        { label: "Coup précédent", shortcut: "←", run: session.back, disabled: session.atStart },
-        { label: "Coup suivant", shortcut: "→", run: session.forward, disabled: session.atEnd },
-        { label: "Fin de la ligne", shortcut: "Fin", run: session.end, disabled: session.atEnd },
-        { label: "Variante précédente", shortcut: "Maj+↑", run: () => session.sibling(-1), disabled: !hasGame },
-        { label: "Variante suivante", shortcut: "Maj+↓", run: () => session.sibling(1), disabled: !hasGame },
-        { label: "Reprendre le coup", shortcut: settings.rightClickUndo ? "Clic droit" : undefined, run: session.undo, disabled: session.atStart },
+        { label: t("game.start"), shortcut: t("game.key.home"), run: session.start, disabled: session.atStart },
+        { label: t("game.prevMove"), shortcut: "←", run: session.back, disabled: session.atStart },
+        { label: t("game.nextMove"), shortcut: "→", run: session.forward, disabled: session.atEnd },
+        { label: t("game.endOfLine"), shortcut: t("game.key.end"), run: session.end, disabled: session.atEnd },
+        { label: t("game.prevVariation"), shortcut: t("game.key.shiftUp"), run: () => session.sibling(-1), disabled: !hasGame },
+        { label: t("game.nextVariation"), shortcut: t("game.key.shiftDown"), run: () => session.sibling(1), disabled: !hasGame },
         {
-          label: "Clic droit pour reprendre le coup",
+          label: t("game.undo"),
+          shortcut: settings.rightClickUndo ? t("game.key.rightClick") : undefined,
+          run: session.undo,
+          disabled: session.atStart,
+        },
+        {
+          label: t("game.rightClickUndo"),
           run: () => (settings.rightClickUndo = !settings.rightClickUndo),
           checked: settings.rightClickUndo,
         },
-        { label: "Commentaire après le coup…", shortcut: "Ctrl+A", run: () => notationPanel?.editComment(), disabled: !hasGame },
-        { label: "Commentaire avant le coup…", shortcut: "Ctrl+Maj+A", run: () => notationPanel?.editCommentBefore(), disabled: !hasGame || session.current === 0 },
-        { label: "Replier toutes les variantes", run: session.foldAll, disabled: !hasGame },
-        { label: "Déplier toutes les variantes", run: session.unfoldAll, disabled: session.folded.size === 0 },
-        "separator",
-        { label: "En-tête de la partie…", shortcut: "Ctrl+H", run: () => void openHeader("edit"), disabled: !hasGame },
-        { label: "Saisir une position…", shortcut: "Ctrl+E", run: () => (setupOpen = true) },
+        { label: t("game.commentAfter"), shortcut: "Ctrl+A", run: () => notationPanel?.editComment(), disabled: !hasGame },
         {
-          label: "Rechercher cette position dans la base",
-          shortcut: "Ctrl+Maj+F",
+          label: t("game.commentBefore"),
+          shortcut: t("game.key.ctrlShiftA"),
+          run: () => notationPanel?.editCommentBefore(),
+          disabled: !hasGame || session.current === 0,
+        },
+        { label: t("game.foldAll"), run: session.foldAll, disabled: !hasGame },
+        { label: t("game.unfoldAll"), run: session.unfoldAll, disabled: session.folded.size === 0 },
+        "separator",
+        { label: t("game.header"), shortcut: "Ctrl+H", run: () => void openHeader("edit"), disabled: !hasGame },
+        { label: t("game.setup"), shortcut: "Ctrl+E", run: () => (setupOpen = true) },
+        {
+          label: t("game.searchPosition"),
+          shortcut: t("game.key.ctrlShiftF"),
           run: searchInBase,
           disabled: !base || !session.node,
         },
-        { label: "Retourner l'échiquier", shortcut: "F", run: session.flip },
+        { label: t("game.flip"), shortcut: "F", run: session.flip },
       ],
     },
     {
-      label: "Affichage",
+      label: t("game.menu.view"),
       items: [
         ...zoneIds.map((id) => ({ label: zoneTitles[id], run: () => zones.toggle(id), checked: zones.visible(id) })),
         "separator",
         {
-          label: "Barre des signes d'annotation",
+          label: t("game.annotationBar"),
           run: () => (settings.annotationBar = !settings.annotationBar),
           checked: settings.annotationBar,
         },
         "separator",
-        { label: "Notation en colonnes", run: () => (settings.notation = "columns"), checked: settings.notation === "columns" },
-        { label: "Notation en ligne", run: () => (settings.notation = "inline"), checked: settings.notation === "inline" },
+        { label: t("game.notationColumns"), run: () => (settings.notation = "columns"), checked: settings.notation === "columns" },
+        { label: t("game.notationInline"), run: () => (settings.notation = "inline"), checked: settings.notation === "inline" },
         "separator",
         {
-          label: "Thème clair",
+          label: t("game.lightTheme"),
           run: () => (settings.theme = settings.theme === "light" ? "dark" : "light"),
           checked: settings.theme === "light",
         },
         "separator",
         {
-          label: "Réinitialiser la disposition",
+          label: t("game.resetLayout"),
           run: () => {
             layout.reset();
             zones.reset();
@@ -931,32 +959,40 @@
       ],
     },
     {
-      label: "Moteurs",
+      label: t("game.menu.engines"),
       items: [
-        { label: "Analyser", shortcut: "Alt+F2", run: toggleAnalysis, checked: engineRunning },
-        { label: "Flèche du meilleur coup", run: () => (settings.bestArrow = !settings.bestArrow), checked: settings.bestArrow },
+        { label: t("game.engine.analyse"), shortcut: "Alt+F2", run: toggleAnalysis, checked: engineRunning },
+        { label: t("game.engine.bestArrow"), run: () => (settings.bestArrow = !settings.bestArrow), checked: settings.bestArrow },
         "separator",
-        { label: "Analyser la partie…", run: openReviewDialog, disabled: !hasGame || reviewing || mainNodes.length < 2 },
-        { label: "Arrêter l'analyse de la partie", run: () => void stopReview(), disabled: !reviewing },
+        { label: t("game.review.analyse"), run: openReviewDialog, disabled: !hasGame || reviewing || mainNodes.length < 2 },
+        { label: t("game.review.stop"), run: () => void stopReview(), disabled: !reviewing },
         {
-          label: "Courbe et bilan de l'analyse",
+          label: t("game.review.chart"),
           run: () => (reviewShown = !reviewShown),
           checked: showReview,
           disabled: !reviewView && !reviewing,
         },
         "separator",
-        { label: "Gérer les moteurs…", run: () => (enginesOpen = true) },
+        { label: t("game.engine.manage"), run: () => (enginesOpen = true) },
         ...(engines.length ? (["separator"] as const) : []),
         ...engines.map((e) => ({ label: e.name, run: () => (settings.engine = e.id), checked: e.id === engineId })),
         "separator",
-        { label: "Une ligne de plus", run: () => setEngineLines(settings.engineLines + 1), disabled: settings.engineLines >= MAX_ENGINE_LINES },
-        { label: "Une ligne de moins", run: () => setEngineLines(settings.engineLines - 1), disabled: settings.engineLines <= 1 },
+        {
+          label: t("game.engine.moreLines"),
+          run: () => setEngineLines(settings.engineLines + 1),
+          disabled: settings.engineLines >= MAX_ENGINE_LINES,
+        },
+        {
+          label: t("game.engine.fewerLines"),
+          run: () => setEngineLines(settings.engineLines - 1),
+          disabled: settings.engineLines <= 1,
+        },
       ],
     },
     windowMenu(),
     {
-      label: "Aide",
-      items: [{ label: "Raccourcis clavier", shortcut: "F1", run: () => (helpOpen = true) }],
+      label: t("game.menu.help"),
+      items: [{ label: t("game.help.shortcuts"), shortcut: "F1", run: () => (helpOpen = true) }],
     },
   ]);
 
@@ -1093,7 +1129,7 @@
     return t?.kind === "place" && t.dock === dock;
   };
 
-  const message = $derived(error ? `Impossible d'ouvrir la partie : ${error}` : loading && !session.game ? "Ouverture de la partie…" : "");
+  const message = $derived(error ? t("game.message.openError", { error }) : loading && !session.game ? t("game.message.opening") : "");
 </script>
 
 <svelte:window onkeydown={onKeydown} onkeydowncapture={onKeydownCapture} />
@@ -1101,76 +1137,76 @@
 <div class="window">
   <header class="window-top">
     <MenuBar bind:this={menubar} {menus} />
-    <div class="toolbar" role="toolbar" aria-label="Outils">
-      <ToolButton icon="home" label="Accueil" text="wide" title="Revenir à l'accueil (liste des bases)" onclick={showHome} />
+    <div class="toolbar" role="toolbar" aria-label={t("game.tool.label")}>
+      <ToolButton icon="home" label={t("game.home")} text="wide" title={t("game.tool.homeTitle")} onclick={showHome} />
       <ToolButton
         icon="base"
-        label="Ouvrir la base"
-        short="Base"
+        label={t("game.tool.openBase")}
+        short={t("game.tool.base")}
         text="wide"
-        title={base ? `Ouvrir la fenêtre de la base${baseName ? ` « ${baseName} »` : ""}` : "Ouvrir la base de la partie (partie hors base)"}
+        title={base ? (baseName ? t("game.tool.openBaseNamed", { name: baseName }) : t("game.tool.openBaseTitle")) : t("game.tool.openBaseOutside")}
         disabled={!base}
         onclick={() => base && void openBaseWindow(base)}
       />
-      <ToolButton icon="up" label="Partie précédente de la base" shortcut="Page↑" disabled={!hasPrev} onclick={() => stepGame(-1)} />
-      <ToolButton icon="down" label="Partie suivante de la base" shortcut="Page↓" disabled={!hasNext} onclick={() => stepGame(1)} />
+      <ToolButton icon="up" label={t("game.prevGame")} shortcut="Page↑" disabled={!hasPrev} onclick={() => stepGame(-1)} />
+      <ToolButton icon="down" label={t("game.nextGame")} shortcut="Page↓" disabled={!hasNext} onclick={() => stepGame(1)} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <ToolButton icon="newGame" label="Nouvelle partie" shortcut="Ctrl+N" title="Nouvelle partie dans une autre fenêtre" onclick={() => openGameWindow({})} />
+      <ToolButton icon="newGame" label={t("game.newGame")} shortcut="Ctrl+N" title={t("game.tool.newGameTitle")} onclick={() => openGameWindow({})} />
       <ToolButton
         icon="save"
-        label={session.blank ? "Enregistrer…" : "Enregistrer"}
+        label={session.blank ? t("game.saveDots") : t("game.save")}
         text="wide"
         shortcut="Ctrl+S"
-        title={base && currentId !== null ? "Enregistrer la partie dans sa base (la remplace)" : "Enregistrer la partie dans une base"}
+        title={base && currentId !== null ? t("game.tool.saveTitle") : t("game.tool.saveNewTitle")}
         disabled={!hasGame || saving}
         onclick={() => void save()}
       />
       <ToolButton
         icon="saveAs"
-        label="Enregistrer sous…"
-        shortcut="Ctrl+Maj+S"
-        title="Enregistrer sous : ajouter la partie à une base choisie ou nouvelle"
+        label={t("game.saveAs")}
+        shortcut={t("game.key.ctrlShiftS")}
+        title={t("game.tool.saveAsTitle")}
         disabled={!hasGame || saving}
         onclick={() => void openHeader("save")}
       />
-      <ToolButton icon="header" label="En-tête de la partie…" shortcut="Ctrl+H" disabled={!hasGame} onclick={() => void openHeader("edit")} />
-      <ToolButton icon="export" label="Exporter la partie en PGN…" disabled={!hasGame} onclick={() => void exportGame()} />
+      <ToolButton icon="header" label={t("game.header")} shortcut="Ctrl+H" disabled={!hasGame} onclick={() => void openHeader("edit")} />
+      <ToolButton icon="export" label={t("game.export")} disabled={!hasGame} onclick={() => void exportGame()} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <ToolButton icon="copy" label="Copier la partie (PGN)" shortcut="Ctrl+C" disabled={!hasGame} onclick={() => void copyGame()} />
-      <ToolButton icon="paste" label="Coller une partie (PGN)" shortcut="Ctrl+V" onclick={pasteGame} />
-      <ToolButton icon="fen" label="Copier la position (FEN)" shortcut="Ctrl+Maj+C" disabled={!hasGame} onclick={copyFen} />
+      <ToolButton icon="copy" label={t("game.copyGame")} shortcut="Ctrl+C" disabled={!hasGame} onclick={() => void copyGame()} />
+      <ToolButton icon="paste" label={t("game.pasteGame")} shortcut="Ctrl+V" onclick={pasteGame} />
+      <ToolButton icon="fen" label={t("game.copyFen")} shortcut={t("game.key.ctrlShiftC")} disabled={!hasGame} onclick={copyFen} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <ToolButton icon="flip" label="Retourner l'échiquier" shortcut="F" onclick={session.flip} />
-      <ToolButton icon="board" label="Saisir une position…" shortcut="Ctrl+E" onclick={() => (setupOpen = true)} />
+      <ToolButton icon="flip" label={t("game.flip")} shortcut="F" onclick={session.flip} />
+      <ToolButton icon="board" label={t("game.setup")} shortcut="Ctrl+E" onclick={() => (setupOpen = true)} />
       <ToolButton
         icon="findPosition"
-        label="Rechercher cette position dans la base"
-        shortcut="Ctrl+Maj+F"
+        label={t("game.searchPosition")}
+        shortcut={t("game.key.ctrlShiftF")}
         disabled={!base || !session.node}
         onclick={searchInBase}
       />
       <span class="tool-sep" aria-hidden="true"></span>
       <ToolButton
         icon="engine"
-        label="Analyser la position"
-        short="Moteur"
+        label={t("game.tool.analysePosition")}
+        short={t("game.tool.engine")}
         text="wide"
         shortcut="Alt+F2"
-        title={engineRunning ? "Arrêter le moteur" : "Lancer le moteur sur la position affichée (zone Moteur)"}
+        title={engineRunning ? t("game.tool.engineStop") : t("game.tool.engineStart")}
         pressed={engineRunning}
         onclick={toggleAnalysis}
       />
       <ToolButton
         icon="review"
-        label={reviewing ? "Analyse de la partie en cours…" : "Analyser la partie…"}
-        short="Analyser la partie"
+        label={reviewing ? t("game.tool.reviewRunning") : t("game.review.analyse")}
+        short={t("game.review.analyseShort")}
         text="wide"
-        title={reviewing ? "Analyse de la partie en cours" : "Analyser toute la partie : courbe, bilan, imprécisions, erreurs et gaffes"}
+        title={reviewing ? t("game.tool.reviewRunningTitle") : t("game.tool.reviewTitle")}
         disabled={!hasGame || reviewing || mainNodes.length < 2}
         onclick={openReviewDialog}
       />
 
-      <button class="tool push" onclick={() => (settingsOpen = true)} aria-label="Paramètres" title="Paramètres (Ctrl+,)">
+      <button class="tool push" onclick={() => (settingsOpen = true)} aria-label={t("game.tool.settings")} title={t("game.tool.settingsTitle")}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" /></svg>
       </button>
     </div>
@@ -1195,7 +1231,7 @@
           min={280}
           max={boardMax}
           defaultSize={defaults.boardWidth}
-          label="Largeur de l'échiquier"
+          label={t("game.layout.boardWidth")}
         />
       {/if}
       <div class="board" class:alone={!left && !right} style:width={left || right ? `${boardW}px` : null}>
@@ -1217,7 +1253,7 @@
           min={280}
           max={boardMax}
           defaultSize={defaults.boardWidth}
-          label="Largeur de l'échiquier"
+          label={t("game.layout.boardWidth")}
         />
         <div class="side right">
           <ZoneDock {zones} dock="right" length={topH} content={zone} />
@@ -1232,7 +1268,7 @@
         min={BOTTOM_MIN}
         max={bottomMax}
         defaultSize={260}
-        label="Hauteur des zones du bas"
+        label={t("game.layout.bottomHeight")}
       />
       <div class="bottom" style:height="{bottomH}px">
         <ZoneDock {zones} dock="bottom" length={bodyW} content={zone} />
@@ -1240,13 +1276,13 @@
     {/if}
     {#if zones.drag}
       {#if !left}
-        <div class="strip left" class:on={dropping("left")} data-drop="empty" data-dock="left">À gauche</div>
+        <div class="strip left" class:on={dropping("left")} data-drop="empty" data-dock="left">{t("game.strip.left")}</div>
       {/if}
       {#if !right}
-        <div class="strip right" class:on={dropping("right")} data-drop="empty" data-dock="right">À droite</div>
+        <div class="strip right" class:on={dropping("right")} data-drop="empty" data-dock="right">{t("game.strip.right")}</div>
       {/if}
       {#if !bottom}
-        <div class="strip bottom" class:on={dropping("bottom")} data-drop="empty" data-dock="bottom">En bas</div>
+        <div class="strip bottom" class:on={dropping("bottom")} data-drop="empty" data-dock="bottom">{t("game.strip.bottom")}</div>
       {/if}
     {/if}
   </main>
@@ -1257,21 +1293,21 @@
     </div>
   {/if}
 
-  <footer class="statusbar" aria-label="Barre d'état">
-    <span class="cell">{baseName ? baseName : session.blank ? "Partie hors base" : ""}</span>
-    <span class="cell tabular">{#if currentId !== null && baseGames}Partie {(currentId + 1).toLocaleString("fr-FR")} sur {baseGames.toLocaleString("fr-FR")}{/if}</span>
-    <span class="cell">{session.edited ? "Modifications non enregistrées" : ""}</span>
+  <footer class="statusbar" aria-label={t("game.status.label")}>
+    <span class="cell">{baseName ? baseName : session.blank ? t("game.outside") : ""}</span>
+    <span class="cell tabular">{#if currentId !== null && baseGames}{t("game.status.position", { n: currentId + 1, total: baseGames })}{/if}</span>
+    <span class="cell">{session.edited ? t("game.status.unsaved") : ""}</span>
     <span class="cell grow" aria-live="polite">{flash}</span>
   </footer>
 </div>
 
 {#snippet missingIndex()}
   <div class="missing">
-    <p>L'index des positions de « {refName || refBase} » n'est pas encore construit : il sert à l'arbre d'ouvertures et à la zone Référence.</p>
+    <p>{t("game.index.missing", { name: refName || refBase || "" })}</p>
     {#if indexPct !== null}
-      <p class="muted">Construction de l'index : {indexPct} %</p>
+      <p class="muted">{t("game.index.progress", { pct: indexPct ?? 0 })}</p>
     {:else}
-      <button class="link" onclick={buildIndex}>Construire l'index maintenant</button>
+      <button class="link" onclick={buildIndex}>{t("game.index.build")}</button>
     {/if}
   </div>
 {/snippet}
@@ -1311,8 +1347,8 @@
       error={!!error}
       notation={settings.notation}
       menuExtra={[
-        { label: "Copier la position (FEN)", shortcut: "Ctrl+Maj+C", run: copyFen },
-        { label: "Rechercher cette position dans la base", shortcut: "Ctrl+Maj+F", run: searchInBase, disabled: !base },
+        { label: t("game.copyFen"), shortcut: t("game.key.ctrlShiftC"), run: copyFen },
+        { label: t("game.searchPosition"), shortcut: t("game.key.ctrlShiftF"), run: searchInBase, disabled: !base },
       ]}
     />
   {:else if id === "engine"}
@@ -1381,7 +1417,7 @@
 <SetupDialog
   bind:open={setupOpen}
   initial={session.node?.fen}
-  onapply={(fen) => confirmThen(() => session.load(blankGame(fen, "Position saisie")))}
+  onapply={(fen) => confirmThen(() => session.load(blankGame(fen, t("game.positionEntered"))))}
 />
 
 {#if session.game}
@@ -1391,17 +1427,17 @@
     {base}
     chooseBase={headerMode === "save"}
     bases={libraryBases}
-    title={headerMode === "save" ? "Enregistrer la partie dans une base" : "En-tête de la partie"}
-    applyLabel={headerMode === "save" ? "Enregistrer" : "OK"}
+    title={headerMode === "save" ? t("game.saveToBase") : t("game.header.title")}
+    applyLabel={headerMode === "save" ? t("common.save") : t("common.ok")}
     onapply={applyHeader}
   />
 {/if}
 
-<Dialog title="Partie modifiée" bind:open={guardOpen} width="28rem" closeLabel="Annuler" closeVariant="secondary">
-  <p>Les modifications de cette partie ne sont pas enregistrées. Les enregistrer ?</p>
+<Dialog title={t("game.guard.title")} bind:open={guardOpen} width="28rem" closeLabel={t("common.cancel")} closeVariant="secondary">
+  <p>{t("game.guard.text")}</p>
   {#snippet actions()}
-    <Button variant="primary" onclick={guardSave}>Enregistrer</Button>
-    <Button onclick={guardDiscard}>Ne pas enregistrer</Button>
+    <Button variant="primary" onclick={guardSave}>{t("common.save")}</Button>
+    <Button onclick={guardDiscard}>{t("game.guard.discard")}</Button>
   {/snippet}
 </Dialog>
 
@@ -1409,33 +1445,33 @@
   <p>{saveError}</p>
 </Dialog>
 
-<Dialog title="Raccourcis clavier" bind:open={helpOpen} width="34rem">
+<Dialog title={t("game.help.shortcuts")} bind:open={helpOpen} width="34rem">
   <dl class="shortcuts">
-    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Coup précédent, coup suivant</dd>
-    <dt><kbd>↑</kbd> <kbd>↓</kbd> · <kbd>Origine</kbd> <kbd>Fin</kbd></dt><dd>Début, fin de la ligne</dd>
-    <dt><kbd>Maj</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Variante précédente, suivante au même coup</dd>
-    <dt>Molette</dt><dd>Sur l'échiquier : avancer ou reculer d'un coup</dd>
-    <dt>Menu des variantes</dt><dd>Molette ou <kbd>↑</kbd> <kbd>↓</kbd> pour choisir, <kbd>Entrée</kbd> ou <kbd>→</kbd> pour jouer, <kbd>Échap</kbd> ou <kbd>←</kbd> pour fermer</dd>
-    <dt>Clic, glisser</dt><dd>Jouer un coup (absent de la partie : variante provisoire)</dd>
-    <dt>Clic sur une case d'arrivée</dt><dd>Joue le coup si une seule pièce peut y aller ; sinon glisser vers la pièce qui s'y rend (ou la cliquer)</dd>
-    <dt>Clic droit</dt><dd>Reprendre le coup ; glisser : flèche ; <kbd>Ctrl</kbd>+clic droit : cercle</dd>
-    <dt>Clic droit sur un coup</dt><dd>Menu de la notation : signes, commentaire, variantes (promouvoir, supprimer, replier), nettoyage. Aussi <kbd>Menu</kbd> ou <kbd>Maj</kbd>+<kbd>F10</kbd></dd>
-    <dt>Triangle au début d'une variante</dt><dd>Replier la variante (seul son premier coup reste) ou la déplier</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>Commentaire après le coup affiché</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>A</kbd></dt><dd>Commentaire avant le coup affiché</dd>
-    <dt><kbd>F</kbd></dt><dd>Retourner l'échiquier</dd>
-    <dt><kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Partie précédente, suivante de la base</dd>
-    <dt><kbd>Alt</kbd>+<kbd>F2</kbd></dt><dd>Lancer l'analyse du moteur (zone Moteur ouverte au besoin), ou l'arrêter ; aussi l'interrupteur en haut à droite de la zone</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>Enregistrer la partie dans sa base (partie hors base : choisir la base)</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>S</kbd></dt><dd>Enregistrer sous : ajouter la partie à une base choisie ou nouvelle</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>H</kbd></dt><dd>En-tête de la partie (joueurs, tournoi, date, résultat…)</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>Saisir une position</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>Nouvelle partie (autre fenêtre)</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>C</kbd></dt><dd>Copier la partie (PGN, avec variantes et commentaires)</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>Ouvrir ici la partie du presse-papiers (PGN copié d'un site, de ChessBase, ou partie copiée d'une liste)</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>C</kbd></dt><dd>Copier la position (FEN)</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>W</kbd></dt><dd>Fermer la fenêtre</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>Tab</kbd> · <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Tab</kbd></dt><dd>Fenêtre suivante, précédente du programme</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>{t("game.help.backForward")}</dd>
+    <dt><kbd>↑</kbd> <kbd>↓</kbd> · <kbd>{t("game.key.home")}</kbd> <kbd>{t("game.key.end")}</kbd></dt><dd>{t("game.help.startEnd")}</dd>
+    <dt><kbd>{t("game.key.shift")}</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>{t("game.help.variations")}</dd>
+    <dt>{t("game.help.wheel")}</dt><dd>{t("game.help.wheelBoard")}</dd>
+    <dt>{t("game.help.variationMenu")}</dt><dd>{#each tParts("game.help.variationMenuText") as part, i (i)}{#if typeof part === "string"}{part}{:else}<kbd>{keyText(part.slot)}</kbd>{/if}{/each}</dd>
+    <dt>{t("game.help.clickDrag")}</dt><dd>{t("game.help.playMove")}</dd>
+    <dt>{t("game.help.targetSquare")}</dt><dd>{t("game.help.targetSquareText")}</dd>
+    <dt>{t("game.key.rightClick")}</dt><dd>{#each tParts("game.help.rightClickText") as part, i (i)}{#if typeof part === "string"}{part}{:else}<kbd>{keyText(part.slot)}</kbd>{/if}{/each}</dd>
+    <dt>{t("game.help.rightClickMove")}</dt><dd>{#each tParts("game.help.rightClickMoveText") as part, i (i)}{#if typeof part === "string"}{part}{:else}<kbd>{keyText(part.slot)}</kbd>{/if}{/each}</dd>
+    <dt>{t("game.help.triangle")}</dt><dd>{t("game.help.fold")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>{t("game.help.commentAfter")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>{t("game.key.shift")}</kbd>+<kbd>A</kbd></dt><dd>{t("game.help.commentBefore")}</dd>
+    <dt><kbd>F</kbd></dt><dd>{t("game.flip")}</dd>
+    <dt><kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>{t("game.help.prevNextGame")}</dd>
+    <dt><kbd>Alt</kbd>+<kbd>F2</kbd></dt><dd>{t("game.help.engine")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>{t("game.help.save")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>{t("game.key.shift")}</kbd>+<kbd>S</kbd></dt><dd>{t("game.help.saveAs")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>H</kbd></dt><dd>{t("game.help.header")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>{t("game.help.setup")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>{t("game.help.newGame")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>C</kbd></dt><dd>{t("game.help.copyGame")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>{t("game.help.paste")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>{t("game.key.shift")}</kbd>+<kbd>C</kbd></dt><dd>{t("game.copyFen")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>W</kbd></dt><dd>{t("game.close")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>Tab</kbd> · <kbd>Ctrl</kbd>+<kbd>{t("game.key.shift")}</kbd>+<kbd>Tab</kbd></dt><dd>{t("game.help.windows")}</dd>
   </dl>
 </Dialog>
 

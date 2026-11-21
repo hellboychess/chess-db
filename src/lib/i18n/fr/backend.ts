@@ -18,6 +18,7 @@ export const backend = {
   "backend.engine.stopped": "Le moteur s'est arrêté.",
   "backend.engine.noProgram": "Un moteur n'a pas de programme.",
   "backend.engine.unknown": "Ce moteur n'est plus dans la liste des moteurs.",
+  "backend.engine.badPosition": "Position illisible : {error}",
 
   // --- Bibliothèque des bases (library.rs) ---
   "backend.library.nameEmpty": "Donnez un nom à la base.",

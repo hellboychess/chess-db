@@ -539,7 +539,7 @@ impl Analysis {
 
     /// Analyse `fen` avec `lines` lignes, à la place de la position précédente.
     pub fn request(&self, fen: &str, lines: u32) -> Result<(), String> {
-        let pos = position_from_fen(fen).map_err(|e| format!("Position illisible : {e}"))?;
+        let pos = position_from_fen(fen).map_err(|e| crate::msg!("backend.engine.badPosition", error = e.to_string()))?;
         let mut s = lock(&self.shared);
         s.pending = Some(Request { fen: fen.to_owned(), pos, lines: lines.clamp(1, MAX_LINES) });
         if s.searching {

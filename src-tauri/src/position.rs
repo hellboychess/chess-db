@@ -78,23 +78,23 @@ pub struct CheckedPosition {
     pub warnings: Vec<String>,
 }
 
+/// Raisons du refus d'une position : un message par défaut trouvé (clés `backend.position.*`).
 fn explain(kinds: PositionErrorKinds) -> String {
     let reasons: [(PositionErrorKinds, &str); 7] = [
-        (PositionErrorKinds::EMPTY_BOARD, "l'échiquier est vide"),
-        (PositionErrorKinds::MISSING_KING, "il manque un roi"),
-        (PositionErrorKinds::TOO_MANY_KINGS, "un camp a plusieurs rois"),
-        (PositionErrorKinds::PAWNS_ON_BACKRANK, "un pion est sur la première ou la dernière rangée"),
-        (PositionErrorKinds::OPPOSITE_CHECK, "le camp qui n'a pas le trait est en échec"),
-        (PositionErrorKinds::IMPOSSIBLE_CHECK, "l'échec est impossible à obtenir"),
-        (PositionErrorKinds::TOO_MUCH_MATERIAL, "un camp a trop de pièces"),
+        (PositionErrorKinds::EMPTY_BOARD, crate::msg!("backend.position.emptyBoard")),
+        (PositionErrorKinds::MISSING_KING, crate::msg!("backend.position.missingKing")),
+        (PositionErrorKinds::TOO_MANY_KINGS, crate::msg!("backend.position.tooManyKings")),
+        (PositionErrorKinds::PAWNS_ON_BACKRANK, crate::msg!("backend.position.pawnsOnBackRank")),
+        (PositionErrorKinds::OPPOSITE_CHECK, crate::msg!("backend.position.oppositeCheck")),
+        (PositionErrorKinds::IMPOSSIBLE_CHECK, crate::msg!("backend.position.impossibleCheck")),
+        (PositionErrorKinds::TOO_MUCH_MATERIAL, crate::msg!("backend.position.tooMuchMaterial")),
     ];
     let found: Vec<&str> = reasons.iter().filter(|(k, _)| kinds.contains(*k)).map(|(_, r)| *r).collect();
     if found.is_empty() {
-        "position impossible".to_owned()
+        crate::msg!("backend.position.impossible").to_owned()
     } else {
-        let mut s = found.join(", ");
-        s[..1].make_ascii_uppercase();
-        s
+        // Chaque raison est un message, traduit par l'interface dans la liste.
+        crate::msg!("backend.position.refused", reasons = found.join(", "))
     }
 }
 
@@ -102,7 +102,7 @@ fn explain(kinds: PositionErrorKinds) -> String {
 /// passant impossibles sont retirés avec un avertissement ; les autres
 /// défauts (roi absent, pion en première rangée…) rendent la position refusée.
 pub fn check_position(fen: &str) -> Result<CheckedPosition, String> {
-    let parsed = Fen::from_ascii(fen.trim().as_bytes()).map_err(|e| format!("FEN illisible : {e}"))?;
+    let parsed = Fen::from_ascii(fen.trim().as_bytes()).map_err(|e| crate::msg!("backend.position.badFen", error = e.to_string()))?;
     let setup = parsed.into_setup();
     let mut warnings = Vec::new();
     let pos = match Chess::from_setup(setup, CastlingMode::Standard) {
@@ -114,10 +114,10 @@ pub fn check_position(fen: &str) -> Result<CheckedPosition, String> {
                 return Err(explain(kinds));
             }
             if kinds.contains(PositionErrorKinds::INVALID_CASTLING_RIGHTS) {
-                warnings.push("Droits de roque impossibles retirés.".to_owned());
+                warnings.push(crate::msg!("backend.position.castlingRemoved").to_owned());
             }
             if kinds.contains(PositionErrorKinds::INVALID_EP_SQUARE) {
-                warnings.push("Case de prise en passant impossible retirée.".to_owned());
+                warnings.push(crate::msg!("backend.position.epRemoved").to_owned());
             }
             let fixed: Result<Chess, PositionError<Chess>> =
                 err.ignore_invalid_castling_rights().or_else(PositionError::ignore_invalid_ep_square);
@@ -169,10 +169,12 @@ mod tests {
         let ok = check_position("4k3/8/8/8/8/8/8/4K3 w KQkq - 0 1").unwrap();
         assert_eq!(ok.fen, "4k3/8/8/8/8/8/8/4K3 w - - 0 1");
         assert_eq!(ok.warnings.len(), 1);
-        // Défauts bloquants : message en français.
-        assert_eq!(check_position("8/8/8/8/8/8/8/4K3 w - - 0 1").unwrap_err(), "Il manque un roi");
-        assert!(check_position("4k3/8/8/8/8/8/8/P3K3 w - - 0 1").unwrap_err().contains("pion"));
-        assert!(check_position("n'importe quoi").unwrap_err().starts_with("FEN illisible"));
+        // Défauts bloquants : message « position refusée » avec ses raisons.
+        let missing = check_position("8/8/8/8/8/8/8/4K3 w - - 0 1").unwrap_err();
+        assert!(crate::i18n::is_msg(&missing, "backend.position.refused"), "{missing}");
+        assert!(missing.contains("backend.position.missingKing"), "{missing}");
+        assert!(check_position("4k3/8/8/8/8/8/8/P3K3 w - - 0 1").unwrap_err().contains("backend.position.pawnsOnBackRank"));
+        assert!(crate::i18n::is_msg(&check_position("n'importe quoi").unwrap_err(), "backend.position.badFen"));
         assert!(check_position(START).unwrap().warnings.is_empty());
     }
 }

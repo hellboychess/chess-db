@@ -25,6 +25,7 @@ use shakmaty::uci::UciMove;
 use shakmaty::{Bitboard, Chess, Color, EnPassantMode, Position, Rank};
 
 use crate::engine::{self, EngineConfig, EngineScore};
+use crate::i18n::Lang;
 use crate::parser::annot::{self, AnnotWriter, Token, read_varint, write_varint};
 use crate::parser::movecode::{self, NULL_MOVE};
 use crate::position::{LegalMove, legal_move};
@@ -67,8 +68,8 @@ pub fn profile_nodes(profile: Profile, neural: bool) -> u64 {
 pub const MAX_SECONDS: u32 = 300;
 /// Demi-coups au plus dans la ligne du moteur ajoutée en variante.
 pub const MAX_LINE: usize = 20;
-/// Message d'une analyse arrêtée à la demande.
-pub const CANCELLED: &str = "Analyse arrêtée.";
+/// Message d'une analyse arrêtée à la demande (comparé : constante).
+pub const CANCELLED: &str = crate::msg!("backend.review.cancelled");
 
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -159,7 +160,7 @@ impl MainLine {
         let mut pos = start;
         for (i, &code) in codes.iter().enumerate() {
             positions.push(pos.clone());
-            let bad = || format!("coup illisible au demi-coup {}", i + 1);
+            let bad = || crate::msg!("backend.review.unreadableMove", ply = i + 1);
             if code == NULL_MOVE {
                 pos = movecode::play_null(&pos).ok_or_else(bad)?;
                 ucis.push("0000".to_owned());
@@ -198,14 +199,14 @@ impl MainLine {
         let mut codes = Vec::with_capacity(moves.len());
         for (i, uci) in moves.iter().enumerate() {
             if uci == "0000" {
-                pos = movecode::play_null(&pos).ok_or_else(|| format!("coup nul impossible au demi-coup {}", i + 1))?;
+                pos = movecode::play_null(&pos).ok_or_else(|| crate::msg!("backend.review.badNullMove", ply = i + 1))?;
                 codes.push(NULL_MOVE);
                 continue;
             }
             let mv = UciMove::from_ascii(uci.as_bytes())
                 .ok()
                 .and_then(|u| u.to_move(&pos).ok())
-                .ok_or_else(|| format!("coup illégal au demi-coup {} : {uci}", i + 1))?;
+                .ok_or_else(|| crate::msg!("backend.review.illegalMove", ply = i + 1, uci = uci.as_str()))?;
             codes.push(movecode::encode_move(&pos, &mv));
             pos.play_unchecked(mv);
         }
@@ -326,8 +327,8 @@ impl Runner {
             match self.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
                 Ok(line) if done(&line) => return Ok(()),
                 Ok(_) => {}
-                Err(RecvTimeoutError::Timeout) => return Err(format!("Le moteur {} ne répond pas.", self.name)),
-                Err(RecvTimeoutError::Disconnected) => return Err(format!("Le moteur {} s'est arrêté.", self.name)),
+                Err(RecvTimeoutError::Timeout) => return Err(crate::msg!("backend.review.engineTimeout", name = &self.name)),
+                Err(RecvTimeoutError::Disconnected) => return Err(crate::msg!("backend.review.engineStopped", name = &self.name)),
             }
         }
     }
@@ -364,7 +365,7 @@ impl Runner {
                     }
                 }
                 Ok(_) | Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Err(format!("Le moteur {} s'est arrêté.", self.name)),
+                Err(RecvTimeoutError::Disconnected) => return Err(crate::msg!("backend.review.engineStopped", name = &self.name)),
             }
             if !stopped && cancel.load(Ordering::Relaxed) {
                 self.send("stop");
@@ -448,11 +449,15 @@ impl Judgment {
         }
     }
 
-    pub fn word(self) -> &'static str {
-        match self {
-            Judgment::Inaccuracy => "Imprécision",
-            Judgment::Mistake => "Erreur",
-            Judgment::Blunder => "Gaffe",
+    /// Nom du jugement, dans le commentaire écrit dans la partie.
+    pub fn word(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (Judgment::Inaccuracy, Lang::Fr) => "Imprécision",
+            (Judgment::Mistake, Lang::Fr) => "Erreur",
+            (Judgment::Blunder, Lang::Fr) => "Gaffe",
+            (Judgment::Inaccuracy, Lang::En) => "Inaccuracy",
+            (Judgment::Mistake, Lang::En) => "Mistake",
+            (Judgment::Blunder, Lang::En) => "Blunder",
         }
     }
 
@@ -647,6 +652,19 @@ pub struct Review {
     pub black: PlayerReport,
 }
 
+/// Commentaire écrit dans la partie pour un coup jugé, avec le meilleur coup du
+/// moteur, dans la langue de l'interface au moment de l'analyse : c'est le contenu
+/// de la partie (comme un commentaire tapé à la main), il ne change plus ensuite.
+/// Français : « Imprécision. Cc3 était meilleur. » ; anglais, comme lichess :
+/// « Inaccuracy. Nc3 was best. »
+pub fn judgment_comment(j: Judgment, best_san: Option<&str>, lang: Lang) -> String {
+    match (best_san, lang) {
+        (Some(san), Lang::Fr) => format!("{}. {} était meilleur.", j.word(lang), french_san(san)),
+        (Some(san), Lang::En) => format!("{}. {} was best.", j.word(lang), san),
+        (None, _) => format!("{}.", j.word(lang)),
+    }
+}
+
 /// Coup en notation française (`Cc3`, `Fxe5`, `e8=D+`).
 pub fn french_san(san: &str) -> String {
     san.chars()
@@ -729,10 +747,7 @@ pub fn review(line: &MainLine, raw: &[RawPosition]) -> Review {
             {
                 p.judgment = Some(j);
                 p.line = line_moves(before, &raw[i - 1].line);
-                p.comment = Some(match p.line.first() {
-                    Some(m) => format!("{}. {} était meilleur.", j.word(), french_san(&m.san)),
-                    None => format!("{}.", j.word()),
-                });
+                p.comment = Some(judgment_comment(j, p.line.first().map(|m| m.san.as_str()), crate::i18n::ui()));
                 let report = if side == 0 { &mut white } else { &mut black };
                 match j {
                     Judgment::Inaccuracy => report.inaccuracies += 1,
@@ -1142,6 +1157,9 @@ mod tests {
         assert_eq!(french_san("e8=Q#"), "e8=D#");
         assert_eq!(french_san("O-O-O"), "O-O-O");
         assert_eq!(french_san("Kxf2"), "Rxf2");
+        assert_eq!(judgment_comment(Judgment::Mistake, Some("Nc3"), Lang::Fr), "Erreur. Cc3 était meilleur.");
+        assert_eq!(judgment_comment(Judgment::Blunder, Some("Nc3"), Lang::En), "Blunder. Nc3 was best.");
+        assert_eq!(judgment_comment(Judgment::Inaccuracy, None, Lang::En), "Inaccuracy.");
     }
 
     #[test]

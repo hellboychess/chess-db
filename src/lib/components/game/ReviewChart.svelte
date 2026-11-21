@@ -11,6 +11,7 @@
   // gaffe rouge) et le coup affiché. Un clic va au coup. Pendant l'analyse, la
   // courbe se remplit et l'en-tête montre l'avancement.
   import { formatDuration, judgmentSign, qualityLabel, reviewDate } from "$lib/review";
+  import { endText } from "$lib/chess/notation";
   import { fmt, t } from "$lib/i18n/index.svelte";
   import type { GameReviewEvent, ReviewView } from "$lib/chess/types";
 
@@ -57,7 +58,7 @@
   function evalText(i: number): string {
     const p = positions[i];
     if (!p) return "";
-    if (p.end) return p.end;
+    if (p.end) return endText(p.end);
     if (p.mate !== undefined) return `#${p.mate}`;
     const v = (p.cp ?? 0) / 100;
     return `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmt(Math.abs(v), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

@@ -44,7 +44,7 @@
   import ReviewDialog from "$lib/components/game/ReviewDialog.svelte";
   import ReviewSummary from "$lib/components/game/ReviewSummary.svelte";
   import { mainLine, matchingPlies, rememberSpeed, reviewNotes } from "$lib/review";
-  import { moveParts } from "$lib/chess/notation";
+  import { endText, moveParts } from "$lib/chess/notation";
   import {
     annotateGame,
     attachReview,
@@ -518,7 +518,7 @@
     return a.lines[0]?.score ?? null;
   });
   const evaluationLabel = $derived(
-    analysis?.end === "mat" && evaluation ? "mat" : analysis?.end === "pat" && evaluation ? "pat" : evaluation ? scoreText(evaluation) : "",
+    (analysis?.end === "mat" || analysis?.end === "pat") && evaluation ? endText(analysis.end) : evaluation ? scoreText(evaluation) : "",
   );
 
   async function loadEngines() {
@@ -676,7 +676,8 @@
       if (ev.view) reviewView = ev.view;
       if (!ev.finished) return;
       if (ev.error) {
-        if (ev.error !== "Analyse arrêtée.") showError(t("game.error.review"), ev.error);
+        // Arrêt demandé : pas une erreur (message du Rust, déjà traduit à l'arrivée).
+        if (ev.error !== t("backend.review.cancelled")) showError(t("game.error.review"), ev.error);
         reviewView = null;
         void loadReview();
       } else {

@@ -293,3 +293,20 @@ export function commentShapes(comments: string[] | undefined) {
   }
   return { arrows, circles };
 }
+
+// --- Fins de partie ---
+
+/**
+ * Codes de fin de partie envoyés par le Rust (`end` des coups légaux, de l'analyse
+ * du moteur et de l'analyse de partie) : ce sont des codes comparés par le code,
+ * restés en français ; le texte affiché vient du catalogue.
+ */
+const END_KEYS: Record<string, PlainKey> = {
+  mat: "notation.end.mate",
+  pat: "notation.end.stalemate",
+  nulle: "notation.end.draw",
+  "matériel insuffisant": "notation.end.insufficient",
+};
+
+/** Texte d'une fin de partie (`mat`, `pat`…) dans la langue en vigueur. */
+export const endText = (end: string): string => (END_KEYS[end] ? t(END_KEYS[end]) : end);

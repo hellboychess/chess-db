@@ -29,4 +29,26 @@ export const backend = {
   "backend.library.noTrash": "La corbeille n'est pas disponible ici : supprimez « {path} » à la main.",
   "backend.library.exists": "Une base ou un dossier « {name} » existe déjà dans Mes bases.",
   "backend.library.notBase": "« {path} » n'est pas une base Chess DB (fichier meta.sqlite introuvable).",
+
+  // --- Position saisie (position.rs) ---
+  "backend.position.badFen": "FEN illisible : {error}",
+  "backend.position.impossible": "Position impossible.",
+  "backend.position.refused": "Position impossible : {reasons}.",
+  "backend.position.emptyBoard": "l'échiquier est vide",
+  "backend.position.missingKing": "il manque un roi",
+  "backend.position.tooManyKings": "un camp a plusieurs rois",
+  "backend.position.pawnsOnBackRank": "un pion est sur la première ou la dernière rangée",
+  "backend.position.oppositeCheck": "le camp qui n'a pas le trait est en échec",
+  "backend.position.impossibleCheck": "l'échec est impossible à obtenir",
+  "backend.position.tooMuchMaterial": "un camp a trop de pièces",
+  "backend.position.castlingRemoved": "Droits de roque impossibles retirés.",
+  "backend.position.epRemoved": "Case de prise en passant impossible retirée.",
+
+  // --- Analyse de partie (review.rs) ---
+  "backend.review.cancelled": "Analyse arrêtée.",
+  "backend.review.unreadableMove": "coup illisible au demi-coup {ply}",
+  "backend.review.badNullMove": "coup nul impossible au demi-coup {ply}",
+  "backend.review.illegalMove": "coup illégal au demi-coup {ply} : {uci}",
+  "backend.review.engineTimeout": "Le moteur {name} ne répond pas.",
+  "backend.review.engineStopped": "Le moteur {name} s'est arrêté.",
 } as const satisfies Section<"backend">;

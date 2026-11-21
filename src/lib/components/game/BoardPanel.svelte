@@ -22,7 +22,7 @@
   import type { BoardGlyph } from "$lib/chess/glyphs";
   import { legalMoves } from "$lib/api";
   import { playSound, preloadSounds, soundOf } from "$lib/sound";
-  import { commentShapes, givesCheck, moveParts } from "$lib/chess/notation";
+  import { commentShapes, endText, givesCheck, moveParts } from "$lib/chess/notation";
   import { t } from "$lib/i18n/index.svelte";
   import { STARTING_FEN } from "$lib/chess/board";
   import type { EngineScore, GameHeader, PositionMoves } from "$lib/chess/types";
@@ -247,7 +247,7 @@
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5 4.5 8l6 4.5z" /></svg>
     </button>
     <span class="ply tabular" aria-live="polite">
-      <Signs parts={ply} />{#if position?.end && position.fen === fen}<span class="end">{" · "}{position.end}</span>{/if}
+      <Signs parts={ply} />{#if position?.end && position.fen === fen}<span class="end">{" · "}{endText(position.end)}</span>{/if}
     </span>
     <button class="nav" onclick={session.forward} disabled={session.atEnd} aria-label={t("notation.nav.next")} title={t("notation.nav.nextTitle")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 11.5 8l-6 4.5z" /></svg>

@@ -166,4 +166,8 @@ export const notation = {
   "notation.sign.equivalent": "Équivalent est",
   "notation.sign.editorial": "Remarque de la rédaction",
   "notation.sign.novelty": "Nouveauté",
+  "notation.end.mate": "mat",
+  "notation.end.stalemate": "pat",
+  "notation.end.draw": "nulle",
+  "notation.end.insufficient": "matériel insuffisant",
 } as const satisfies Section<"notation">;

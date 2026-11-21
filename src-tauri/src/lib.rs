@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod engine;
+pub mod i18n;
 pub mod library;
 pub mod parser;
 pub mod position;
@@ -133,6 +134,7 @@ pub fn run() {
             commands::suggest_names,
             commands::get_game,
             commands::set_unsaved,
+            commands::set_language,
             commands::quit_app,
             commands::save_game,
             commands::set_games_deleted,

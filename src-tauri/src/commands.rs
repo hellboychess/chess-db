@@ -37,6 +37,7 @@
 //! await invoke('copy_text', { text: pgn });
 //! await invoke('clipboard_game');
 //! await invoke('write_pgn_file', { path, pgn });
+//! await invoke('set_language', { ui: 'fr', openings: 'en' });
 //! ```
 //! Évènements : `import-progress` (voir [`ImportProgressEvent`]), `index-progress`
 //! (construction de l'index des positions, voir [`IndexProgressEvent`]), `verify-progress`
@@ -70,6 +71,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 
 use crate::engine::{self, EngineConfig, EngineInfo, Engines};
+use crate::i18n;
 use crate::review::{self, MainLine, Note, RawPosition, Review, ReviewSettings, Runner};
 use crate::storage::analyses::StoredAnalysis;
 use crate::library::{self, BaseSummary, Library, LibraryView, Location};
@@ -318,6 +320,13 @@ pub async fn open_game_window(
 #[tauri::command]
 pub async fn list_windows(app: AppHandle, window: Window) -> CmdResult<Vec<windows::WindowInfo>> {
     Ok(windows::list(&app, window.label()))
+}
+
+/// Langues choisies dans l'interface : messages et noms d'ouvertures (voir [`crate::i18n`]).
+#[tauri::command]
+pub async fn set_language(ui: i18n::Lang, openings: i18n::Lang) -> CmdResult<()> {
+    i18n::set(ui, openings);
+    Ok(())
 }
 
 /// La fenêtre a (ou n'a plus) une partie modifiée non enregistrée.

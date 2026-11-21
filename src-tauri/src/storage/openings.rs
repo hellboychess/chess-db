@@ -6,6 +6,9 @@
 //! - `data/openings/lichess_fr.tsv` : traduction française des noms lichess
 //!   (« nom anglais, nom français ») ; un nom absent reste en anglais.
 //!
+//! La langue des noms est celle reçue de l'interface ([`crate::i18n::openings`]) :
+//! en anglais, les noms lichess d'origine.
+//!
 //! L'ouverture d'une partie est la dernière position de sa ligne principale présente
 //! dans la table (calculée avec l'index des positions, voir [`super::positions`]).
 //! Les numéros d'ouvertures ne dépendent que des coups de la table : corriger un nom
@@ -19,6 +22,7 @@ use shakmaty::san::San;
 use shakmaty::zobrist::Zobrist64;
 use shakmaty::{Chess, EnPassantMode, Position};
 
+use crate::i18n::{self, Lang};
 use crate::parser::fields;
 
 const LICHESS: &str = include_str!("../../data/openings/lichess.tsv");
@@ -161,11 +165,20 @@ impl OpeningTable {
         self.get(o.id).map_or(0, |x| x.eco)
     }
 
-    /// Noms à afficher : la traduction si elle existe, sinon le nom lichess.
+    /// Noms à afficher dans la langue choisie pour les ouvertures.
     pub fn info(&self, o: GameOpening) -> OpeningInfo {
+        self.info_in(o, i18n::openings())
+    }
+
+    /// Noms à afficher dans une langue : la traduction si elle existe, sinon le nom lichess.
+    pub fn info_in(&self, o: GameOpening, lang: Lang) -> OpeningInfo {
         let Some(x) = self.get(o.id) else { return OpeningInfo::default() };
-        match self.french.get(&x.name) {
-            Some(fr) => OpeningInfo { name: fr.clone(), detail: x.name.clone() },
+        let translated = match lang {
+            Lang::Fr => self.french.get(&x.name),
+            Lang::En => None,
+        };
+        match translated {
+            Some(name) => OpeningInfo { name: name.clone(), detail: x.name.clone() },
             None => OpeningInfo { name: x.name.clone(), detail: String::new() },
         }
     }
@@ -251,11 +264,21 @@ mod tests {
     fn traduction_si_presente() {
         let t = table();
         let najdorf = recognize(line(&["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"]));
-        let info = t.info(najdorf);
+        let info = t.info_in(najdorf, Lang::Fr);
         match t.french.get("Sicilian Defense: Najdorf Variation") {
             Some(fr) => assert_eq!(info, OpeningInfo { name: fr.clone(), detail: "Sicilian Defense: Najdorf Variation".into() }),
             None => assert_eq!(info, OpeningInfo { name: "Sicilian Defense: Najdorf Variation".into(), detail: String::new() }),
         }
-        assert_eq!(t.info(GameOpening::default()), OpeningInfo::default());
+        assert_eq!(t.info_in(GameOpening::default(), Lang::Fr), OpeningInfo::default());
+    }
+
+    #[test]
+    fn noms_anglais_d_origine() {
+        let t = table();
+        let najdorf = recognize(line(&["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"]));
+        assert_eq!(
+            t.info_in(najdorf, Lang::En),
+            OpeningInfo { name: "Sicilian Defense: Najdorf Variation".into(), detail: String::new() }
+        );
     }
 }

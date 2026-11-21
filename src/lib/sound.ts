@@ -7,9 +7,11 @@
 
 import { readSoundFile } from "$lib/api";
 import { settings, type SoundKind } from "$lib/settings.svelte";
+import type { PlainKey } from "$lib/i18n/index.svelte";
 
 export const soundKinds: readonly SoundKind[] = ["move", "capture"];
-export const soundNames: Record<SoundKind, string> = { move: "Coup", capture: "Prise" };
+/** Noms des sons (clés de traduction). */
+export const soundNames: Record<SoundKind, PlainKey> = { move: "settings.sound.move", capture: "settings.sound.capture" };
 const BUILT_IN: Record<SoundKind, string> = { move: "/sounds/move.wav", capture: "/sounds/capture.wav" };
 
 let ctx: AudioContext | null = null;

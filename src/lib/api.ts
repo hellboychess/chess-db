@@ -56,6 +56,7 @@ import type {
 } from "$lib/chess/types";
 import { gamePgn } from "$lib/chess/pgn";
 import { settings } from "$lib/settings.svelte";
+import { t, type Locale } from "$lib/i18n/index.svelte";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -193,6 +194,11 @@ export async function getGame(base: string, id: number): Promise<Game> {
 export async function saveGame(base: string, id: number | null, game: Game): Promise<SavedGame> {
   if (inTauri) return invoke<SavedGame>("save_game", { base, id, pgn: gamePgn(game) });
   return (await mock()).saveGame(base, id, game);
+}
+
+/** Langues de l'interface (messages venant de Rust) et des noms d'ouvertures. */
+export async function setLanguage(ui: Locale, openings: Locale): Promise<void> {
+  if (inTauri) await invoke("set_language", { ui, openings });
 }
 
 /** La fenêtre a (ou n'a plus) une partie modifiée non enregistrée (question en quittant). */
@@ -679,12 +685,12 @@ export async function pickSoundFile(name: string): Promise<string | null> {
   if (!inTauri) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
   const path = await open({
-    title: `Choisir le son « ${name} »`,
+    title: t("sound.pickTitle", { name }),
     multiple: false,
     directory: false,
     filters: [
-      { name: "Sons", extensions: ["wav", "mp3", "ogg", "flac"] },
-      { name: "Tous les fichiers", extensions: ["*"] },
+      { name: t("sound.filterSounds"), extensions: ["wav", "mp3", "ogg", "flac"] },
+      { name: t("sound.filterAll"), extensions: ["*"] },
     ],
   });
   return typeof path === "string" ? path : null;

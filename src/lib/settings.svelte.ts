@@ -5,6 +5,7 @@
 import { isPieceSetId, type PieceSetId } from "$lib/chess/pieces";
 import type { FigurineStyle } from "$lib/chess/notation";
 import type { ReviewProfile } from "$lib/chess/types";
+import type { LanguageSetting, PlainKey } from "$lib/i18n/index.svelte";
 
 const KEY = "chess-db.settings";
 /** Ancienne clé du thème (avant l'étape 11), reprise une fois. */
@@ -16,16 +17,18 @@ export type ListDensity = "compact" | "comfortable";
 /** Notation de la fenêtre Partie : feuille de partie en colonnes, ou texte continu. */
 export type NotationStyle = "columns" | "inline";
 
-/** Vitesses de glissement des pièces, de instantané à lent (durée en ms). */
+/** Vitesses de glissement des pièces, de instantané à lent (durée en ms ; nom : clé de traduction). */
 export const pieceSpeeds = [
-  { ms: 0, name: "Instantané" },
-  { ms: 100, name: "Rapide" },
-  { ms: 180, name: "Normal" },
-  { ms: 280, name: "Assez lent" },
-  { ms: 420, name: "Lent" },
-] as const;
+  { ms: 0, name: "settings.speed.instant" },
+  { ms: 100, name: "settings.speed.fast" },
+  { ms: 180, name: "settings.speed.normal" },
+  { ms: 280, name: "settings.speed.slowish" },
+  { ms: 420, name: "settings.speed.slow" },
+] as const satisfies readonly { ms: number; name: PlainKey }[];
 
 export type Settings = {
+  /** Langue de l'interface : automatique (langue de Windows), ou une langue précise. */
+  language: LanguageSetting;
   theme: Theme;
   pieceSet: PieceSetId;
   boardColors: BoardColors;
@@ -88,14 +91,16 @@ export type SoundKind = "move" | "capture";
 /** Lignes d'analyse au plus (comme côté Rust, engine::MAX_LINES). */
 export const MAX_ENGINE_LINES = 8;
 
-export const boardColorNames: Record<BoardColors, string> = {
-  brown: "Bois",
-  blue: "Bleu",
-  green: "Vert",
-  grey: "Gris",
+/** Noms des couleurs de cases (clés de traduction). */
+export const boardColorNames: Record<BoardColors, PlainKey> = {
+  brown: "settings.board.color.brown",
+  blue: "settings.board.color.blue",
+  green: "settings.board.color.green",
+  grey: "settings.board.color.grey",
 };
 
 export const defaults: Settings = {
+  language: "auto",
   theme: "dark",
   pieceSet: "alpha",
   boardColors: "brown",
@@ -164,6 +169,7 @@ function load(): Settings {
     /* stockage indisponible ou illisible : valeurs par défaut */
   }
   return {
+    language: oneOf(raw.language, ["auto", "fr", "en"] as const, defaults.language),
     theme: oneOf(raw.theme ?? oldTheme, ["dark", "light"], defaults.theme),
     pieceSet: isPieceSetId(raw.pieceSet) ? raw.pieceSet : defaults.pieceSet,
     boardColors: oneOf(raw.boardColors, ["brown", "blue", "green", "grey"], defaults.boardColors),

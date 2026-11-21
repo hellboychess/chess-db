@@ -321,7 +321,7 @@ export async function pickSaveFile(title: string, defaultName: string): Promise<
   const path = await save({
     title,
     defaultPath: defaultName,
-    filters: [{ name: "Parties PGN", extensions: ["pgn"] }],
+    filters: [{ name: t("menus.files.filterPgn"), extensions: ["pgn"] }],
   });
   return path ?? null;
 }
@@ -525,9 +525,9 @@ export async function pickBackupSaveFile(defaultPath: string): Promise<string | 
   if (!inTauri) return defaultPath;
   const { save } = await import("@tauri-apps/plugin-dialog");
   const path = await save({
-    title: "Copie de sauvegarde de la base",
+    title: t("menus.files.backupSaveTitle"),
     defaultPath,
-    filters: [{ name: "Copie de sauvegarde Chess DB", extensions: ["cdbak"] }],
+    filters: [{ name: t("menus.files.filterBackup"), extensions: ["cdbak"] }],
   });
   return path ?? null;
 }
@@ -537,11 +537,11 @@ export async function pickBackupFile(): Promise<string | null> {
   if (!inTauri) return (await mock()).pickBackupFile();
   const { open } = await import("@tauri-apps/plugin-dialog");
   const path = await open({
-    title: "Restaurer une copie de sauvegarde",
+    title: t("menus.files.backupOpenTitle"),
     defaultPath: await backupDir(),
     multiple: false,
     directory: false,
-    filters: [{ name: "Copie de sauvegarde Chess DB", extensions: ["cdbak"] }],
+    filters: [{ name: t("menus.files.filterBackup"), extensions: ["cdbak"] }],
   });
   return typeof path === "string" ? path : null;
 }
@@ -651,12 +651,12 @@ export async function pickEngineFile(): Promise<string | null> {
   if (!inTauri) return (await mockEngine()).pickEngineFile();
   const { open } = await import("@tauri-apps/plugin-dialog");
   const path = await open({
-    title: "Ajouter un moteur UCI",
+    title: t("menus.files.engineTitle"),
     multiple: false,
     directory: false,
     filters: [
-      { name: "Programmes", extensions: ["exe"] },
-      { name: "Tous les fichiers", extensions: ["*"] },
+      { name: t("menus.files.filterPrograms"), extensions: ["exe"] },
+      { name: t("menus.files.filterAll"), extensions: ["*"] },
     ],
   });
   return typeof path === "string" ? path : null;
@@ -669,12 +669,12 @@ export async function pickPgnFile(): Promise<string | null> {
   if (!inTauri) return (await mock()).pickPgnFile();
   const { open } = await import("@tauri-apps/plugin-dialog");
   const path = await open({
-    title: "Importer un fichier PGN",
+    title: t("menus.files.importPgnTitle"),
     multiple: false,
     directory: false,
     filters: [
-      { name: "Parties PGN", extensions: ["pgn"] },
-      { name: "Tous les fichiers", extensions: ["*"] },
+      { name: t("menus.files.filterPgn"), extensions: ["pgn"] },
+      { name: t("menus.files.filterAll"), extensions: ["*"] },
     ],
   });
   return typeof path === "string" ? path : null;
@@ -698,7 +698,7 @@ export async function pickSoundFile(name: string): Promise<string | null> {
 
 /** Contenu d'un fichier son choisi par l'utilisateur. */
 export async function readSoundFile(path: string): Promise<ArrayBuffer> {
-  if (!inTauri) throw new Error("Son personnalisé indisponible dans l'aperçu.");
+  if (!inTauri) throw new Error(t("menus.sound.previewUnavailable"));
   return invoke<ArrayBuffer>("read_sound_file", { path });
 }
 

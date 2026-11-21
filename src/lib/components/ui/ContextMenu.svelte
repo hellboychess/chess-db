@@ -22,6 +22,7 @@
   // menus de la barre. ↑ ↓ d'une ligne à l'autre, ← → dans une rangée de symboles,
   // Entrée pour choisir, Échap ou un clic ailleurs pour fermer.
   import { tick } from "svelte";
+  import { t } from "$lib/i18n/index.svelte";
 
   type Props = {
     entries: ContextEntry[];
@@ -31,7 +32,7 @@
     label?: string;
     onclose: () => void;
   };
-  let { entries, x, y, label = "Menu", onclose }: Props = $props();
+  let { entries, x, y, label, onclose }: Props = $props();
 
   let menu: HTMLElement;
   let left = $state(0);
@@ -105,7 +106,7 @@
 <div
   class="context-menu"
   role="menu"
-  aria-label={label}
+  aria-label={label ?? t("menus.context.defaultLabel")}
   tabindex="-1"
   bind:this={menu}
   style:left="{left}px"

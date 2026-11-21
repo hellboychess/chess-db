@@ -3,6 +3,7 @@
   // sur le fond la ferment.
   import type { Snippet } from "svelte";
   import Button from "./Button.svelte";
+  import { t } from "$lib/i18n/index.svelte";
 
   type Props = {
     title: string;
@@ -20,7 +21,7 @@
     width = "30rem",
     children,
     actions,
-    closeLabel = "Fermer",
+    closeLabel,
     closeVariant = "primary",
   }: Props = $props();
 
@@ -46,7 +47,7 @@
     <div class="body">{@render children()}</div>
     <div class="actions">
       {@render actions?.()}
-      <Button variant={closeVariant} onclick={() => dialog.close()}>{closeLabel}</Button>
+      <Button variant={closeVariant} onclick={() => dialog.close()}>{closeLabel ?? t("common.close")}</Button>
     </div>
   </div>
 </dialog>

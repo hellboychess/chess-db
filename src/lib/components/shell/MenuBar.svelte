@@ -24,6 +24,7 @@
   // Entrée pour choisir, Échap pour sortir. Survoler un titre pendant qu'un menu
   // est ouvert ouvre celui-ci.
   import { tick } from "svelte";
+  import { t } from "$lib/i18n/index.svelte";
 
   let { menus }: { menus: Menu[] } = $props();
 
@@ -137,7 +138,7 @@
 
 <svelte:window onpointerdown={onWindowPointer} onblur={() => close(false)} />
 
-<ul class="menubar" role="menubar" aria-label="Menus" bind:this={bar}>
+<ul class="menubar" role="menubar" aria-label={t("menus.bar.label")} bind:this={bar}>
   {#each menus as menu, i (menu.label)}
     <li role="none">
       <button

@@ -1,0 +1,83 @@
+# Traduction de l'interface
+
+Module maison, sans étape de compilation : `index.svelte.ts` (fonctions), `fr.ts`
+(catalogue de référence, réuni depuis les sections de `fr/`), `en.ts` (anglais).
+Modèle complet : `src/lib/components/shell/SettingsDialog.svelte`.
+
+## Écrire un texte
+
+```svelte
+<script lang="ts">
+  import { fmt, t } from "$lib/i18n/index.svelte";
+</script>
+
+<h2>{t("home.title")}</h2>
+<Button title={t("home.delete.hint")}>{t("common.delete")}</Button>
+<p>{t("home.delete.confirm", { name: base.name })}</p>
+<p>{t("common.games", { count: base.games })}</p>   <!-- « 1 partie », « 1 234 parties » -->
+<span>{fmt(size / 1e6, { maximumFractionDigits: 1 })} Mo</span>
+```
+
+- **Tout texte visible** passe par `t()` : contenu, `title=`, `aria-label=`,
+  `placeholder=`, titres de boîtes de dialogue, menus, messages de la barre d'état,
+  titres et filtres des sélecteurs de fichiers, textes des `confirm()`.
+- **Ne pas traduire** : notation des coups, noms de tags PGN écrits dans un fichier,
+  noms propres (ChessBase, lichess, Stockfish, FigurineCB…), clés `localStorage`,
+  noms d'évènements, CSS, commentaires du code, `console.*`. Les messages d'erreur
+  qui viennent du Rust restent tels quels (étape L3). Pas touche à `src/lib/mock/`
+  (aperçu seulement) ni à `src/routes/design/` (maquettes).
+- **Unités** : « Mo », « Go », « s » font partie du texte : `t("x.size", { size: fmt(n) })`
+  avec `"{size} Mo"`, ou une clé à part (« Mo » se dit « MB » en anglais).
+- **Raccourcis clavier** affichés (« Ctrl+Maj+S ») : à traduire aussi (Maj = Shift).
+
+## Clés
+
+- Forme `section.zone.texte`, en camelCase : `home.delete.confirm`, `base.status.selected`.
+- Chaque section de `fr/` n'accepte que son préfixe (`home.`, `base.`…) : le type
+  `Section<"home">` refuse toute autre clé, donc deux sections ne peuvent pas se
+  marcher dessus.
+- `common.` : mots partagés (Annuler, Fermer, Blancs…). Les réutiliser plutôt que
+  de recréer « Annuler » dans chaque section.
+- Une phrase entière par clé, avec ses paramètres : jamais de morceaux collés
+  (`t("a") + nom + t("b")`), l'ordre des mots change d'une langue à l'autre.
+- Paramètres : `{nom}`. Le texte français décide des paramètres exigés : t()
+  refuse un appel où il en manque un ou en a un de trop.
+
+## Pluriels
+
+```ts
+"base.status.selected": { one: "{count} partie sélectionnée", other: "{count} parties sélectionnées" },
+```
+
+`count` choisit la forme (Intl.PluralRules : en français, 0 et 1 prennent « one »).
+Remplacer les `partie{n > 1 ? "s" : ""}` par un pluriel de ce genre.
+
+## Nombres et dates
+
+- `n.toLocaleString("fr-FR")` → `fmt(n)` ; avec options : `fmt(n, { maximumFractionDigits: 1 })`.
+- `date.toLocaleString("fr-FR", opts)` / `toLocaleDateString` → `fmt(date, opts)`.
+- `new Intl.Collator("fr", …)` → `collator(…)`.
+- Un nombre passé en paramètre de `t()` est écrit selon la langue automatiquement.
+
+## Réactivité (changement de langue à la volée)
+
+`t()` et `fmt()` lisent le réglage de langue : appelés dans un gabarit, un `$derived`
+ou une fonction appelée par le gabarit, le texte suit la langue sans rien faire.
+
+Piège : une **constante de module** calculée une fois (`const noms = { a: t("…") }`
+au niveau du fichier) ne changerait plus. Y ranger la **clé**, typée `PlainKey`
+(clé d'un texte sans paramètre), et traduire au moment d'afficher :
+
+```ts
+export const speedNames: Record<Speed, PlainKey> = { fast: "settings.speed.fast" };
+// gabarit : {t(speedNames[s])}
+```
+
+Même chose pour les menus construits une fois : les construire dans une fonction ou
+un `$derived`.
+
+## Anglais
+
+Pendant l'extraction (L2), `en.ts` peut ne pas avoir toutes les clés : le texte
+français s'affiche alors. À l'étape L5, il est complété et repasse au type `Catalog`,
+qui exige exactement les clés de `fr.ts`.

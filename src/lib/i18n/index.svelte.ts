@@ -21,13 +21,19 @@ export type Locale = "fr" | "en";
 /** Réglage « Langue » : automatique (langue de Windows) ou une langue précise. */
 export type LanguageSetting = "auto" | Locale;
 
-/** Texte au pluriel : forme choisie d'après `count` (catégories de Intl.PluralRules). */
-export type Plural = { readonly zero?: string; readonly one?: string; readonly two?: string; readonly few?: string; readonly many?: string; readonly other: string };
-export type Message = string | Plural;
+import type { Message, Plural } from "./types";
+export type { Message, Plural } from "./types";
+
 /** Clés du catalogue de référence (fr.ts). */
 export type Key = keyof typeof fr;
 /** Un catalogue : exactement les clés de fr.ts. */
 export type Catalog = { readonly [K in Key]: Message };
+/**
+ * Catalogue en cours de traduction : pas de clé inconnue, mais des clés peuvent
+ * manquer (le texte français s'affiche alors). Type de en.ts pendant l'extraction
+ * des textes (étape L2) ; en.ts repasse en `Catalog` à l'étape L5.
+ */
+export type PartialCatalog = Partial<Catalog>;
 
 /** Langues proposées, avec leur nom dans leur propre langue et la balise BCP 47 des formats. */
 export const locales: Record<Locale, { name: string; tag: string }> = {
@@ -37,7 +43,7 @@ export const locales: Record<Locale, { name: string; tag: string }> = {
 
 export const isLocale = (v: unknown): v is Locale => typeof v === "string" && v in locales;
 
-const catalogs: Record<Locale, Catalog> = { fr, en };
+const catalogs: Record<Locale, PartialCatalog> = { fr, en };
 
 /** Langue de Windows (celle que WebView2 annonce), si elle est proposée ; sinon l'anglais. */
 export function systemLocale(): Locale {

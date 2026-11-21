@@ -1,9 +1,10 @@
-// Catalogue anglais : mêmes clés que fr.ts (vérifié par le type Catalog).
-// Complété à l'étape L5 ; d'ici là, seuls les textes déjà extraits y figurent.
+// Catalogue anglais : les clés de fr.ts. Pendant l'extraction des textes (L2), il
+// peut en manquer (texte français affiché) ; à l'étape L5, il est complété et repasse
+// au type `Catalog`, qui exige exactement les clés de fr.ts.
 
-import type { Catalog } from "./index.svelte";
+import type { PartialCatalog } from "./index.svelte";
 
-export const en: Catalog = {
+export const en: PartialCatalog = {
   // --- Settings ---
   "settings.title": "Settings",
   "settings.language": "Language",

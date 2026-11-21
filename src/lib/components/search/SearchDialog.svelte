@@ -10,6 +10,7 @@
   import SetupDialog from "$lib/components/shell/SetupDialog.svelte";
   import NameField from "./NameField.svelte";
   import type { Cadence, EloMode, GameQuery, ResultFilter } from "$lib/chess/types";
+  import { t } from "$lib/i18n/index.svelte";
   import {
     CADENCE_LABELS,
     CADENCES,
@@ -27,7 +28,8 @@
     pliesFromMovesMax,
     pliesFromMovesMin,
     recentSearches,
-    RESULT_LABELS,
+    RESULT_ORDER,
+    resultLabel,
     type RecentSearch,
     type SearchCriteria,
   } from "$lib/search";
@@ -92,7 +94,7 @@
     const cad = c.cadences?.length ? c.cadences : CADENCES;
     for (const k of CADENCES) cadenceOn[k] = cad.includes(k);
     invert = !!c.invert;
-    position = c.position ? { fen: c.position, label: label || "position saisie" } : null;
+    position = c.position ? { fen: c.position, label: label || t("search.position.typed") } : null;
   }
 
   let wasOpen = false;
@@ -134,22 +136,22 @@
   const errors = $derived({
     date:
       parsed.dateMin === undefined || parsed.dateMax === undefined
-        ? "Date incomprise : écrivez par exemple 2015, 2015.06 ou 21/06/2015."
+        ? t("search.error.date")
         : parsed.dateMin != null && parsed.dateMax != null && parsed.dateMin > parsed.dateMax
-          ? "La première date est après la seconde."
+          ? t("search.error.dateOrder")
           : "",
     elo:
       parsed.eloMin === undefined || parsed.eloMax === undefined
-        ? "Elo : un nombre entre 0 et 4000."
+        ? t("search.error.elo")
         : parsed.eloMin != null && parsed.eloMax != null && parsed.eloMin > parsed.eloMax
-          ? "L'Elo minimum dépasse le maximum."
+          ? t("search.error.eloOrder")
           : "",
-    eco: parsed.eco === undefined ? "Code ECO incompris : écrivez par exemple B90, B9 (B90 à B99), B ou A00-E99." : "",
+    eco: parsed.eco === undefined ? t("search.error.eco") : "",
     moves:
       parsed.movesMin === undefined || parsed.movesMax === undefined
-        ? "Longueur : un nombre de coups."
+        ? t("search.error.moves")
         : parsed.movesMin != null && parsed.movesMax != null && parsed.movesMin > parsed.movesMax
-          ? "Le nombre de coups minimum dépasse le maximum."
+          ? t("search.error.movesOrder")
           : "",
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
@@ -211,74 +213,74 @@
   };
 </script>
 
-<Dialog title="Rechercher des parties" bind:open width="40rem" closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={t("search.title")} bind:open width="40rem" closeLabel={t("common.cancel")} closeVariant="secondary">
   <form id="{uid}-form" class="form" onsubmit={submit} novalidate>
     {#if recent.length}
       <div class="row">
-        <label for="{uid}-recent">Récentes</label>
+        <label for="{uid}-recent">{t("search.recent.label")}</label>
         <div class="line">
           <select id="{uid}-recent" class="grow" value="" onchange={(e) => (useRecent(Number(e.currentTarget.value)), (e.currentTarget.value = ""))}>
-            <option value="" disabled>Reprendre une recherche récente…</option>
+            <option value="" disabled>{t("search.recent.select")}</option>
             {#each recent as r, i (i)}
               <option value={i}>{describe(r.criteria, r.positionLabel).join(" · ")}</option>
             {/each}
           </select>
-          <button type="button" class="link" onclick={() => (forgetSearches(), (recent = []))}>Oublier</button>
+          <button type="button" class="link" onclick={() => (forgetSearches(), (recent = []))}>{t("search.recent.forget")}</button>
         </div>
       </div>
     {/if}
 
     <div class="row">
-      <label for="{uid}-white">{ignoreColors ? "Joueur" : "Blancs"}</label>
-      <NameField {base} kind="player" id="{uid}-white" bind:value={white} placeholder="Nom ou morceau de nom" />
+      <label for="{uid}-white">{ignoreColors ? t("search.player") : t("common.white")}</label>
+      <NameField {base} kind="player" id="{uid}-white" bind:value={white} placeholder={t("search.name.placeholder")} />
     </div>
     <div class="row">
-      <label for="{uid}-black">{ignoreColors ? "Adversaire" : "Noirs"}</label>
-      <NameField {base} kind="player" id="{uid}-black" bind:value={black} placeholder="Nom ou morceau de nom" />
+      <label for="{uid}-black">{ignoreColors ? t("search.opponent") : t("common.black")}</label>
+      <NameField {base} kind="player" id="{uid}-black" bind:value={black} placeholder={t("search.name.placeholder")} />
     </div>
     <div class="row">
       <span></span>
-      <label class="check"><input type="checkbox" bind:checked={ignoreColors} /> Ignorer les couleurs (chaque joueur avec les Blancs ou les Noirs)</label>
+      <label class="check"><input type="checkbox" bind:checked={ignoreColors} /> {t("search.ignoreColors")}</label>
     </div>
     <div class="row">
-      <label for="{uid}-event">Tournoi</label>
+      <label for="{uid}-event">{t("search.field.event")}</label>
       <NameField {base} kind="event" id="{uid}-event" bind:value={event} />
     </div>
     <div class="row">
-      <label for="{uid}-site">Lieu</label>
+      <label for="{uid}-site">{t("search.field.site")}</label>
       <NameField {base} kind="site" id="{uid}-site" bind:value={site} />
     </div>
 
     <div class="row">
-      <label for="{uid}-result">Résultat</label>
+      <label for="{uid}-result">{t("search.field.result")}</label>
       <select id="{uid}-result" bind:value={result}>
-        <option value="">Tous</option>
-        {#each Object.entries(RESULT_LABELS) as [v, label] (v)}
-          <option value={v}>{label}</option>
+        <option value="">{t("search.result.all")}</option>
+        {#each RESULT_ORDER as v (v)}
+          <option value={v}>{resultLabel(v)}</option>
         {/each}
       </select>
     </div>
 
     <div class="row">
-      <label for="{uid}-date">Dates</label>
+      <label for="{uid}-date">{t("search.field.dates")}</label>
       <div class="line">
-        <input id="{uid}-date" class="short" type="text" bind:value={dateFrom} placeholder="depuis" aria-label="Depuis la date" aria-invalid={submitted && !!errors.date} />
-        <span class="muted">à</span>
-        <input class="short" type="text" bind:value={dateTo} placeholder="jusqu'à" aria-label="Jusqu'à la date" aria-invalid={submitted && !!errors.date} />
-        <span class="hint muted">2015, 2015.06 ou 21/06/2015</span>
+        <input id="{uid}-date" class="short" type="text" bind:value={dateFrom} placeholder={t("search.date.from")} aria-label={t("search.date.fromAria")} aria-invalid={submitted && !!errors.date} />
+        <span class="muted">{t("search.field.to")}</span>
+        <input class="short" type="text" bind:value={dateTo} placeholder={t("search.date.to")} aria-label={t("search.date.toAria")} aria-invalid={submitted && !!errors.date} />
+        <span class="hint muted">{t("search.date.hint")}</span>
       </div>
     </div>
     {#if submitted && errors.date}<p class="error">{errors.date}</p>{/if}
 
     <div class="row">
-      <label for="{uid}-elo">Elo</label>
+      <label for="{uid}-elo">{t("search.field.elo")}</label>
       <div class="line">
-        <input id="{uid}-elo" class="num" type="text" inputmode="numeric" bind:value={eloMin} placeholder="min." aria-label="Elo minimum" aria-invalid={submitted && !!errors.elo} />
-        <span class="muted">à</span>
-        <input class="num" type="text" inputmode="numeric" bind:value={eloMax} placeholder="max." aria-label="Elo maximum" aria-invalid={submitted && !!errors.elo} />
-        <select bind:value={eloMode} aria-label="Elo de qui">
+        <input id="{uid}-elo" class="num" type="text" inputmode="numeric" bind:value={eloMin} placeholder={t("search.placeholder.min")} aria-label={t("search.field.eloMinAria")} aria-invalid={submitted && !!errors.elo} />
+        <span class="muted">{t("search.field.to")}</span>
+        <input class="num" type="text" inputmode="numeric" bind:value={eloMax} placeholder={t("search.placeholder.max")} aria-label={t("search.field.eloMaxAria")} aria-invalid={submitted && !!errors.elo} />
+        <select bind:value={eloMode} aria-label={t("search.field.eloWhose")}>
           {#each Object.entries(ELO_MODE_LABELS) as [v, label] (v)}
-            <option value={v}>{label}</option>
+            <option value={v}>{t(label)}</option>
           {/each}
         </select>
       </div>
@@ -286,17 +288,17 @@
     {#if submitted && errors.elo}<p class="error">{errors.elo}</p>{/if}
 
     <div class="row">
-      <label for="{uid}-eco">ECO</label>
+      <label for="{uid}-eco">{t("search.field.eco")}</label>
       <div class="line eco">
         <input id="{uid}-eco" class="short" type="text" bind:value={eco} placeholder="B90–B99" aria-invalid={submitted && !!errors.eco} spellcheck="false" />
-        <button type="button" class="picker" aria-expanded={ecoOpen} aria-controls="{uid}-eco-grid" onclick={() => (ecoOpen = !ecoOpen)} title="Choisir une famille de codes">Choisir ▾</button>
-        <span class="hint muted">code du tag, sinon déduit des coups</span>
+        <button type="button" class="picker" aria-expanded={ecoOpen} aria-controls="{uid}-eco-grid" onclick={() => (ecoOpen = !ecoOpen)} title={t("search.eco.pickTitle")}>{t("search.eco.pick")}</button>
+        <span class="hint muted">{t("search.eco.hint")}</span>
         {#if ecoOpen}
-          <div class="eco-grid" id="{uid}-eco-grid" role="group" aria-label="Codes ECO">
+          <div class="eco-grid" id="{uid}-eco-grid" role="group" aria-label={t("search.eco.gridLabel")}>
             {#each LETTERS as letter (letter)}
-              <button type="button" class="letter" onclick={() => pickEco(letter, null)} title="{letter}00 à {letter}99">{letter}</button>
-              {#each Array.from({ length: 10 }, (_, t) => t) as t (t)}
-                <button type="button" class:on={ecoSelected(letter, t)} onclick={() => pickEco(letter, t)} title="{letter}{t}0 à {letter}{t}9">{letter}{t}</button>
+              <button type="button" class="letter" onclick={() => pickEco(letter, null)} title={t("search.eco.range", { from: `${letter}00`, to: `${letter}99` })}>{letter}</button>
+              {#each Array.from({ length: 10 }, (_, d) => d) as d (d)}
+                <button type="button" class:on={ecoSelected(letter, d)} onclick={() => pickEco(letter, d)} title={t("search.eco.range", { from: `${letter}${d}0`, to: `${letter}${d}9` })}>{letter}{d}</button>
               {/each}
             {/each}
           </div>
@@ -306,69 +308,69 @@
     {#if submitted && errors.eco}<p class="error">{errors.eco}</p>{/if}
 
     <div class="row">
-      <label for="{uid}-moves">Longueur</label>
+      <label for="{uid}-moves">{t("search.field.moves")}</label>
       <div class="line">
-        <input id="{uid}-moves" class="num" type="text" inputmode="numeric" bind:value={movesMin} placeholder="min." aria-label="Coups minimum" aria-invalid={submitted && !!errors.moves} />
-        <span class="muted">à</span>
-        <input class="num" type="text" inputmode="numeric" bind:value={movesMax} placeholder="max." aria-label="Coups maximum" aria-invalid={submitted && !!errors.moves} />
-        <span class="muted">coups</span>
+        <input id="{uid}-moves" class="num" type="text" inputmode="numeric" bind:value={movesMin} placeholder={t("search.placeholder.min")} aria-label={t("search.field.movesMinAria")} aria-invalid={submitted && !!errors.moves} />
+        <span class="muted">{t("search.field.to")}</span>
+        <input class="num" type="text" inputmode="numeric" bind:value={movesMax} placeholder={t("search.placeholder.max")} aria-label={t("search.field.movesMaxAria")} aria-invalid={submitted && !!errors.moves} />
+        <span class="muted">{t("search.unit.moves")}</span>
       </div>
     </div>
     {#if submitted && errors.moves}<p class="error">{errors.moves}</p>{/if}
 
     <div class="row">
-      <span class="label">Cadence</span>
+      <span class="label">{t("search.field.cadence")}</span>
       <div class="line">
         {#each CADENCES as k (k)}
-          <label class="check" title={cadenceOn[k] && cadenceCount === 1 ? "Au moins une cadence reste cochée" : undefined}>
-            <input type="checkbox" bind:checked={cadenceOn[k]} disabled={cadenceOn[k] && cadenceCount === 1} /> {CADENCE_LABELS[k]}
+          <label class="check" title={cadenceOn[k] && cadenceCount === 1 ? t("search.cadence.keepOne") : undefined}>
+            <input type="checkbox" bind:checked={cadenceOn[k]} disabled={cadenceOn[k] && cadenceCount === 1} /> {t(CADENCE_LABELS[k])}
           </label>
         {/each}
       </div>
     </div>
 
     <div class="row">
-      <span class="label">Position</span>
+      <span class="label">{t("search.field.position")}</span>
       <div class="line">
-        <span class="position grow" title={position ? "Parties qui atteignent cette position (60 premiers demi-coups), transpositions comprises" : ""}>
-          {#if position}<strong>{position.label}</strong>{:else}<span class="muted">aucune</span>{/if}
+        <span class="position grow" title={position ? t("search.position.hint") : ""}>
+          {#if position}<strong>{position.label}</strong>{:else}<span class="muted">{t("search.position.none")}</span>{/if}
         </span>
         {#if previewPosition}
-          <Button compact variant="ghost" onclick={() => (position = { ...previewPosition! })} title="La position affichée dans l'aperçu : {previewPosition.label}">Aperçu</Button>
+          <Button compact variant="ghost" onclick={() => (position = { ...previewPosition! })} title={t("search.position.previewTitle", { label: previewPosition.label })}>{t("search.position.preview")}</Button>
         {/if}
-        <Button compact variant="ghost" onclick={() => (setupOpen = true)}>Saisir…</Button>
+        <Button compact variant="ghost" onclick={() => (setupOpen = true)}>{t("search.position.set")}</Button>
         {#if position}
-          <Button compact variant="ghost" onclick={() => (position = null)}>Retirer</Button>
+          <Button compact variant="ghost" onclick={() => (position = null)}>{t("search.position.remove")}</Button>
         {/if}
       </div>
     </div>
 
     <div class="row">
       <span></span>
-      <label class="check"><input type="checkbox" bind:checked={annotated} /> Parties annotées seulement (variantes, commentaires ou symboles)</label>
+      <label class="check"><input type="checkbox" bind:checked={annotated} /> {t("search.annotated")}</label>
     </div>
 
     <div class="row">
       <span></span>
-      <label class="check" title="Montre toutes les parties sauf celles qui répondent aux critères"><input type="checkbox" bind:checked={invert} /> Masquer les parties trouvées</label>
+      <label class="check" title={t("search.invert.hint")}><input type="checkbox" bind:checked={invert} /> {t("search.invert")}</label>
     </div>
 
     <div class="row foot">
       <span></span>
-      <button type="button" class="link" onclick={clear}>Effacer tous les critères</button>
+      <button type="button" class="link" onclick={clear}>{t("search.clear")}</button>
     </div>
   </form>
   {#snippet actions()}
-    <Button variant="primary" type="submit" form="{uid}-form">Rechercher</Button>
+    <Button variant="primary" type="submit" form="{uid}-form">{t("common.search")}</Button>
   {/snippet}
 </Dialog>
 
 <SetupDialog
   bind:open={setupOpen}
   initial={position?.fen ?? previewPosition?.fen}
-  title="Position à rechercher"
-  applyLabel="Choisir"
-  onapply={(fen) => (position = { fen, label: "position saisie" })}
+  title={t("search.position.dialogTitle")}
+  applyLabel={t("search.position.apply")}
+  onapply={(fen) => (position = { fen, label: t("search.position.typed") })}
 />
 
 <style>

@@ -96,16 +96,16 @@ pub fn summary(dir: &Path, location: Location) -> BaseSummary {
 pub fn check_name(name: &str) -> Result<&str, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Donnez un nom à la base.".into());
+        return Err(crate::msg!("backend.library.nameEmpty").into());
     }
     if name.chars().count() > 100 {
-        return Err("Le nom est trop long (100 caractères au plus).".into());
+        return Err(crate::msg!("backend.library.nameTooLong", max = 100u32));
     }
     if let Some(c) = name.chars().find(|c| r#"\/:*?"<>|"#.contains(*c) || c.is_control()) {
-        return Err(format!("Le caractère « {c} » n'est pas permis dans un nom de base."));
+        return Err(crate::msg!("backend.library.nameChar", char = c.to_string()));
     }
     if name.ends_with('.') || name == ".." {
-        return Err("Le nom ne peut pas finir par un point.".into());
+        return Err(crate::msg!("backend.library.nameDot").into());
     }
     Ok(name)
 }
@@ -141,17 +141,17 @@ pub fn move_to_trash(dir: &Path) -> Result<(), String> {
     op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING) as _;
     let code = unsafe { SHFileOperationW(&mut op) };
     if op.fAnyOperationsAborted != 0 {
-        return Err("Suppression annulée.".into());
+        return Err(crate::msg!("backend.library.trashCancelled").into());
     }
     if code != 0 {
-        return Err(format!("Impossible de mettre « {} » dans la corbeille (code {code}).", dir.display()));
+        return Err(crate::msg!("backend.library.trashFailed", path = dir.display().to_string(), code = code as i64));
     }
     Ok(())
 }
 
 #[cfg(not(windows))]
 pub fn move_to_trash(dir: &Path) -> Result<(), String> {
-    Err(format!("La corbeille n'est pas disponible ici : supprimez « {} » à la main.", dir.display()))
+    Err(crate::msg!("backend.library.noTrash", path = dir.display().to_string()))
 }
 
 impl Library {
@@ -239,19 +239,16 @@ impl Library {
         let name = check_name(name)?;
         let dir = self.my_bases_dir.join(name);
         if dir.exists() {
-            return Err(format!("Une base ou un dossier « {name} » existe déjà dans Mes bases."));
+            return Err(crate::msg!("backend.library.exists", name = name));
         }
-        fs::create_dir_all(&dir).map_err(|e| format!("Impossible de créer « {} » : {e}", dir.display()))?;
+        fs::create_dir_all(&dir).map_err(|e| crate::msg!("backend.io.createDir", path = dir.display().to_string(), error = e.to_string()))?;
         Ok(dir)
     }
 
     /// Ajoute à la liste une base située hors de « Mes bases ».
     pub fn add(&mut self, dir: &Path) -> Result<(), String> {
         if !is_base(dir) {
-            return Err(format!(
-                "« {} » n'est pas une base Chess DB (fichier meta.sqlite introuvable).",
-                dir.display()
-            ));
+            return Err(crate::msg!("backend.library.notBase", path = dir.display().to_string()));
         }
         if self.location_of(dir) == Location::Added && !self.added.iter().any(|p| p == dir) {
             self.added.push(dir.to_path_buf());
@@ -304,7 +301,7 @@ mod tests {
         make_base(&a, None);
         let b = lib.new_base_dir("alpha").unwrap();
         make_base(&b, Some("Alpha, avec un nom"));
-        assert!(lib.new_base_dir("Zeta").unwrap_err().contains("existe déjà"));
+        assert!(crate::i18n::is_msg(&lib.new_base_dir("Zeta").unwrap_err(), "backend.library.exists"));
         // Un dossier qui n'est pas une base est ignoré.
         fs::create_dir_all(mine.join("divers")).unwrap();
 

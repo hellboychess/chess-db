@@ -3,7 +3,7 @@
 // pour pouvoir développer et vérifier l'interface sans le backend. Dans
 // l'aperçu, les « fenêtres » sont des pages du même onglet (/, /base, /game).
 
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { goto } from "$app/navigation";
 import type {
   AnalysisEvent,
@@ -56,9 +56,23 @@ import type {
 } from "$lib/chess/types";
 import { gamePgn } from "$lib/chess/pgn";
 import { settings } from "$lib/settings.svelte";
-import { t, type Locale } from "$lib/i18n/index.svelte";
+import { BackendError, t, translateBackend, type Locale } from "$lib/i18n/index.svelte";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/**
+ * Commande Tauri. Les messages du Rust (clé + paramètres, voir src-tauri/src/i18n.rs)
+ * sont traduits à l'arrivée, dans la réponse comme dans l'erreur (BackendError).
+ */
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  let result: T;
+  try {
+    result = await tauriInvoke<T>(cmd, args);
+  } catch (e) {
+    throw new BackendError(e);
+  }
+  return translateBackend(result);
+}
 
 const mock = () => import("$lib/mock/database");
 
@@ -154,7 +168,7 @@ export async function focusWindow(label: string): Promise<void> {
 async function on<T>(event: string, handler: (payload: T) => void): Promise<() => void> {
   if (!inTauri) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
-  return listen<T>(event, (e) => handler(e.payload));
+  return listen<T>(event, (e) => handler(translateBackend(e.payload)));
 }
 
 /** La liste des bases a changé (création, ajout, retrait, import, ouverture). */
@@ -637,7 +651,7 @@ export async function onEngineAnalysis(handler: (ev: AnalysisEvent) => void): Pr
   if (!inTauri) return (await mockEngine()).onEngineAnalysis(handler);
   const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   // Évènement adressé à cette seule fenêtre.
-  return getCurrentWebviewWindow().listen<AnalysisEvent>("engine-analysis", (e) => handler(e.payload));
+  return getCurrentWebviewWindow().listen<AnalysisEvent>("engine-analysis", (e) => handler(translateBackend(e.payload)));
 }
 
 /** La liste des moteurs a changé (dans n'importe quelle fenêtre). */
@@ -730,7 +744,7 @@ export async function importPgn(
   if (!inTauri) return (await mock()).importPgn(base, path, onProgress);
   const { listen } = await import("@tauri-apps/api/event");
   const stop = await listen<ImportProgress & { base: string }>("import-progress", (e) => {
-    if (e.payload.base === base) onProgress(e.payload);
+    if (e.payload.base === base) onProgress(translateBackend(e.payload));
   });
   try {
     return await invoke<ImportReport>("import_pgn", { base, path, index });
@@ -813,7 +827,7 @@ export async function startBaseReview(
 async function windowListen<T>(event: string, handler: (p: T) => void): Promise<() => void> {
   const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   // Évènement adressé à cette seule fenêtre.
-  return getCurrentWebviewWindow().listen<T>(event, (e) => handler(e.payload));
+  return getCurrentWebviewWindow().listen<T>(event, (e) => handler(translateBackend(e.payload)));
 }
 
 /** Progression et résultat de l'analyse de la partie de cette fenêtre. */

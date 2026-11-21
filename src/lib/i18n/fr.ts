@@ -13,6 +13,7 @@ import { game } from "./fr/game";
 import { notation } from "./fr/notation";
 import { engine } from "./fr/engine";
 import { review } from "./fr/review";
+import { backend } from "./fr/backend";
 
 export const fr = {
   ...common,
@@ -27,4 +28,5 @@ export const fr = {
   ...notation,
   ...engine,
   ...review,
+  ...backend,
 } as const;

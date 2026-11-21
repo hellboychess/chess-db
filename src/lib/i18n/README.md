@@ -79,6 +79,20 @@ export const speedNames: Record<Speed, PlainKey> = { fast: "settings.speed.fast"
 Même chose pour les menus construits une fois : les construire dans une fonction ou
 un `$derived`.
 
+## Messages venant du Rust
+
+Le Rust n'écrit pas de phrases : `crate::msg!("backend.engine.notFound", path = p)`
+produit une chaîne JSON `{"$msg":"backend.engine.notFound","path":"…"}` (voir
+`src-tauri/src/i18n.rs`). `api.ts` traduit toute chaîne de cette forme à son arrivée
+(réponses, erreurs, évènements), même au milieu d'un texte ou en paramètre d'un autre
+message. Les textes sont dans la section `fr/backend.ts`. Un message encore écrit en
+français dans le Rust s'affiche tel quel.
+
+- Sans paramètre, `msg!("backend.x")` est une constante `&'static str` (comparable).
+- Un nombre passé tel quel (`count = n`) est écrit selon la langue par l'interface.
+- Une erreur venue d'ailleurs (système, autre étape) : paramètre `error = e.to_string()`.
+- Tests Rust : `crate::i18n::is_msg(&err, "backend.x")` plutôt que `contains("texte")`.
+
 ## Anglais
 
 Pendant l'extraction (L2), `en.ts` peut ne pas avoir toutes les clés : le texte

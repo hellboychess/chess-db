@@ -164,3 +164,94 @@ export function tParts<K extends Key>(key: K, params?: Partial<Record<ParamsOf<K
   if (last < text.length) parts.push(text.slice(last));
   return parts;
 }
+
+// --- Messages venant du Rust ---
+//
+// Le Rust envoie une clé de la section `backend.` et ses paramètres, encodés en
+// JSON dans une chaîne : {"$msg":"backend.engine.notFound","path":"…"} (voir
+// src-tauri/src/i18n.rs). api.ts traduit ces chaînes à leur arrivée (réponses,
+// erreurs, évènements) avec backendText / translateBackend.
+
+const MSG_MARK = '{"$msg"';
+
+/** Fin de l'objet JSON qui commence à `start` (accolade fermante comprise), ou -1. */
+function jsonEnd(text: string, start: number): number {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (c === "\\") i++;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+/** Texte d'un message décodé : clé connue → traduction ; sinon la clé et ses paramètres. */
+function decoded(obj: Record<string, unknown>): string {
+  const key = String(obj.$msg);
+  const params: Params = {};
+  for (const [name, v] of Object.entries(obj)) {
+    if (name === "$msg") continue;
+    params[name] = typeof v === "number" ? v : backendText(String(v));
+  }
+  const lang = locale();
+  const message = (catalogs[lang] as Record<string, Message | undefined>)[key] ?? (fr as Record<string, Message>)[key];
+  if (message === undefined) {
+    const rest = Object.entries(params).map(([k, v]) => `${k}=${v}`).join(", ");
+    return rest ? `${key} (${rest})` : key;
+  }
+  return format(message, params, lang);
+}
+
+/**
+ * Texte venant du Rust, traduit : chaque message {"$msg":…} qu'il contient (seul,
+ * au milieu d'un texte, ou en paramètre d'un autre) est remplacé par sa traduction.
+ * Un texte sans message est rendu tel quel (ancien message écrit en français).
+ */
+export function backendText(text: string): string {
+  if (!text.includes(MSG_MARK)) return text;
+  let out = "";
+  let from = 0;
+  for (let i = text.indexOf(MSG_MARK); i !== -1; i = text.indexOf(MSG_MARK, from)) {
+    const end = jsonEnd(text, i);
+    if (end === -1) break;
+    let replacement: string;
+    try {
+      replacement = decoded(JSON.parse(text.slice(i, end)));
+    } catch {
+      replacement = text.slice(i, end);
+    }
+    out += text.slice(from, i) + replacement;
+    from = end;
+  }
+  return out + text.slice(from);
+}
+
+/** Traduit tous les messages du Rust d'une valeur reçue (objets et tableaux parcourus). */
+export function translateBackend<T>(value: T): T {
+  if (typeof value === "string") return (value.includes(MSG_MARK) ? backendText(value) : value) as T;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) value[i] = translateBackend(value[i]);
+    return value;
+  }
+  if (value && typeof value === "object" && !(value instanceof ArrayBuffer) && !ArrayBuffer.isView(value)) {
+    const obj = value as Record<string, unknown>;
+    for (const k of Object.keys(obj)) obj[k] = translateBackend(obj[k]);
+  }
+  return value;
+}
+
+/**
+ * Erreur venant du Rust, traduite. Son nom est vide : `String(e)` et `e.message`
+ * donnent tous deux le texte, comme pour les erreurs texte d'avant.
+ */
+export class BackendError extends Error {
+  constructor(raw: unknown) {
+    super(typeof raw === "string" ? backendText(raw) : raw instanceof Error ? backendText(raw.message) : backendText(String(raw)));
+    this.name = "";
+  }
+}

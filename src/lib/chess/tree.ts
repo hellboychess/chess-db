@@ -39,6 +39,13 @@ export function mainBlocks(nodes: MoveNode[]): MainBlock[] {
   let row: Extract<MainBlock, { kind: "row" }> | null = null;
   for (const n of lineFrom(nodes, 0).slice(1)) {
     const node = nodes[n];
+    // Commentaire « avant le coup » (après des variantes, ou importé tel quel) : il s'imprime
+    // après les variantes du coup précédent, et le coup repart sur une nouvelle ligne.
+    const before = visibleComments(node.commentsBefore);
+    if (before.length) {
+      out.push({ kind: "break", after: node.parent ?? 0, comments: before, variations: [] });
+      row = null;
+    }
     if (node.white || !row || row.black !== null || row.white === null) {
       row = { kind: "row", number: node.number, white: null, black: null };
       out.push(row);

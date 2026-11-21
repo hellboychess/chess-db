@@ -7,7 +7,7 @@
 
 import { readSoundFile } from "$lib/api";
 import { settings, type SoundKind } from "$lib/settings.svelte";
-import type { PlainKey } from "$lib/i18n/index.svelte";
+import { t, type PlainKey } from "$lib/i18n/index.svelte";
 
 export const soundKinds: readonly SoundKind[] = ["move", "capture"];
 /** Noms des sons (clés de traduction). */
@@ -29,12 +29,12 @@ function context(): AudioContext | null {
 /** Décode le son `file` ("" : le son intégré de `kind`). Lève une erreur si le fichier est illisible. */
 export async function decodeSound(kind: SoundKind, file: string): Promise<AudioBuffer> {
   const ac = context();
-  if (!ac) throw new Error("Le son n'est pas disponible dans cette fenêtre.");
+  if (!ac) throw new Error(t("settings.sound.unavailable"));
   const bytes = file ? await readSoundFile(file) : await (await fetch(BUILT_IN[kind])).arrayBuffer();
   try {
     return await ac.decodeAudioData(bytes);
   } catch {
-    throw new Error("Ce fichier n'est pas un son lisible (formats acceptés : WAV, MP3, OGG, FLAC).");
+    throw new Error(t("settings.sound.unreadable"));
   }
 }
 

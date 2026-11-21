@@ -48,6 +48,8 @@ export const settings = {
   "settings.sound.try": "Essayer",
   "settings.sound.choose": "Choisir…",
   "settings.sound.useBuiltIn": "Son intégré",
+  "settings.sound.unavailable": "Le son n'est pas disponible dans cette fenêtre.",
+  "settings.sound.unreadable": "Ce fichier n'est pas un son lisible (formats acceptés : WAV, MP3, OGG, FLAC).",
   "settings.navigation": "Navigation",
   "settings.navigation.variationMenu": "Choisir la variante en avançant (molette, →)",
   "settings.list": "Liste des parties",

@@ -98,6 +98,10 @@
   // --- Base affichée ---
   let base = $state("");
   let info = $state<DatabaseInfo | null>(null);
+  // Titre de la fenêtre : nom de la base et nombre de parties, dans la langue en vigueur.
+  $effect(() => {
+    if (info) setWindowTitle(`${info.name} — ${t("common.games", { count: info.games })}`);
+  });
   let infoError = $state("");
   let query = $state<GameQuery>({
     player: "",
@@ -123,7 +127,6 @@
     try {
       info = await getDatabaseInfo(base);
       infoError = "";
-      setWindowTitle(`${info.name} — ${t("common.games", { count: info.games })}`);
     } catch (e) {
       infoError = String(e);
     }

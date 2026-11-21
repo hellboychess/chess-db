@@ -51,6 +51,8 @@ export const en: PartialCatalog = {
   "settings.sound.try": "Play",
   "settings.sound.choose": "Choose…",
   "settings.sound.useBuiltIn": "Built-in sound",
+  "settings.sound.unavailable": "Sound is not available in this window.",
+  "settings.sound.unreadable": "This file is not a readable sound (accepted formats: WAV, MP3, OGG, FLAC).",
   "settings.navigation": "Navigation",
   "settings.navigation.variationMenu": "Choose the variation when moving forward (wheel, →)",
   "settings.list": "Game list",

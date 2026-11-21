@@ -14,6 +14,8 @@ import { notation } from "./fr/notation";
 import { engine } from "./fr/engine";
 import { review } from "./fr/review";
 import { backend } from "./fr/backend";
+import { backend_commands } from "./fr/backend-commands";
+import { backend_storage } from "./fr/backend-storage";
 
 export const fr = {
   ...common,
@@ -29,4 +31,6 @@ export const fr = {
   ...engine,
   ...review,
   ...backend,
+  ...backend_commands,
+  ...backend_storage,
 } as const;

@@ -94,21 +94,44 @@ CREATE TABLE IF NOT EXISTS analyses (game_id INTEGER PRIMARY KEY, fingerprint IN
 /// au lieu d'alourdir chaque ouverture de la base.
 pub const MAX_TRACKED_GAMES: usize = 2000;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum DbError {
-    #[error("erreur d'E/S : {0}")]
-    Io(#[from] io::Error),
-    #[error("erreur SQLite : {0}")]
-    Sqlite(#[from] rusqlite::Error),
-    #[error("base corrompue : {0}")]
+    Io(io::Error),
+    Sqlite(rusqlite::Error),
+    /// Détail technique de la corruption, déjà un message (voir `crate::msg!`).
     Corrupt(String),
-    #[error("partie introuvable : n° {0}")]
     NotFound(u64),
-    #[error("base au format {0}, ancien : réimportez vos fichiers PGN dans une nouvelle base (format {FORMAT_VERSION})")]
     OldFormat(String),
-    /// Partie refusée à l'enregistrement (PGN illisible, coup illégal…).
-    #[error("{0}")]
+    /// Partie refusée à l'enregistrement (PGN illisible, coup illégal…) : message.
     Invalid(String),
+}
+
+// Messages affichés par l'interface : clés `backend.db.*` (voir i18n.rs).
+impl std::fmt::Display for DbError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&match self {
+            DbError::Io(e) => crate::msg!("backend.db.io", error = e.to_string()),
+            DbError::Sqlite(e) => crate::msg!("backend.db.sqlite", error = e.to_string()),
+            DbError::Corrupt(detail) => crate::msg!("backend.db.corrupt", detail = detail),
+            DbError::NotFound(id) => crate::msg!("backend.db.notFound", id = *id),
+            DbError::OldFormat(v) => crate::msg!("backend.db.oldFormat", format = v, version = FORMAT_VERSION),
+            DbError::Invalid(message) => message.clone(),
+        })
+    }
+}
+
+impl std::error::Error for DbError {}
+
+impl From<io::Error> for DbError {
+    fn from(e: io::Error) -> Self {
+        DbError::Io(e)
+    }
+}
+
+impl From<rusqlite::Error> for DbError {
+    fn from(e: rusqlite::Error) -> Self {
+        DbError::Sqlite(e)
+    }
 }
 
 pub type Result<T> = std::result::Result<T, DbError>;
@@ -166,7 +189,7 @@ impl Game {
     /// Partie lue dans un PGN (coller dans une fenêtre Partie), hors de toute base :
     /// numéro 0, ouverture non reconnue. Erreur si sa position de départ est invalide.
     pub fn from_parsed(p: &ParsedGame) -> Result<Game> {
-        let invalid = |e: String| DbError::Invalid(format!("partie illisible : {e}"));
+        let invalid = |e: String| DbError::Invalid(crate::msg!("backend.db.unreadableGame", error = e));
         let start = match &p.fen {
             Some(f) => parser::position_from_fen(f).map_err(invalid)?,
             None => Default::default(),
@@ -494,7 +517,7 @@ impl Database {
                 Ok(Some(g)) => g,
                 Ok(None) => break,
                 Err(e) => {
-                    fatal = Some(format!("lecture PGN interrompue après {} parties : {e}", self.count - first_id));
+                    fatal = Some(crate::msg!("backend.db.pgnReadInterrupted", count = self.count - first_id, error = e.to_string()));
                     break;
                 }
             };
@@ -863,7 +886,7 @@ impl Database {
     /// comprises), croissantes. Erreur si la FEN est invalide ; `None` si l'index
     /// n'est pas construit.
     pub fn position_hits(&self, fen: &str) -> Result<Option<Vec<Hit>>> {
-        let pos = parser::position_from_fen(fen).map_err(|e| DbError::Corrupt(format!("position invalide : {e}")))?;
+        let pos = parser::position_from_fen(fen).map_err(|e| DbError::Corrupt(crate::msg!("backend.db.detail.positionInvalid", error = e.to_string())))?;
         let Some(index) = &self.positions else { return Ok(None) };
         let hash = openings::hash(&pos);
         let mut hits = self.delta.apply(hash, index.lookup(hash));
@@ -917,7 +940,7 @@ impl Database {
     pub fn game(&self, id: u64) -> Result<Game> {
         let rec = self.record(id).ok_or(DbError::NotFound(id))?;
         let fen = if rec.flags & FLAG_HAS_FEN != 0 { self.fen(id)? } else { None };
-        let corrupt = |e: String| DbError::Corrupt(format!("partie {id} : {e}"));
+        let corrupt = |e: String| DbError::Corrupt(crate::msg!("backend.db.detail.gameError", id = id, error = e.to_string()));
         let start = match &fen {
             Some(f) => parser::position_from_fen(f).map_err(corrupt)?,
             None => Default::default(),
@@ -937,11 +960,11 @@ impl Database {
     pub fn save_pgn(&mut self, target: Option<u64>, pgn: &str) -> Result<u64> {
         let mut games = parser::parse_all(pgn.as_bytes())?;
         if games.len() != 1 {
-            return Err(DbError::Invalid(format!("une partie attendue, {} trouvée(s)", games.len())));
+            return Err(DbError::Invalid(crate::msg!("backend.db.oneGameExpected", count = games.len())));
         }
         let game = games.pop().expect("une partie");
         if let Some(e) = game.error.as_ref().or(game.variation_error.as_ref()) {
-            return Err(DbError::Invalid(format!("partie illisible : {e}")));
+            return Err(DbError::Invalid(crate::msg!("backend.db.unreadableGame", error = e.to_string())));
         }
         if let Some(id) = target
             && id >= self.count
@@ -1091,7 +1114,7 @@ impl Database {
             moves: self.raw_moves(&rec)?.to_vec(),
             tags: self.view().tag_strings(&self.conn, &tags, cache)?,
             annotations: annotations.to_vec(),
-            error: (rec.flags & FLAG_PARSE_ERROR != 0).then(|| "partie tronquée à l'import".to_owned()),
+            error: (rec.flags & FLAG_PARSE_ERROR != 0).then(|| crate::msg!("backend.db.truncatedAtImport").to_owned()),
             variation_error: None,
         })
     }
@@ -1304,7 +1327,7 @@ impl Database {
                 Some(Ok(text)) => out.push_str(&text),
                 Some(Err(e)) => return Err(e),
                 // Tous les threads se sont arrêtés sur une erreur, rencontrée plus haut.
-                None => return Err((parts[i][0], DbError::Invalid("export interrompu".into()))),
+                None => return Err((parts[i][0], DbError::Invalid(crate::msg!("backend.db.exportInterrupted").into()))),
             }
         }
         Ok(())
@@ -1354,11 +1377,11 @@ impl<'a> GameView<'a> {
         }
         self.games
             .get(rec.offset as usize..rec.moves_end() as usize)
-            .ok_or_else(|| DbError::Corrupt(format!("offset hors de games.bin : {}", rec.offset)))
+            .ok_or_else(|| DbError::Corrupt(crate::msg!("backend.db.detail.offsetOutOfGames", offset = rec.offset)))
     }
 
     fn extras(&self, rec: &IndexRecord) -> Result<Extras<'a>> {
-        let corrupt = || DbError::Corrupt(format!("entrée extras invalide à l'offset {}", rec.extras));
+        let corrupt = || DbError::Corrupt(crate::msg!("backend.db.detail.extrasInvalid", offset = rec.extras));
         let map = self.extras;
         let mut pos = rec.extras as usize;
         let len = read_varint(map, &mut pos).ok_or_else(corrupt)? as usize;
@@ -1433,7 +1456,7 @@ impl<'a> GameView<'a> {
         header.extend(self.tag_strings(conn, &tags, cache)?);
 
         let start = match &fen {
-            Some(f) => parser::position_from_fen(f).map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?,
+            Some(f) => parser::position_from_fen(f).map_err(|e| DbError::Corrupt(crate::msg!("backend.db.detail.gameError", id = id, error = e.to_string())))?,
             None => Default::default(),
         };
         let moves = self.raw_moves(&rec)?;
@@ -1446,13 +1469,13 @@ impl<'a> GameView<'a> {
                 blob.and_then(|b| crate::review::stored_evals(&b, fen.as_deref(), moves))
                     .map(|evals| crate::review::with_evals(moves.len(), annotations, &evals))
                     .transpose()
-                    .map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?
+                    .map_err(|e| DbError::Corrupt(crate::msg!("backend.db.detail.gameError", id = id, error = e.to_string())))?
             }
             _ => None,
         };
         let annotations = with_evals.as_deref().unwrap_or(annotations);
         let movetext = parser::write::movetext(start, moves, annotations, result)
-            .map_err(|e| DbError::Corrupt(format!("partie {id} : {e}")))?;
+            .map_err(|e| DbError::Corrupt(crate::msg!("backend.db.detail.gameError", id = id, error = e.to_string())))?;
 
         for (k, v) in header {
             out.push_str(&format!("[{k} \"{}\"]\n", v.replace('\\', "\\\\").replace('"', "\\\"")));
@@ -1512,7 +1535,7 @@ fn load_interner(conn: &Connection, table: &str) -> Result<Interner> {
     let rows = stmt
         .query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Interner::load(rows).map_err(|e| DbError::Corrupt(format!("table {table} : {e}")))
+    Interner::load(rows).map_err(|e| DbError::Corrupt(crate::msg!("backend.db.detail.table", table = table, error = e.to_string())))
 }
 
 /// Écrit les noms ajoutés en mémoire depuis le dernier enregistrement (joueurs, tournois,
@@ -1577,7 +1600,7 @@ fn entry_end(file: &mut File, offset: u64) -> Result<u64> {
     let n = file.read(&mut buf)?;
     let mut pos = 0;
     let len = read_varint(&buf[..n], &mut pos)
-        .ok_or_else(|| DbError::Corrupt(format!("extras.bin : entrée tronquée à l'offset {offset}")))?;
+        .ok_or_else(|| DbError::Corrupt(crate::msg!("backend.db.detail.extrasEntryTruncated", offset = offset)))?;
     Ok(offset + pos as u64 + len)
 }
 
@@ -1592,7 +1615,7 @@ fn open_append(path: &Path) -> io::Result<File> {
 fn truncate_to(file: &File, len: u64, name: &str) -> Result<()> {
     let actual = file.metadata()?.len();
     if actual < len {
-        return Err(DbError::Corrupt(format!("{name} trop court : {actual} octets, {len} attendus")));
+        return Err(DbError::Corrupt(crate::msg!("backend.db.detail.tooShort", name = name, actual = actual, len = len)));
     }
     if actual > len {
         file.set_len(len)?;
@@ -1609,7 +1632,7 @@ fn map_file(path: &Path, len: u64) -> Result<Option<Mmap>> {
     // qui libère les projections avant d'écrire puis les recrée ensuite.
     let map = unsafe { Mmap::map(&file)? };
     if (map.len() as u64) < len {
-        return Err(DbError::Corrupt(format!("{} plus court que prévu", path.display())));
+        return Err(DbError::Corrupt(crate::msg!("backend.db.detail.fileShort", file = path.display().to_string())));
     }
     Ok(Some(map))
 }
@@ -1758,7 +1781,7 @@ mod tests {
         drop(db);
         let mut db = Database::open(dir.path()).unwrap();
         assert!(!db.position_index_ready());
-        assert!(db.index_status().reason.unwrap().contains("modifiée"));
+        assert!(crate::i18n::is_msg(&db.index_status().reason.unwrap(), "backend.db.index.modified"));
         db.build_position_index(positions::DEFAULT_DEPTH, 1, &|_, _| {}).unwrap();
         assert!(db.position_index_ready());
         db.delete_position_index().unwrap();

@@ -135,3 +135,32 @@ export function t<K extends Key>(key: K, ...args: Args<K>): string {
   const message = catalogs[lang][key] ?? fr[key] ?? key;
   return format(message, args[0] as Params | undefined, lang);
 }
+
+/** Morceau d'un texte découpé par `tParts` : du texte, ou un emplacement à remplir par le gabarit. */
+export type Part = string | { slot: string };
+
+/**
+ * Texte traduit découpé autour des paramètres non fournis, pour une phrase qui
+ * contient du balisage (touches <kbd>, lien…) : le gabarit parcourt les morceaux et
+ * dessine lui-même chaque emplacement. La phrase reste entière dans le catalogue.
+ *
+ *   "lists.games.empty.hint": "Ajoutez des parties (… {keys})."
+ *   {#each tParts("lists.games.empty.hint") as part}
+ *     {#if typeof part === "string"}{part}{:else}<kbd>Ctrl</kbd>+<kbd>I</kbd>{/if}
+ *   {/each}
+ */
+export function tParts<K extends Key>(key: K, params?: Partial<Record<ParamsOf<K>, string | number>>): Part[] {
+  const lang = locale();
+  const message = catalogs[lang][key] ?? fr[key] ?? key;
+  // Les paramètres absents restent « {nom} » dans le texte : ce sont les emplacements.
+  const text = format(message, params as Params | undefined, lang);
+  const parts: Part[] = [];
+  let last = 0;
+  for (const m of text.matchAll(/\{(\w+)\}/g)) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    parts.push({ slot: m[1] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}

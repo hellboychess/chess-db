@@ -6,6 +6,7 @@
   import { untrack } from "svelte";
   import { getPlayers } from "$lib/api";
   import type { PlayerQuery, PlayerRow, PlayerSortKey } from "$lib/chess/types";
+  import { fmt, t, type PlainKey } from "$lib/i18n/index.svelte";
 
   type Props = {
     base: string;
@@ -23,13 +24,14 @@
   const MAX_BLOCKS = 40;
   const DEBOUNCE_MS = 180;
 
-  type Column = { key: PlayerSortKey; label: string; title: string; end?: boolean; descFirst?: boolean };
+  /** `label` et `title` sont des clés de catalogue, traduites à l'affichage. */
+  type Column = { key: PlayerSortKey; label: PlainKey; title: PlainKey; end?: boolean; descFirst?: boolean };
   const columns: Column[] = [
-    { key: "name", label: "Joueur", title: "Trier par nom" },
-    { key: "games", label: "Parties", title: "Trier par nombre de parties", end: true, descFirst: true },
-    { key: "maxElo", label: "Elo max", title: "Trier par Elo le plus haut", end: true, descFirst: true },
-    { key: "firstYear", label: "Début", title: "Trier par année de la première partie", end: true },
-    { key: "lastYear", label: "Fin", title: "Trier par année de la dernière partie", end: true, descFirst: true },
+    { key: "name", label: "lists.players.column.name", title: "lists.players.column.name.title" },
+    { key: "games", label: "lists.players.column.games", title: "lists.players.column.games.title", end: true, descFirst: true },
+    { key: "maxElo", label: "lists.players.column.maxElo", title: "lists.players.column.maxElo.title", end: true, descFirst: true },
+    { key: "firstYear", label: "lists.players.column.firstYear", title: "lists.players.column.firstYear.title", end: true },
+    { key: "lastYear", label: "lists.players.column.lastYear", title: "lists.players.column.lastYear.title", end: true, descFirst: true },
   ];
 
   let query = $state<PlayerQuery>({ name: "", sort: "name", descending: false });
@@ -191,33 +193,32 @@
   }
   const ariaSort = (c: Column) => (query.sort === c.key ? (query.descending ? "descending" : "ascending") : "none");
 
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
   const num = (n: number) => (n > 0 ? String(n) : "");
 </script>
 
-<section class="players" style:--row-h="{rowHeight}px" aria-label="Joueurs">
+<section class="players" style:--row-h="{rowHeight}px" aria-label={t("lists.players.label")}>
   <div class="filterbar">
     <label class="searchbox">
-      <span class="visually-hidden">Filtrer les joueurs par nom</span>
+      <span class="visually-hidden">{t("lists.players.filter.label")}</span>
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
       <input
         bind:this={filterInput}
         type="search"
-        placeholder="Nom du joueur (Ctrl+F)"
+        placeholder={t("lists.players.filter.placeholder")}
         bind:value={query.name}
         onkeydown={onFilterKeydown}
         spellcheck="false"
         autocomplete="off"
       />
     </label>
-    <span class="count tabular muted" aria-live="polite">{total === null ? "" : `${fmt(total)} joueur${total > 1 ? "s" : ""}`}</span>
+    <span class="count tabular muted" aria-live="polite">{total === null ? "" : t("lists.players.count", { count: total })}</span>
   </div>
 
   <div
     bind:this={grid}
     class="grid"
     role="grid"
-    aria-label="Joueurs de la base"
+    aria-label={t("lists.players.gridLabel")}
     aria-rowcount={count + 1}
     aria-colcount={columns.length}
     aria-activedescendant={selectedRow ? `${uid}-p${selected}` : undefined}
@@ -227,8 +228,8 @@
     <div class="cols head" role="row" aria-rowindex={1}>
       {#each columns as c (c.key)}
         <div role="columnheader" aria-sort={ariaSort(c)} class="cell" class:end={c.end}>
-          <button class="sort" class:active={ariaSort(c) !== "none"} title={c.title} onclick={() => sortBy(c)}>
-            <span>{c.label}</span>
+          <button class="sort" class:active={ariaSort(c) !== "none"} title={t(c.title)} onclick={() => sortBy(c)}>
+            <span>{t(c.label)}</span>
             <svg viewBox="0 0 10 10" aria-hidden="true" class:desc={query.descending}><path d="M2 6.5 5 3.5l3 3" /></svg>
           </button>
         </div>
@@ -271,16 +272,16 @@
 
       {#if error}
         <div class="message">
-          <p>Impossible de charger les joueurs : {error}</p>
-          <button class="link" onclick={refresh}>Réessayer</button>
+          <p>{t("lists.players.error", { error })}</p>
+          <button class="link" onclick={refresh}>{t("lists.retry")}</button>
         </div>
       {:else if total === 0}
         <div class="message">
           {#if applied.name?.trim()}
-            <p>Aucun joueur ne correspond à « {applied.name.trim()} ».</p>
-            <button class="link" onclick={() => (query = { ...query, name: "" })}>Effacer le filtre</button>
+            <p>{t("lists.players.noMatch", { name: applied.name.trim() })}</p>
+            <button class="link" onclick={() => (query = { ...query, name: "" })}>{t("lists.clearFilter")}</button>
           {:else}
-            <p>La base ne contient aucune partie.</p>
+            <p>{t("lists.players.empty")}</p>
           {/if}
         </div>
       {/if}

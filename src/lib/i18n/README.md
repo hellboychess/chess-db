@@ -29,6 +29,9 @@ Modèle complet : `src/lib/components/shell/SettingsDialog.svelte`.
 - **Unités** : « Mo », « Go », « s » font partie du texte : `t("x.size", { size: fmt(n) })`
   avec `"{size} Mo"`, ou une clé à part (« Mo » se dit « MB » en anglais).
 - **Raccourcis clavier** affichés (« Ctrl+Maj+S ») : à traduire aussi (Maj = Shift).
+- **Phrase avec du balisage** (touches `<kbd>`, lien) : la phrase reste entière dans
+  le catalogue avec un emplacement `{keys}`, et `tParts()` la découpe ; voir l'exemple
+  dans `index.svelte.ts` (et le message de base vide de `GameList.svelte`).
 
 ## Clés
 

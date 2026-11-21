@@ -7,6 +7,7 @@
   import Splitter from "$lib/components/ui/Splitter.svelte";
   import { getPlayer } from "$lib/api";
   import type { GameQuery, PlayerDetail, PlayerEvent, PlayerRow, Score } from "$lib/chess/types";
+  import { collator, fmt, t, type PlainKey } from "$lib/i18n/index.svelte";
 
   type Props = {
     base: string;
@@ -74,7 +75,6 @@
   }
 
   // --- Mise en forme ---
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
   const scored = (s: Score) => s.wins + s.draws + s.losses;
   function points(s: Score): string {
     const half = s.draws % 2 === 1;
@@ -92,22 +92,25 @@
   }
   const fullDate = (d: string) => d.replace(/\.\?\?/g, "").split(".").reverse().join("/");
   function dates(e: PlayerEvent): string {
-    if (!year(e.lastDate)) return "Date inconnue";
-    return e.firstDate === e.lastDate ? fullDate(e.lastDate) : `Du ${fullDate(e.firstDate)} au ${fullDate(e.lastDate)}`;
+    if (!year(e.lastDate)) return t("lists.playerPanel.dateUnknown");
+    return e.firstDate === e.lastDate
+      ? fullDate(e.lastDate)
+      : t("lists.playerPanel.dateRange", { from: fullDate(e.firstDate), to: fullDate(e.lastDate) });
   }
-  const eventName = (e: PlayerEvent) => (e.id === 0 || e.name === "?" ? "Tournoi inconnu" : e.name);
+  const eventName = (e: PlayerEvent) => (e.id === 0 || e.name === "?" ? t("lists.playerPanel.eventUnknown") : e.name);
   const years = (p: PlayerRow) =>
     p.firstYear && p.lastYear ? (p.firstYear === p.lastYear ? `${p.firstYear}` : `${p.firstYear}–${p.lastYear}`) : "";
 
   // --- Tri des tournois (clic sur un en-tête ; « Tous les tournois » reste en tête) ---
   type EventSort = "name" | "date" | "games" | "points" | "percent";
-  type EventColumn = { key: EventSort; label: string; title: string; end?: boolean; descFirst?: boolean };
+  /** `label` et `title` sont des clés de catalogue, traduites à l'affichage. */
+  type EventColumn = { key: EventSort; label: PlainKey; title: PlainKey; end?: boolean; descFirst?: boolean };
   const eventColumns: EventColumn[] = [
-    { key: "name", label: "Tournoi", title: "Trier par nom de tournoi" },
-    { key: "date", label: "Période", title: "Trier par date", end: true, descFirst: true },
-    { key: "games", label: "Parties", title: "Trier par nombre de parties", end: true, descFirst: true },
-    { key: "points", label: "Score", title: "Trier par points marqués", end: true, descFirst: true },
-    { key: "percent", label: "%", title: "Trier par pourcentage", end: true, descFirst: true },
+    { key: "name", label: "lists.playerPanel.column.event", title: "lists.playerPanel.column.event.title" },
+    { key: "date", label: "lists.playerPanel.column.period", title: "lists.playerPanel.column.period.title", end: true, descFirst: true },
+    { key: "games", label: "lists.playerPanel.column.games", title: "lists.playerPanel.column.games.title", end: true, descFirst: true },
+    { key: "points", label: "lists.playerPanel.column.points", title: "lists.playerPanel.column.points.title", end: true, descFirst: true },
+    { key: "percent", label: "lists.playerPanel.column.percent", title: "lists.playerPanel.column.percent.title", end: true, descFirst: true },
   ];
   let eventSort = $state<{ key: EventSort; descending: boolean }>({ key: "date", descending: true });
   function sortEventsBy(c: EventColumn) {
@@ -118,12 +121,12 @@
   const pts = (s: Score) => s.wins + s.draws / 2;
   const pct = (s: Score) => (scored(s) ? pts(s) / scored(s) : -1);
   const dateKey = (d: string) => (year(d) ? d : "");
-  const collator = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
   function compareEvents(a: PlayerEvent, b: PlayerEvent): number {
     const k = eventSort.key;
+    const cmp = collator();
     const c =
       k === "name"
-        ? collator.compare(eventName(a), eventName(b))
+        ? cmp.compare(eventName(a), eventName(b))
         : k === "date"
           ? dateKey(a.lastDate).localeCompare(dateKey(b.lastDate))
           : k === "games"
@@ -132,7 +135,7 @@
               ? pts(a.score) - pts(b.score)
               : pct(a.score) - pct(b.score);
     // À égalité : le plus récent d'abord, puis par nom.
-    return (eventSort.descending ? -c : c) || dateKey(b.lastDate).localeCompare(dateKey(a.lastDate)) || collator.compare(eventName(a), eventName(b));
+    return (eventSort.descending ? -c : c) || dateKey(b.lastDate).localeCompare(dateKey(a.lastDate)) || cmp.compare(eventName(a), eventName(b));
   }
 
   const total = $derived(detail ? add(detail.white, detail.black) : null);
@@ -144,45 +147,45 @@
   const eventsH = $derived(Math.max(80, Math.min(eventsHeight, eventsMax)));
 </script>
 
-<section class="panel" aria-label="Fiche du joueur">
+<section class="panel" aria-label={t("lists.playerPanel.label")}>
   {#if !player}
-    <p class="empty muted">Choisissez un joueur dans la liste.</p>
+  <p class="empty muted">{t("lists.playerPanel.empty")}</p>
   {:else}
     <header class="card">
       <h2 class="name">{player.name}</h2>
       <p class="facts tabular">
-        <span>{fmt(player.games)} partie{player.games > 1 ? "s" : ""}</span>
-        {#if player.maxElo}<span>Elo max {player.maxElo}</span>{/if}
+        <span>{t("common.games", { count: player.games })}</span>
+        {#if player.maxElo}<span>{t("lists.playerPanel.maxElo", { elo: String(player.maxElo) })}</span>{/if}
         {#if years(player)}<span>{years(player)}</span>{/if}
       </p>
       {#if current && total}
         <p class="facts tabular">
-          <span title="Points marqués sur les parties terminées">Score <strong>{scoreText(total)}</strong> {percent(total)}</span>
-          <span title="Gains, nulles et pertes avec les Blancs"><span class="swatch white" aria-hidden="true"></span>Blancs {record(current.white)}</span>
-          <span title="Gains, nulles et pertes avec les Noirs"><span class="swatch black" aria-hidden="true"></span>Noirs {record(current.black)}</span>
+          <span title={t("lists.playerPanel.score.title")}>{t("lists.playerPanel.score")} <strong>{scoreText(total)}</strong> {percent(total)}</span>
+          <span title={t("lists.playerPanel.whiteRecord.title")}><span class="swatch white" aria-hidden="true"></span>{t("lists.playerPanel.whiteRecord", { record: record(current.white) })}</span>
+          <span title={t("lists.playerPanel.blackRecord.title")}><span class="swatch black" aria-hidden="true"></span>{t("lists.playerPanel.blackRecord", { record: record(current.black) })}</span>
         </p>
       {:else if error}
-        <p class="error">Impossible de lire la fiche : {error}</p>
+        <p class="error">{t("lists.playerPanel.error", { error })}</p>
       {/if}
     </header>
 
     <div class="body" bind:clientHeight={bodyH}>
-      <div class="events" style:height="{eventsH}px" role="region" aria-label="Tournois du joueur">
-        <div class="ecols ehead" role="toolbar" aria-label="Trier les tournois">
+      <div class="events" style:height="{eventsH}px" role="region" aria-label={t("lists.playerPanel.eventsRegion")}>
+        <div class="ecols ehead" role="toolbar" aria-label={t("lists.playerPanel.sortEvents")}>
           {#each eventColumns as c (c.key)}
             <span class="hcell" class:end={c.end} aria-sort={ariaSort(c)}>
-              <button class="sort" class:active={ariaSort(c) !== "none"} title={c.title} onclick={() => sortEventsBy(c)}>
-                <span>{c.label}</span>
+              <button class="sort" class:active={ariaSort(c) !== "none"} title={t(c.title)} onclick={() => sortEventsBy(c)}>
+                <span>{t(c.label)}</span>
                 <svg viewBox="0 0 10 10" aria-hidden="true" class:desc={eventSort.descending}><path d="M2 6.5 5 3.5l3 3" /></svg>
               </button>
             </span>
           {/each}
         </div>
-        <ul class="elist" aria-label="Tournois">
+        <ul class="elist" aria-label={t("lists.playerPanel.eventsList")}>
           {#if current && total}
             <li>
               <button class="ecols erow all" class:selected={eventId === null} aria-pressed={eventId === null} onclick={() => chooseEvent(null)}>
-                <span class="ename">Tous les tournois ({fmt(current.events.length)})</span>
+                <span class="ename">{t("lists.playerPanel.allEvents", { count: current.events.length })}</span>
                 <span class="end tabular secondary">{years(current.player)}</span>
                 <span class="end tabular">{fmt(current.player.games)}</span>
                 <span class="end tabular">{scoreText(total)}</span>
@@ -191,7 +194,7 @@
             </li>
             {#each events as e (e.id)}
               <li>
-                <button class="ecols erow" class:selected={eventId === e.id} aria-pressed={eventId === e.id} title="{eventName(e)} — {dates(e)}" onclick={() => chooseEvent(eventId === e.id ? null : e.id)}>
+                <button class="ecols erow" class:selected={eventId === e.id} aria-pressed={eventId === e.id} title={t("lists.playerPanel.eventTitle", { name: eventName(e), dates: dates(e) })} onclick={() => chooseEvent(eventId === e.id ? null : e.id)}>
                   <span class="ename" class:muted={e.id === 0}>{eventName(e)}</span>
                   <span class="end tabular secondary">{period(e)}</span>
                   <span class="end tabular">{e.games}</span>
@@ -209,7 +212,7 @@
         min={80}
         max={eventsMax}
         defaultSize={defaultEventsHeight}
-        label="Hauteur de la liste des tournois"
+        label={t("lists.playerPanel.splitter")}
       />
       <div class="games">
         <GameList bind:this={list} {base} bind:query {rowHeight} {onselect} onopen={(id) => onopen?.(id)} {onmenu} />

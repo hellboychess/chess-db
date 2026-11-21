@@ -2,6 +2,7 @@
   // Barre de résultats : part des victoires des Blancs, des nulles et des victoires
   // des Noirs (les parties sans résultat ne comptent pas).
   import type { ResultScore } from "$lib/chess/types";
+  import { t } from "$lib/i18n/index.svelte";
 
   let { score, label = true }: { score: ResultScore; label?: boolean } = $props();
 
@@ -10,9 +11,10 @@
   const round = (v: number) => Math.round(pct(v));
   const title = $derived(
     n
-      ? `Blancs ${round(score.whiteWins)} % · nulles ${round(score.draws)} % · Noirs ${round(score.blackWins)} %` +
-          (score.unknown ? ` (${score.unknown.toLocaleString("fr-FR")} sans résultat)` : "")
-      : "Aucun résultat connu",
+      ? score.unknown
+        ? t("lists.score.titleUnknown", { white: round(score.whiteWins), draws: round(score.draws), black: round(score.blackWins), unknown: score.unknown })
+        : t("lists.score.title", { white: round(score.whiteWins), draws: round(score.draws), black: round(score.blackWins) })
+      : t("lists.score.none"),
   );
 </script>
 

@@ -195,12 +195,12 @@
             {#each PROFILES as p (p)}
               <label class="seg-item" class:on={profile === p}>
                 <input type="radio" name="{uid}-profile" value={p} checked={profile === p} onchange={() => setProfile(p)} />
-                {PROFILE_LABELS[p]}
+                {t(PROFILE_LABELS[p])}
               </label>
             {/each}
           </div>
         </div>
-        <p class="advice" class:warning={profile === "deep"}>{PROFILE_HELP[profile]}</p>
+        <p class="advice" class:warning={profile === "deep"}>{t(PROFILE_HELP[profile])}</p>
         {#if typeof info === "object"}
           <p class="muted">{info.name}{#if info.author}&nbsp;· {info.author}{/if}</p>
           <div class="options-head">

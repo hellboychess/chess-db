@@ -5,6 +5,7 @@
   // et en rouge quand elle est faible. Un clic sur une ligne va au coup suivant de
   // cette sorte pour ce joueur.
   import type { Judgment, PlayerReport, Review } from "$lib/chess/types";
+  import { t, type PlainKey } from "$lib/i18n/index.svelte";
 
   type Props = {
     review: Review;
@@ -14,41 +15,45 @@
   };
   let { review, white, black, onnext }: Props = $props();
 
-  const rows: { key: Judgment; one: string; many: string; field: "inaccuracies" | "mistakes" | "blunders" }[] = [
-    { key: "inaccuracy", one: "imprécision", many: "imprécisions", field: "inaccuracies" },
-    { key: "mistake", one: "erreur", many: "erreurs", field: "mistakes" },
-    { key: "blunder", one: "gaffe", many: "gaffes", field: "blunders" },
+  const rows: {
+    key: Judgment;
+    label: "review.summary.inaccuracy" | "review.summary.mistake" | "review.summary.blunder";
+    field: "inaccuracies" | "mistakes" | "blunders";
+  }[] = [
+    { key: "inaccuracy", label: "review.summary.inaccuracy", field: "inaccuracies" },
+    { key: "mistake", label: "review.summary.mistake", field: "mistakes" },
+    { key: "blunder", label: "review.summary.blunder", field: "blunders" },
   ];
-  const phaseNames = ["Ouverture", "Milieu", "Finale"];
-  const pct = (v: number | null) => (v === null ? "–" : `${Math.round(v)} %`);
+  const phaseNames: PlainKey[] = ["review.phase.opening", "review.phase.middle", "review.phase.endgame"];
+  const pct = (v: number | null) => (v === null ? "–" : t("review.summary.percent", { n: Math.round(v) }));
   const grade = (v: number | null) => (v === null ? "" : v >= 85 ? "good" : v < 65 ? "poor" : "");
 </script>
 
 {#snippet player(r: PlayerReport, name: string, isWhite: boolean)}
   <div class="player">
     <p class="name">
-      <span class="side" class:white={isWhite} aria-hidden="true"></span><span class="pname">{name || (isWhite ? "Blancs" : "Noirs")}</span>
-      <strong class="accuracy tabular {grade(r.accuracy)}" title="Précision de la partie">{pct(r.accuracy)}</strong>
+      <span class="side" class:white={isWhite} aria-hidden="true"></span><span class="pname">{name || t(isWhite ? "common.white" : "common.black")}</span>
+      <strong class="accuracy tabular {grade(r.accuracy)}" title={t("review.summary.accuracyTitle")}>{pct(r.accuracy)}</strong>
     </p>
     <p class="counts">
       {#each rows as row (row.key)}
         {@const n = r[row.field]}
-        <button class="row {row.key}" disabled={!n} onclick={() => onnext(isWhite, row.key)} title={n ? "Aller au coup suivant de cette sorte" : undefined}>
-          <span class="count tabular">{n}</span>{" "}{n > 1 ? row.many : row.one}
+        <button class="row {row.key}" disabled={!n} onclick={() => onnext(isWhite, row.key)} title={n ? t("review.summary.nextTitle") : undefined}>
+          <span class="count tabular">{n}</span>{" "}{t(row.label, { count: n })}
         </button>
       {/each}
     </p>
     <p class="phases">
-      <span title="Perte moyenne, en centièmes de pion">Perte moy. <span class="tabular">{r.acpl ?? "–"}</span></span>
+      <span title={t("review.summary.acplTitle")}>{t("review.summary.acpl")} <span class="tabular">{r.acpl ?? "–"}</span></span>
       {#each phaseNames as label, i (label)}
         {@const v = r.phases[i] ?? null}
-        <span class={grade(v)} title="Précision : {label.toLowerCase()}">{label} <span class="tabular">{pct(v)}</span></span>
+        <span class={grade(v)} title={t("review.summary.phaseTitle", { phase: t(label).toLowerCase() })}>{t(label)} <span class="tabular">{pct(v)}</span></span>
       {/each}
     </p>
   </div>
 {/snippet}
 
-<section class="summary" aria-label="Bilan de l'analyse">
+<section class="summary" aria-label={t("review.summary.label")}>
   {@render player(review.white, white, true)}
   {@render player(review.black, black, false)}
 </section>

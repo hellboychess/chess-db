@@ -11,6 +11,7 @@
   // gaffe rouge) et le coup affiché. Un clic va au coup. Pendant l'analyse, la
   // courbe se remplit et l'en-tête montre l'avancement.
   import { formatDuration, judgmentSign, qualityLabel, reviewDate } from "$lib/review";
+  import { fmt, t } from "$lib/i18n/index.svelte";
   import type { GameReviewEvent, ReviewView } from "$lib/chess/types";
 
   type Props = {
@@ -59,13 +60,13 @@
     if (p.end) return p.end;
     if (p.mate !== undefined) return `#${p.mate}`;
     const v = (p.cp ?? 0) / 100;
-    return `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmt(Math.abs(v), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
   const tip = $derived.by(() => {
     if (hover === null) return "";
     const p = positions[hover];
-    const mv = hover === 0 ? "Départ" : moveLabel(hover) + (p?.judgment ? judgmentSign[p.judgment] : "");
-    return `${mv} · ${evalText(hover)}`;
+    const mv = hover === 0 ? t("review.chart.start") : moveLabel(hover) + (p?.judgment ? judgmentSign[p.judgment] : "");
+    return t("review.chart.tip", { move: mv, evaluation: evalText(hover) });
   });
   const remaining = $derived(
     running && progress && progress.done > 2 ? formatDuration((progress.elapsedMs / progress.done) * (progress.total - progress.done)) : "",
@@ -73,29 +74,33 @@
   const stale = $derived(!!view && !running && (view.stale || valid < view.moves.length));
 </script>
 
-<section class="review" aria-label="Analyse de la partie" style:height="{REVIEW_CHART_H}px">
+<section class="review" aria-label={t("review.chart.section")} style:height="{REVIEW_CHART_H}px">
   <header class="head">
     {#if running && progress}
       <span class="status" aria-live="polite">
-        Analyse : {progress.done} / {progress.total} positions{#if remaining}{" · reste environ "}{remaining}{/if}
+        {remaining
+          ? t("review.chart.progressLeft", { done: progress.done, total: progress.total, left: remaining })
+          : t("review.chart.progress", { done: progress.done, total: progress.total })}
       </span>
       <span class="bar" aria-hidden="true"><span style:width="{(progress.done * 100) / Math.max(1, progress.total)}%"></span></span>
-      <button class="act" onclick={onstop}>Arrêter</button>
+      <button class="act" onclick={onstop}>{t("common.stop")}</button>
     {:else if view}
-      <span class="status" title="Analysée le {reviewDate(view.date)}">
-        {view.engine} · {qualityLabel(view.settings.seconds, view.settings.profile)}{#if !view.saved} · non enregistrée{/if}
+      <span class="status" title={t("review.chart.analyzedOn", { date: reviewDate(view.date) })}>
+        {view.saved
+          ? t("review.chart.summary", { engine: view.engine, quality: qualityLabel(view.settings.seconds, view.settings.profile) })
+          : t("review.chart.summaryUnsaved", { engine: view.engine, quality: qualityLabel(view.settings.seconds, view.settings.profile) })}
       </span>
-      {#if stale}<span class="stale" title="Les coups de la partie ont changé depuis l'analyse">ancienne</span>{/if}
+      {#if stale}<span class="stale" title={t("review.chart.staleTitle")}>{t("review.chart.stale")}</span>{/if}
       <span class="push"></span>
       {#if onannotate && !stale}
-        <button class="act" onclick={onannotate} disabled={annotated} title="Signes ?!, ? et ??, commentaire et ligne du moteur en variante, à enregistrer ensuite (Ctrl+S)">
-          {annotated ? "Annotations ajoutées" : "Ajouter les annotations"}
+        <button class="act" onclick={onannotate} disabled={annotated} title={t("review.chart.annotateTitle")}>
+          {annotated ? t("review.chart.annotated") : t("review.chart.annotate")}
         </button>
       {/if}
-      <button class="act" onclick={onredo}>Refaire…</button>
+      <button class="act" onclick={onredo}>{t("review.chart.redo")}</button>
     {/if}
     {#if !running}
-      <button class="close" onclick={onclose} aria-label="Masquer la courbe" title="Masquer la courbe (Moteurs › Analyser la partie pour la revoir)">×</button>
+      <button class="close" onclick={onclose} aria-label={t("review.chart.hide")} title={t("review.chart.hideTitle")}>×</button>
     {/if}
   </header>
 
@@ -107,7 +112,7 @@
         width={width}
         height={H}
         role="img"
-        aria-label="Courbe d'évaluation de la partie"
+        aria-label={t("review.chart.label")}
         onpointermove={(e) => (hover = plyAt(e))}
         onpointerleave={() => (hover = null)}
         onclick={(e) => {
@@ -118,7 +123,7 @@
         <rect class="dark" x="0" y="0" width={width} height={H} />
         {#if area}<path class="light" d={area} />{/if}
         <line class="mid" x1="0" x2={width} y1={H / 2} y2={H / 2} />
-        {#each [[view?.review.middlegame, "Milieu de partie"], [view?.review.endgame, "Finale"]] as [at, label] (label)}
+        {#each [[view?.review.middlegame, t("review.phase.middlegame")], [view?.review.endgame, t("review.phase.endgame")]] as [at, label] (label)}
           {#if typeof at === "number" && at > 0 && at < positions.length}
             <line class="phase" x1={x(at)} x2={x(at)} y1="0" y2={H} />
             <text class="phase-label" x={x(at) + 3} y="10">{label}</text>

@@ -8,6 +8,7 @@
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { settings } from "$lib/settings.svelte";
+  import { t, tParts } from "$lib/i18n/index.svelte";
   import {
     HASH_SIZES,
     LONG_REVIEW_MS,
@@ -15,7 +16,9 @@
     PROFILE_LABELS,
     PROFILES,
     QUALITIES,
+    fixedTime,
     formatDuration,
+    hashSize,
     isNeural,
     msPerPosition,
     qualityLabel,
@@ -38,7 +41,6 @@
   let { open = $bindable(false), mode, engines, positions = 0, estimate = null, what = "", onstart, onmanage }: Props = $props();
 
   const uid = $props.id();
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
   const cores = typeof navigator !== "undefined" && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
   const coreChoices = Array.from({ length: cores }, (_, i) => i + 1);
 
@@ -116,13 +118,17 @@
   }
 </script>
 
-<Dialog title={mode === "game" ? "Analyser la partie" : `Analyser ${what}`} bind:open width="31rem" closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={mode === "game" ? t("review.dialog.titleGame") : t("review.dialog.titleBase", { what })} bind:open width="31rem" closeLabel={t("common.cancel")} closeVariant="secondary">
   <form id="{uid}-form" class="form" onsubmit={start}>
     {#if !engines.length}
-      <p>Aucun moteur n'est installé. <button type="button" class="link" onclick={onmanage}>Ajouter un moteur…</button></p>
+      <p>
+        {#each tParts("review.engine.none") as part}
+          {#if typeof part === "string"}{part}{:else}<button type="button" class="link" onclick={onmanage}>{t("review.engine.add")}</button>{/if}
+        {/each}
+      </p>
     {:else}
       <div class="grid">
-        <label for="{uid}-engine">Moteur</label>
+        <label for="{uid}-engine">{t("review.field.engine")}</label>
         <select
           id="{uid}-engine"
           value={engine}
@@ -134,83 +140,84 @@
           {#each engines as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
         </select>
 
-        <label for="{uid}-quality">Qualité</label>
+        <label for="{uid}-quality">{t("review.field.quality")}</label>
         <select id="{uid}-quality" bind:value={choice}>
-          {#each PROFILES as p (p)}<option value={p}>{PROFILE_LABELS[p]}{p === "balanced" ? " (recommandée)" : ""}</option>{/each}
-          <optgroup label="Temps fixe par coup">
+          {#each PROFILES as p (p)}<option value={p}>{t(p === "balanced" ? "review.profile.balancedRecommended" : PROFILE_LABELS[p])}</option>{/each}
+          <optgroup label={t("review.quality.fixed")}>
             {#each QUALITIES as q (q)}<option value={`s:${q}`}>{qualityLabel(q)}</option>{/each}
           </optgroup>
         </select>
 
         {#if mode === "game"}
-          <label for="{uid}-threads">Cœurs</label>
+          <label for="{uid}-threads">{t("review.field.cores")}</label>
           <select id="{uid}-threads" bind:value={threads}>
             {#each coreChoices as c (c)}<option value={c}>{c}</option>{/each}
           </select>
         {:else}
-          <label for="{uid}-workers">Moteurs en parallèle</label>
+          <label for="{uid}-workers">{t("review.field.workers")}</label>
           <select id="{uid}-workers" bind:value={workers}>
-            {#each coreChoices as c (c)}<option value={c}>{c} (un cœur chacun)</option>{/each}
+            {#each coreChoices as c (c)}<option value={c}>{t("review.workers.option", { n: c })}</option>{/each}
           </select>
         {/if}
 
-        <label for="{uid}-hash">Mémoire (Hash)</label>
+        <label for="{uid}-hash">{t("review.field.hash")}</label>
         <select id="{uid}-hash" bind:value={hash}>
-          {#each HASH_SIZES as h (h)}<option value={h}>{h < 1024 ? `${h} Mo` : `${h / 1024} Go`}</option>{/each}
+          {#each HASH_SIZES as h (h)}<option value={h}>{hashSize(h)}</option>{/each}
         </select>
       </div>
 
       {#if picked}
         <p class="advice" class:warning={picked === "deep"}>
-          {PROFILE_HELP[picked]}
-          {#if picked === "deep" && ready}Durée estimée : <strong>{formatDuration(duration)}</strong>.{/if}
+          {t(PROFILE_HELP[picked])}
+          {#if picked === "deep" && ready}
+            {#each tParts("review.duration.estimate") as part}
+              {#if typeof part === "string"}{part}{:else}<strong>{formatDuration(duration)}</strong>{/if}
+            {/each}
+          {/if}
         </p>
       {:else}
-        <p class="hint">Le moteur réfléchit {qualityLabel(seconds).replace(" par coup", "")} sur chaque position de la partie.</p>
+        <p class="hint">{t("review.hint.thinks", { time: fixedTime(seconds) })}</p>
       {/if}
       {#if mode === "base" && workers > 1}
-        <p class="hint">Mémoire totale : {memory < 1024 ? `${memory} Mo` : `${(memory / 1024).toLocaleString("fr-FR")} Go`}.</p>
+        <p class="hint">{t("review.hash.total", { size: hashSize(memory) })}</p>
       {/if}
 
       {#if mode === "base"}
         {#if !estimate}
-          <p class="muted" aria-live="polite">Calcul du nombre de parties…</p>
+          <p class="muted" aria-live="polite">{t("review.base.counting")}</p>
         {:else}
           <p>
-            {fmt(estimate.games)} partie{estimate.games > 1 ? "s" : ""}{#if estimate.upToDate && !redo}, dont {fmt(estimate.upToDate)} déjà
-              analysée{estimate.upToDate > 1 ? "s" : ""} (sautée{estimate.upToDate > 1 ? "s" : ""}){/if}.
+            {#if estimate.upToDate && !redo}
+              {t("review.base.estimateSkipped", { games: t("common.games", { count: estimate.games }), skipped: t("review.base.skipped", { count: estimate.upToDate }) })}
+            {:else}
+              {t("review.base.estimate", { games: t("common.games", { count: estimate.games }) })}
+            {/if}
           </p>
           {#if estimate.upToDate}
-            <label class="check"><input type="checkbox" bind:checked={redo} /> Refaire aussi les parties déjà analysées</label>
+            <label class="check"><input type="checkbox" bind:checked={redo} /> {t("review.base.redo")}</label>
           {/if}
-          <p class="hint">
-            Chaque partie analysée est remplacée dans la base par sa version annotée : signes ?!, ? et ??, commentaire « Erreur. Cc3
-            était meilleur. » et ligne du moteur en variante. Les annotations déjà présentes sont gardées.
-          </p>
+          <p class="hint">{t("review.base.annotateHint")}</p>
         {/if}
       {/if}
 
       {#if ready}
         <p class="duration" class:long>
-          Durée estimée : <strong>{formatDuration(duration)}</strong>{#if mode === "game"}{" pour "}{fmt(toDo)} positions{:else}{" pour "}{fmt(games)} partie{games > 1
-              ? "s"
-              : ""}{/if}.
+          {#each mode === "game" ? tParts("review.duration.positions", { positions: toDo }) : tParts("review.duration.games", { count: games }) as part}
+            {#if typeof part === "string"}{part}{:else}<strong>{formatDuration(duration)}</strong>{/if}
+          {/each}
         </p>
         {#if long}
-          <p class="warning" role="alert">
-            C'est long : l'ordinateur calculera pendant tout ce temps. Vous pourrez arrêter l'analyse à tout moment ; les parties
-            déjà faites restent enregistrées, et une nouvelle analyse reprendra là où elle s'est arrêtée.
-          </p>
+          <p class="warning" role="alert">{t("review.duration.long")}</p>
         {/if}
       {:else if mode === "game" && positions <= 1}
-        <p class="muted">Aucun coup à analyser.</p>
+        <p class="muted">{t("review.dialog.noMove")}</p>
       {:else if mode === "base" && estimate && games === 0}
-        <p class="muted">Toutes ces parties sont déjà analysées.</p>
+        <p class="muted">{t("review.base.allDone")}</p>
       {/if}
     {/if}
   </form>
   {#snippet actions()}
-    <Button variant="primary" type="submit" form="{uid}-form" disabled={!ready}>{long ? "Lancer quand même" : "Lancer l'analyse"}</Button>
+    <Button variant="primary" type="submit" form="{uid}-form" disabled={!ready}>{long ? t("review.dialog.startAnyway") : t("review.dialog.start")}</Button>
   {/snippet}
 </Dialog>
 

@@ -42,6 +42,7 @@
   } from "$lib/chess/board";
   import { pieceSets, type PieceCode, type PieceSetId } from "$lib/chess/pieces";
   import { settings } from "$lib/settings.svelte";
+  import { t } from "$lib/i18n/index.svelte";
   import type { BoardGlyph } from "$lib/chess/glyphs";
   import { untrack } from "svelte";
 
@@ -96,7 +97,7 @@
     coordinates = true,
     pieceSet = "alpha",
     animate = true,
-    label = "Échiquier",
+    label,
     moves = null,
     onmove,
     onundo,
@@ -108,10 +109,11 @@
   const uid = $props.id();
   const set = $derived(pieceSets[pieceSet]);
   const flipped = $derived(orientation === "black");
+  const boardLabel = $derived(label ?? t("notation.board.label"));
 
   // --- Position et suivi des pièces (pour les faire glisser d'une case à l'autre) ---
   let pieces = $state<TrackedPiece[]>([]);
-  let placementError = $state("");
+  let unreadable = $state(false);
   const placement = $derived.by(() => {
     try {
       return parsePlacement(fen);
@@ -124,9 +126,9 @@
       // Lecture hors suivi : l'effet ne dépend que de la position, pas de sa propre sortie.
       const prev = untrack(() => pieces);
       pieces = trackPieces(prev, placement);
-      placementError = "";
+      unreadable = false;
     } else {
-      placementError = "Position illisible";
+      unreadable = true;
     }
   });
 
@@ -546,7 +548,7 @@
   class:dragging={drag?.moved}
   viewBox="0 0 8 8"
   role="img"
-  aria-label={placementError ? `${label} : ${placementError}` : label}
+  aria-label={unreadable ? t("notation.board.unreadable", { label: boardLabel }) : boardLabel}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}

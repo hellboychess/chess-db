@@ -25,6 +25,7 @@ export const settings = {
   "settings.board.heumas": "Heumas ile yardımlı hamle girişi: bir tıklama en iyi hamleyi oynatır (geri alıp yeniden tıklayın: sonraki hamle)",
   "settings.board.heumasPly": "Heumas derinliği (yarım hamle)",
   "settings.board.heumasPlyHelp": "Derinlik arttıkça seçim daha iyi olur, ama hesaplama uzar. Çoğu zaman 4 yeterlidir.",
+  "settings.board.heumasAssist": "Destekli analiz: bir taşı basılı tutarken, varış kareleri yeşilden (en iyi hamle) kırmızıya (kötü) doğru renklenir",
   "settings.board.glyphs": "Tahtada hamle değerlendirme işaretleri (!!, !, !?, ?!, ?, ?? renkli, lichess'teki gibi)",
   "settings.board.autoQueen": "Otomatik vezire terfi (aksi halde: taş seçimi)",
   "settings.board.bestArrow": "En iyi hamle oku (motor çalışırken, analizle değerlendirilen hamleler)",

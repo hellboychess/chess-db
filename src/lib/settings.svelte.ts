@@ -64,6 +64,8 @@ export type Settings = {
   heumas: boolean;
   /** Profondeur de calcul de Heumas, en demi-coups (1 à MAX_HEUMAS_PLY). */
   heumasPly: number;
+  /** Analyse assistée : appui long sur une pièce, ses arrivées colorées du vert (meilleur) au rouge (mauvais) selon Heumas. */
+  heumasAssist: boolean;
   /** Appréciation du coup affiché (!, ?, !!…) en badge coloré sur l'échiquier, comme lichess. */
   boardGlyphs: boolean;
   /** Fenêtre Partie : barre des signes d'annotation sous la barre d'outils. */
@@ -129,6 +131,7 @@ export const defaults: Settings = {
   rightClickUndo: true,
   heumas: true,
   heumasPly: 4,
+  heumasAssist: true,
   boardGlyphs: true,
   annotationBar: true,
   autoQueen: false,
@@ -208,6 +211,7 @@ function load(): Settings {
     rightClickUndo: typeof raw.rightClickUndo === "boolean" ? raw.rightClickUndo : defaults.rightClickUndo,
     heumas: typeof raw.heumas === "boolean" ? raw.heumas : defaults.heumas,
     heumasPly: intIn(raw.heumasPly, 1, MAX_HEUMAS_PLY, defaults.heumasPly),
+    heumasAssist: typeof raw.heumasAssist === "boolean" ? raw.heumasAssist : defaults.heumasAssist,
     boardGlyphs: typeof raw.boardGlyphs === "boolean" ? raw.boardGlyphs : defaults.boardGlyphs,
     annotationBar: typeof raw.annotationBar === "boolean" ? raw.annotationBar : defaults.annotationBar,
     autoQueen: typeof raw.autoQueen === "boolean" ? raw.autoQueen : defaults.autoQueen,

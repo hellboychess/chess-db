@@ -26,6 +26,7 @@ export const settings = {
   "settings.board.heumas": "Heumas assisted entry: one click plays the best move (take back and click again: next move)",
   "settings.board.heumasPly": "Heumas depth (plies)",
   "settings.board.heumasPlyHelp": "Deeper gives better choices but takes longer. 4 is usually enough.",
+  "settings.board.heumasAssist": "Assisted analysis: while holding a piece, its target squares turn from green (best move) to red (bad)",
   "settings.board.glyphs": "Move assessment signs on the board (!!, !, !?, ?!, ?, ?? in colour, as on lichess)",
   "settings.board.autoQueen": "Always promote to a queen (otherwise: choose the piece)",
   "settings.board.bestArrow": "Best move arrow (running engine, moves judged by the analysis)",

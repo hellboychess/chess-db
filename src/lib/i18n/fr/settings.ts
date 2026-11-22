@@ -24,6 +24,7 @@ export const settings = {
   "settings.board.heumas": "Saisie assistée Heumas : un clic joue le meilleur coup (reprendre puis recliquer : coup suivant)",
   "settings.board.heumasPly": "Profondeur Heumas (demi-coups)",
   "settings.board.heumasPlyHelp": "Plus c'est profond, meilleur est le choix, mais plus le calcul est long. 4 suffit le plus souvent.",
+  "settings.board.heumasAssist": "Analyse assistée : en tenant une pièce, ses cases d'arrivée se colorent du vert (meilleur coup) au rouge (mauvais)",
   "settings.board.glyphs": "Signes d'appréciation du coup sur l'échiquier (!!, !, !?, ?!, ?, ?? en couleur, comme lichess)",
   "settings.board.autoQueen": "Promotion automatique en dame (sinon : choix de la pièce)",
   "settings.board.bestArrow": "Flèche du meilleur coup (moteur en marche, coups jugés par l'analyse)",

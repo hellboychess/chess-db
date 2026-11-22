@@ -133,6 +133,9 @@
           </select>
         </label>
         <label class="check"
+          ><input type="checkbox" bind:checked={settings.heumasAssist} disabled={!settings.heumas} /> {t("settings.board.heumasAssist")}</label
+        >
+        <label class="check"
           ><input type="checkbox" bind:checked={settings.boardGlyphs} /> {t("settings.board.glyphs")}</label
         >
         <label class="check"

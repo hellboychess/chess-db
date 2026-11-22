@@ -30,6 +30,25 @@
     JSON.stringify(settings);
     saveSettings();
   });
+
+  const TEXT_INPUTS = new Set(["text", "search", "number", "email", "url", "password", "tel"]);
+
+  /**
+   * Clic droit : jamais le menu du navigateur (Retour, Actualiser, Imprimer…). Une zone
+   * qui a son propre menu l'ouvre (et annule l'évènement avant d'arriver ici) ; ailleurs,
+   * rien. Seuls les champs de saisie gardent le menu Couper / Copier / Coller de Windows.
+   * En développement, Maj+clic droit garde le menu du navigateur (Inspecter).
+   */
+  function oncontextmenu(e: MouseEvent) {
+    if (e.defaultPrevented || (import.meta.env.DEV && e.shiftKey)) return;
+    const el = e.target instanceof Element ? e.target : null;
+    const editable =
+      !!el?.closest("textarea, [contenteditable]:not([contenteditable='false'])") ||
+      (el instanceof HTMLInputElement && TEXT_INPUTS.has(el.type));
+    if (!editable) e.preventDefault();
+  }
 </script>
+
+<svelte:window {oncontextmenu} />
 
 {@render children()}

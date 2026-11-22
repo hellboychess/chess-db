@@ -1,0 +1,97 @@
+# Chess DB: özellikler
+
+Chess DB, Windows için bir satranç partisi veritabanı programıdır. Milyonlarca oyunu düzenler, bir anda arar ve bir motorla incelemenize yardımcı olur. Veritabanı yönetimi için ChessBase'den, oyunların gösterimi ve analizi için lichess'ten esinlenmiştir.
+
+Programın üç tür penceresi vardır: **Ana sayfa** (veritabanlarınızın listesi), açık her veritabanı için bir **Veritabanı** penceresi (oyunlarının listesi) ve açık her oyun için bir **Oyun** penceresi. Her pencerenin kendi menüleri, bir araç çubuğu ve bir durum çubuğu vardır; **Pencere** menüsü (ya da Ctrl+Tab) pencereler arasında geçiş yapar. **F1** pencerenin klavye kısayollarını gösterir.
+
+## Kurulum ve diller
+
+- Windows kurulum programı; Fransızca, İngilizce ve Türkçe.
+- Arayüz **Fransızca, İngilizce veya Türkçe** olarak kullanılabilir; Ayarlar'dan seçilir. Varsayılan, Windows'un dilidir. Değişiklik anında olur.
+- **Açılış adları** ayrı bir dilde seçilebilir (örneğin arayüz Fransızca, açılış adları İngilizce). Türkçe açılış adları yoktur: Türkçe arayüzde İngilizce adlar gösterilir.
+- Tema: **koyu** ya da **açık**.
+
+## Ana sayfa: veritabanlarınız
+
+- **Veritabanlarım**: programın veritabanlarınızı sakladığı klasör (değiştirilebilir), artı başka klasörlerden **eklenen** veritabanları ve **son kullanılanlar**.
+- Yeni veritabanı oluşturma, mevcut bir veritabanı ekleme, yeniden adlandırma, listeden kaldırma ya da silme (Windows Geri Dönüşüm Kutusu'na taşınır).
+- **Referans veritabanı**: açılış ağacının ve her pozisyonun referans oyunlarının kullandığı veritabanı (örneğin büyük bir usta veritabanı). Yıldız işaretiyle belirtilir.
+- Bir veritabanının **yedek kopyası** ve bu kopyadan **geri yükleme**.
+- Veritabanı listesinde filtre (Ctrl+F).
+
+## Oyun eklemek
+
+- **PGN dosyalarını içe aktarma**, çok büyük olanları da (milyonlarca oyun), yorumlar, varyantlar ve açıklama işaretleriyle birlikte. Okunamayan oyunlar işaretlenir.
+- **İnternetten içe aktarma** (**İnternet** düğmesi), mevcut bir veritabanına ya da yeni bir veritabanına:
+  - **The Week in Chess**: 2012'den beri tüm sayılar, yalnızca son sayı, bir sayıdan ya da bir tarihten itibaren sayılar, ya da son içe aktarmadan sonra çıkan yeni sayılar;
+  - **Lichess ya da Chess.com oyuncusunun oyunları**: oyuncu kartı (unvanı, oyunları ve zaman kontrollerine göre derecelendirmesi), ardından tüm oyunları, bir tarihten itibaren olanları ya da son içe aktarmadan sonrakileri; zaman kontrolü seçimi, yalnızca dereceli oyunlar, saat süresinin saklanıp saklanmayacağı. Veritabanında zaten bulunan oyunlar atlanır.
+- **Yapıştırma**: başka bir veritabanından kopyalanan oyunlar ya da başka bir yerde (bir site, ChessBase…) kopyalanan bir PGN metni.
+
+## Veritabanı penceresi: oyun listesi
+
+- Milyonlarca oyunla bile hızlı liste: numara, Beyaz, Elo, Siyah, Elo, sonuç, turnuva, tarih, açılış ve ECO kodu, hamle sayısı, VCS sütunu (varyantlı, yorumlu ya da işaretli oyun).
+- Her sütuna göre sıralama; başlıkların altında filtreler; kompakt ya da ferah görünüm.
+- **Zaman kontrolü** (blitz, hızlı, klasik) her oyun için gösterilir: hızlı oyunlar renkli, blitz oyunlar soluk görünür.
+- Sağda **önizleme**: seçilen oyunun küçük bir tahtası ve hamleleri (fare tekerleği ya da oklarla ilerleyin).
+- **Oyuncular** sekmesi: her oyuncunun oyun sayısı, en yüksek Elo'su ve etkin olduğu yıllar. Oyuncunun kartı turnuva turnuva skorunu gösterir; Enter tuşu oyunlarını açar.
+- **Turnuvalar** sekmesi: her turnuva her baskı için, yeri ve oyun sayısıyla (Rilton Cup gibi iki yıla yayılan turnuvalar tanınır).
+- **Oyuncu raporu**: skor, zaman kontrolleri, sık oynanan açılışlar, en sık rakipler ve en güçlü karşılaşmalar, her renk için. Bağlantıları oyunları Chess DB'de açar.
+
+## Arama
+
+- Araç çubuğunda **hızlı oyuncu araması** (Ctrl+F), iki renkle birlikte.
+- **Çok ölçütlü arama** (F3): oyuncular (renk önemli ya da değil), turnuva, yer, sonuç, tarihler, Elo (iki oyuncunun, birinin ya da ortalamanın), ECO kodları, hamle sayısı, zaman kontrolleri, pozisyon. **Ters** arama (eşleşmeyen oyunlar) yapılabilir; son aramalar saklanır.
+- **Pozisyon arama**: önizlemedeki pozisyondan geçen oyunlar (aktarmalar dahil) ya da girilen bir pozisyon (Ctrl+E). Bulunan oyunların skoru da gösterilir.
+- **Yinelenen oyunları arama**: yinelenen oyunlar silinmek üzere işaretlenir, açıklamalı sürüm korunur.
+
+## Birden çok oyunla çalışmak
+
+- **Çoklu seçim** (Shift, Ctrl, Ctrl+A).
+- Veritabanları arasında **kopyalama ve yapıştırma**. Kopyalama, oyunları PGN olarak Windows panosuna da koyar.
+- **Bir veritabanına kopyalama**: bir seçim ya da bir pozisyondaki tüm oyunlar; mevcut bir veritabanına ya da yeni bir veritabanına.
+- Bir oyunu, bir seçimi, filtrelenmiş listeyi ya da tüm veritabanını **PGN olarak dışa aktarma**.
+- Oyunları **silme**: üstü çizili kalırlar ve sıkıştırmaya kadar geri yüklenebilirler; gizleme seçeneği de vardır.
+- **Pano veritabanı**: sağ tıkla bir turnuvanın ya da bir oyuncunun tüm oyunlarını geçici bir veritabanında toplar; bu veritabanı daha sonra kalıcı olarak kaydedilebilir.
+- **Veritabanı bakımı**: pozisyon dizini, denetim, sıkıştırma (silinmiş oyunları kalıcı olarak kaldırır).
+
+## Oyun penceresi
+
+**Tahta**
+- Fare ile oynama: tıkla-tıkla, sürükle ya da yalnızca bir taşın gidebildiği karenin üzerine tıklayın. Tek hamlesi olan bir taş tek tıklamada oynanır.
+- Oyunda bulunmayan bir hamle bir **varyant** oluşturur.
+- **Oklar ve daireler** (sağ tık), oyunda saklanır.
+- Hamle işareti (!!, !, !?, ?!, ?, ??) lichess'teki gibi renkli olarak tahtada gösterilir.
+- Oyuncular ve Elo puanları tahtanın üstünde ve altında; sonuç renkli gösterilir.
+- Tahta döndürülebilir; taş simgeleri ve kare renkleri seçilebilir; taşların hızı ayarlanabilir; hamle ve alma sesleri (ya da kendi seslerinizi) kullanılabilir.
+- **Pozisyon girişi** (taşların kurulması).
+
+**Notasyon**
+- **Sütunlar** halinde ya da **satır** halinde; ana varyant kalın, varyantlar parantez içinde, alt varyantlar italik.
+- Varyantlar, hamleden önce ve sonra yorumlar, değerlendirme ve işaretler (ChessBase işaretleri dahil).
+- ChessBase tarzı bağlam menüsü: işaretler, yorum, bir varyantı terfi ettirme ya da silme, devamını silme, hepsini temizleme.
+- Katlanabilir varyantlar (her varyantın başındaki üçgen).
+- **Açıklama işaretleri çubuğu**: tek tıklamayla açıklama.
+- Klavyeyle gezinme: oklar, Home, End, komşu varyant (Shift+↑ / Shift+↓); ilerlerken varyant menüsü.
+
+**Kaydetme**
+- **Kaydet** (Ctrl+S) oyunu kendi veritabanına kaydeder; **Farklı kaydet** başka bir veritabanına ya da yeni bir veritabanına kaydeder. **Oyun bilgileri** (Ctrl+H) ve **yeni oyun** de buradadır.
+- Değiştirilmiş bir oyun kapatılırken soru sorulur.
+- Oyunu PGN olarak kopyalama (Ctrl+C); bir sitede ya da ChessBase'de kopyalanmış bir oyunu açma (Ctrl+V).
+
+**Tahtanın çevresindeki bölgeler**
+- **Motor**, **Açılış ağacı**, **Referans** (aynı pozisyondaki oyunlar, referans veritabanında, en iyiler ya da en yeniler) ve **Notasyon**: her bölge sola, sağa ya da alta taşınabilir, sekmelere alınabilir, boyutlandırılabilir ya da kapatılabilir.
+- **Açılış ağacı**: pozisyonda oynanan hamleler, oyun sayısı, skor, ortalama Elo ve dikkat çeken oyuncular.
+- Notasyonun başında **açılış** adı (lichess sınıflandırması).
+
+## Motorlar ve analiz
+
+- **UCI motorları** (Stockfish, Lc0…): birden çok motor, ayarlanabilir seçenekler; acemiler için açıklamalı.
+- **Canlı analiz**: 1 ile 8 arasında hat, derinlik ve hız, **değerlendirme çubuğu**, en iyi hamlenin oku. Bir motor hattı çift tıklamayla varyant olarak eklenir.
+- lichess tarzında **bir oyunun tamamının analizi**: tahtanın altında değerlendirme eğrisi, her oyuncunun yanlışlıkları, hataları ve büyük hataları, doğruluk oranı. En iyi hamle, bir açıklamayla birlikte varyant olarak eklenir. Analiz veritabanına kaydedilir ve motoru yeniden çalıştırmadan tekrar gösterilir.
+- Bir **seçimin** ya da bir **bütün veritabanının** analizi; başlamadan önce tahmini süre gösterilir.
+- **Hızlı**, **Dengeli** ve **Derin** analiz profilleri ya da hamle başına sabit süre.
+- Değerlendirmeli PGN dışa aktarma ([%eval], lichess tarafından okunur).
+
+## Ayarlar
+
+Dil ve açılış adları, tema, taş simgeleri, kare renkleri, koordinatlar, taşların hızı, tahtadaki işaretler, en iyi hamlenin oku, sağ tık (hamleyi geri alma ya da çizim), piyon terfisinin otomatik vezire yapılması, sütun ya da satır halinde notasyon ve yazı tipi, sesler ve ses düzeyi, kompakt ya da ferah liste, referans veritabanı, otomatik pozisyon dizini, PGN dışa aktarmasında değerlendirmeler.

@@ -215,6 +215,22 @@
     }
   }
   let playerMenu = $state<{ x: number; y: number; row: PlayerRow } | null>(null);
+  // Les menus se ferment AVANT d'exécuter l'entrée choisie (ContextMenu.choose) : les
+  // entrées gardent la ligne reçue en paramètre, jamais `playerMenu.row`, nul à ce moment
+  // (un {@const} relu après la fermeture échoue dans l'exe, pas dans l'aperçu).
+  const playerMenuEntries = (row: PlayerRow): MenuItem[] => [
+    { label: t("base.ctx.showWhite"), run: () => showGames({ white: exactName(row.name) }) },
+    { label: t("base.ctx.showBlack"), run: () => showGames({ black: exactName(row.name) }) },
+    "separator",
+    { label: t("base.ctx.report"), run: () => void playerReport({ id: row.id }, row.name), disabled: busy },
+  ];
+  const tournamentMenuEntries = (row: TournamentRow): MenuItem[] => [
+    {
+      label: t("base.ctx.clipTournamentRow", { name: tournamentLabel(row) }),
+      run: () => void sendToClipboard({ kind: "tournament", key: row.key }),
+      disabled: busy,
+    },
+  ];
 
   // --- Recherche multi-critères ---
   let searchOpen = $state(false);
@@ -1417,32 +1433,19 @@
 </Dialog>
 
 {#if tournamentMenu}
-  {@const row = tournamentMenu.row}
   <ContextMenu
     x={tournamentMenu.x}
     y={tournamentMenu.y}
-    entries={[
-      {
-        label: t("base.ctx.clipTournamentRow", { name: tournamentLabel(row) }),
-        run: () => void sendToClipboard({ kind: "tournament", key: row.key }),
-        disabled: busy,
-      },
-    ]}
+    entries={tournamentMenuEntries(tournamentMenu.row)}
     label={t("base.tab.tournaments")}
     onclose={() => (tournamentMenu = null)}
   />
 {/if}
 {#if playerMenu}
-  {@const row = playerMenu.row}
   <ContextMenu
     x={playerMenu.x}
     y={playerMenu.y}
-    entries={[
-      { label: t("base.ctx.showWhite"), run: () => showGames({ white: exactName(row.name) }) },
-      { label: t("base.ctx.showBlack"), run: () => showGames({ black: exactName(row.name) }) },
-      "separator",
-      { label: t("base.ctx.report"), run: () => void playerReport({ id: row.id }, row.name), disabled: busy },
-    ]}
+    entries={playerMenuEntries(playerMenu.row)}
     label={t("base.tab.players")}
     onclose={() => (playerMenu = null)}
   />

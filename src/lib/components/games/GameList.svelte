@@ -18,7 +18,7 @@
   import type { GameHeader, GameQuery, GameSelection, ResultScore, SortKey } from "$lib/chess/types";
   import { openingTitle } from "$lib/chess/opening";
   import { hasCriteria, withoutFilters } from "$lib/search";
-  import { fmt, t, tParts, type PlainKey } from "$lib/i18n/index.svelte";
+  import { fmt, lower, t, tParts, type PlainKey } from "$lib/i18n/index.svelte";
   import OpeningLabel from "./OpeningLabel.svelte";
 
   type Props = {
@@ -466,7 +466,7 @@
     <div class="cols" role="row" aria-rowindex={1}>
       {#each columns as c (c.key)}
         <div role="columnheader" aria-sort={ariaSort(c)} class="cell {c.align ?? ''}">
-          <button class="sort" class:active={ariaSort(c) !== "none"} title={c.title ? t(c.title) : t("lists.games.sortBy", { label: t(c.label).toLowerCase() })} onclick={() => sortBy(c)}>
+          <button class="sort" class:active={ariaSort(c) !== "none"} title={c.title ? t(c.title) : t("lists.games.sortBy", { label: lower(t(c.label)) })} onclick={() => sortBy(c)}>
             <span>{t(c.label)}</span>
             <svg viewBox="0 0 10 10" aria-hidden="true" class:desc={query.descending}><path d="M2 6.5 5 3.5l3 3" /></svg>
           </button>
@@ -491,7 +491,7 @@
               class="filter"
               type="search"
               placeholder={t("lists.games.filter.placeholder")}
-              aria-label={t("lists.games.filterBy", { label: t(c.label).toLowerCase() })}
+              aria-label={t("lists.games.filterBy", { label: lower(t(c.label)) })}
               value={query[f] ?? ""}
               oninput={(e) => (query = { ...query, [f]: e.currentTarget.value })}
               spellcheck="false"

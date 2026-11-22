@@ -162,3 +162,65 @@ française). `en.ts` les réunit en un `Catalog`. Contrôle : `npm run check:i18
 | fenêtre Accueil / Base / Partie | Home / Database / Game window |
 | Paramètres | Settings |
 | Fichier, Édition, Partie, Moteurs, Affichage, Fenêtre, Aide | File, Edit, Game, Engines, View, Window, Help |
+
+## Turc
+
+Fichiers `tr/<section>.ts`, même forme que `en/` (`Translation<typeof fr>`), réunis
+dans `tr.ts`. Pas de noms d'ouvertures en turc (lichess n'en a pas) : l'interface
+turque affiche les noms anglais, et le turc n'est pas proposé pour le réglage « Noms
+d'ouvertures » (`locales.tr.openings = false`).
+
+### Conventions
+
+- **Registre** : boutons et menus à l'impératif court, comme Windows en turc
+  (« Kaydet », « İptal », « Kapat ») ; phrases au vouvoiement (« Kaydedin », « Seçin »).
+- **Majuscules** : seulement au premier mot (« Veritabanı bakımı »), avec le bon İ/ı.
+- **Paramètres et suffixes** : jamais de suffixe collé à un paramètre (`{name}'e`
+  dépend de l'harmonie vocalique du nom) : tourner la phrase autrement
+  (« “{name}” veritabanı silinsin mi? », « Konum: {name} »).
+- **Pluriels** : après un nombre, le nom reste au singulier :
+  `{ one: "{count} oyun", other: "{count} oyun" }`.
+- **Ponctuation** : guillemets “ ”, pas d'espace avant « : ; ! ? ».
+  Pourcentage devant le nombre : « %{percent} ».
+- **Touches** : comme sur les claviers turcs : Ctrl, Shift, Alt, Enter, Del, Esc, Home,
+  End ; « Ctrl+Maj+F » → « Ctrl+Shift+F ». Clic droit : « sağ tık » ; double-clic :
+  « çift tık » ; molette : « fare tekerleği ».
+- **Unités** : MB, GB, KB ; « s » (saniye), « dk » (dakika), « sa » (saat), « g » (gün).
+- **Notation des coups** : lettres anglaises (Nc3), pas de lettres turques.
+- **Ne pas traduire** : comme pour l'anglais (PGN, FEN, UCI, ECO, Elo, ChessBase…).
+
+### Glossaire
+
+| Français | Turc |
+|---|---|
+| base (de parties) / Mes bases | veritabanı / Veritabanlarım |
+| partie / joueur / tournoi | oyun / oyuncu / turnuva |
+| lieu / ronde / date | yer / tur / tarih |
+| cadence (blitz, rapide, classique) | zaman kontrolü (blitz, hızlı, klasik) |
+| coup / demi-coup | hamle / yarım hamle |
+| variante / ligne principale | varyant / ana varyant |
+| commentaire / annotations | yorum / açıklamalar |
+| symbole d'appréciation | hamle değerlendirme işareti |
+| en-tête | oyun bilgileri |
+| Blancs / Noirs ; trait aux Blancs | Beyaz / Siyah ; hamle sırası Beyazda |
+| mat / pat / nulle | mat / pat / berabere |
+| roque, petit / grand roque | rok, kısa / uzun rok |
+| prise en passant / promotion | geçerken alma / terfi |
+| roi, dame, tour, fou, cavalier, pion | şah, vezir, kale, fil, at, piyon |
+| aile roi / aile dame | şah kanadı / vezir kanadı |
+| colonne / diagonale / centre | dikey hat / çapraz / merkez |
+| ouverture / milieu de partie / finale | açılış / oyun ortası / oyun sonu |
+| échiquier / position / position de départ | tahta / pozisyon / başlangıç pozisyonu |
+| mise en place d'une position | pozisyon kurma |
+| figurines (police) | taş simgeleri |
+| arbre des ouvertures / zone Référence | açılış ağacı / Referans paneli |
+| index des positions / recherche de position | pozisyon dizini / pozisyon arama |
+| moteur / analyse / évaluation / précision | motor / analiz / değerlendirme / doğruluk |
+| Analyser la partie | Oyunu analiz et |
+| imprécision / erreur / gaffe | yanlışlık / hata / büyük hata (comme chess.com ; le Rust écrit les mêmes) |
+| presse-papiers (base) | Pano |
+| copie de sauvegarde / compactage / doublons | yedek / sıkıştırma / yinelenen oyunlar |
+| corbeille | Geri Dönüşüm Kutusu |
+| fenêtre Accueil / Base / Partie | Ana sayfa / Veritabanı / Oyun penceresi |
+| Paramètres | Ayarlar |
+| Fichier, Édition, Partie, Moteurs, Affichage, Fenêtre, Aide | Dosya, Düzen, Oyun, Motorlar, Görünüm, Pencere, Yardım |

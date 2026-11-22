@@ -78,7 +78,7 @@
           <span>{t("settings.language.openings")}</span>
           <select bind:value={settings.openingLanguage}>
             <option value="ui">{t("settings.language.openings.ui")}</option>
-            {#each Object.entries(locales) as [id, l] (id)}
+            {#each Object.entries(locales).filter(([, l]) => l.openings) as [id, l] (id)}
               <option value={id as Locale} lang={id}>{l.name}</option>
             {/each}
           </select>

@@ -15,9 +15,10 @@
 import { settings } from "$lib/settings.svelte";
 import { fr } from "./fr";
 import { en } from "./en";
+import { tr } from "./tr";
 
 /** Langues de l'interface. */
-export type Locale = "fr" | "en";
+export type Locale = "fr" | "en" | "tr";
 /** Réglage « Langue » : automatique (langue de Windows) ou une langue précise. */
 export type LanguageSetting = "auto" | Locale;
 
@@ -35,15 +36,20 @@ export type Catalog = { readonly [K in Key]: Message };
  */
 export type PartialCatalog = Partial<Catalog>;
 
-/** Langues proposées, avec leur nom dans leur propre langue et la balise BCP 47 des formats. */
-export const locales: Record<Locale, { name: string; tag: string }> = {
-  fr: { name: "Français", tag: "fr-FR" },
-  en: { name: "English", tag: "en-GB" },
+/**
+ * Langues proposées, avec leur nom dans leur propre langue, la balise BCP 47 des formats
+ * et `openings` : noms d'ouvertures disponibles dans cette langue (l'anglais = noms
+ * lichess d'origine ; sinon un fichier lichess_<langue>.tsv côté Rust).
+ */
+export const locales: Record<Locale, { name: string; tag: string; openings: boolean }> = {
+  fr: { name: "Français", tag: "fr-FR", openings: true },
+  en: { name: "English", tag: "en-GB", openings: true },
+  tr: { name: "Türkçe", tag: "tr-TR", openings: false },
 };
 
 export const isLocale = (v: unknown): v is Locale => typeof v === "string" && v in locales;
 
-const catalogs: Record<Locale, PartialCatalog> = { fr, en };
+const catalogs: Record<Locale, PartialCatalog> = { fr, en, tr };
 
 /** Langue de Windows (celle que WebView2 annonce), si elle est proposée ; sinon l'anglais. */
 export function systemLocale(): Locale {
@@ -59,7 +65,10 @@ export function systemLocale(): Locale {
 export const locale = (): Locale => (settings.language === "auto" ? systemLocale() : settings.language);
 
 /** Langue des noms d'ouvertures (réactive) : celle de l'interface, sauf réglage précis. */
-export const openingLocale = (): Locale => (settings.openingLanguage === "ui" ? locale() : settings.openingLanguage);
+export const openingLocale = (): Locale => {
+  const lang = settings.openingLanguage === "ui" ? locale() : settings.openingLanguage;
+  return locales[lang].openings ? lang : "en"; // pas de noms dans cette langue : noms lichess
+};
 
 // --- Paramètres typés d'après le texte français ---
 
@@ -102,6 +111,12 @@ export function fmt(value: number | Date, options?: Intl.NumberFormatOptions | I
     return cached(dateFormats, tag, options, () => new Intl.DateTimeFormat(tag, options as Intl.DateTimeFormatOptions)).format(value);
   return cached(numberFormats, tag, options, () => new Intl.NumberFormat(tag, options as Intl.NumberFormatOptions)).format(value);
 }
+
+/**
+ * Minuscules selon la langue : à utiliser pour un libellé inséré dans une phrase
+ * (en turc, « I » devient « ı » et « İ » devient « i », ce que toLowerCase() ignore).
+ */
+export const lower = (text: string): string => text.toLocaleLowerCase(locales[locale()].tag);
 
 /** Comparaison de textes selon la langue (tri des noms). */
 export const collator = (options: Intl.CollatorOptions = { sensitivity: "base", numeric: true }): Intl.Collator => {

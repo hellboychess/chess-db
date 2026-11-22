@@ -5,7 +5,7 @@
   // et en rouge quand elle est faible. Un clic sur une ligne va au coup suivant de
   // cette sorte pour ce joueur.
   import type { Judgment, PlayerReport, Review } from "$lib/chess/types";
-  import { t, type PlainKey } from "$lib/i18n/index.svelte";
+  import { lower, t, type PlainKey } from "$lib/i18n/index.svelte";
 
   type Props = {
     review: Review;
@@ -47,7 +47,7 @@
       <span title={t("review.summary.acplTitle")}>{t("review.summary.acpl")} <span class="tabular">{r.acpl ?? "–"}</span></span>
       {#each phaseNames as label, i (label)}
         {@const v = r.phases[i] ?? null}
-        <span class={grade(v)} title={t("review.summary.phaseTitle", { phase: t(label).toLowerCase() })}>{t(label)} <span class="tabular">{pct(v)}</span></span>
+        <span class={grade(v)} title={t("review.summary.phaseTitle", { phase: lower(t(label)) })}>{t(label)} <span class="tabular">{pct(v)}</span></span>
       {/each}
     </p>
   </div>

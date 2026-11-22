@@ -172,7 +172,7 @@ function load(): Settings {
     /* stockage indisponible ou illisible : valeurs par défaut */
   }
   return {
-    language: oneOf(raw.language, ["auto", "fr", "en"] as const, defaults.language),
+    language: oneOf(raw.language, ["auto", "fr", "en", "tr"] as const, defaults.language),
     openingLanguage: oneOf(raw.openingLanguage, ["ui", "fr", "en"] as const, defaults.openingLanguage),
     theme: oneOf(raw.theme ?? oldTheme, ["dark", "light"], defaults.theme),
     pieceSet: isPieceSetId(raw.pieceSet) ? raw.pieceSet : defaults.pieceSet,

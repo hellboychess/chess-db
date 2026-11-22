@@ -9,6 +9,8 @@
   import { tick } from "svelte";
   import {
     cancelOnlineImport,
+    createBase,
+    getLibrary,
     importPlayer,
     importTwic,
     onIndexProgress,
@@ -20,6 +22,7 @@
   import Button from "$lib/components/ui/Button.svelte";
   import ProgressBar from "$lib/components/ui/ProgressBar.svelte";
   import type {
+    BaseSummary,
     IndexProgress,
     OnlinePlayerProfile,
     OnlineProgress,
@@ -79,29 +82,64 @@
 
   const saved = recall();
   let phase = $state<Phase>({ kind: "idle" });
+  /** Base où l'import en cours (ou le dernier) écrit. */
   let target = $state({ base: "", name: "" });
   let tab = $state<OnlineTab>(saved.tab);
   let dialog: HTMLDialogElement;
   let cancelling = $state(false);
 
+  // --- Base de destination : une base de la liste, ou une nouvelle créée au lancement ---
+  const NEW = "\u0000nouvelle";
+  let bases = $state<BaseSummary[]>([]);
+  let dest = $state(NEW);
+  let newName = $state("");
+  /** Le nom a été tapé : on ne le remplace plus par le nom proposé. */
+  let nameEdited = $state(false);
+  let destError = $state("");
+  /** Base choisie, ou null pour une nouvelle base (rien n'y est encore importé). */
+  const destBase = $derived(dest === NEW ? null : dest);
+
+  async function loadBases() {
+    try {
+      bases = (await getLibrary()).bases.filter((b) => !b.missing);
+    } catch (e) {
+      destError = String(e);
+    }
+    if (dest !== NEW && !bases.some((b) => b.path === dest)) dest = NEW;
+  }
+
+  /** Ce qu'affichent les onglets (dernier numéro, dernière partie importée) dépend de la base. */
+  function onDestChange() {
+    destError = "";
+    if (tab === "twic") void loadTwic();
+    else if (profileShown) void search();
+  }
+
   /**
-   * Ouvre le formulaire pour la base `base` (nommée `name`), sur l'onglet `initial`
-   * ou le dernier utilisé. Sans effet pendant un import.
+   * Ouvre le formulaire, la base `base` choisie (vide : une nouvelle base), sur
+   * l'onglet `initial` ou le dernier utilisé. Pendant un import, remontre sa progression.
    */
-  export function start(base: string, name = "", initial?: OnlineTab) {
+  export function start(base = "", initial?: OnlineTab) {
     if (phase.kind === "running") {
       dialog.showModal();
       return;
     }
-    target = { base, name };
+    dest = base || NEW;
+    newName = "";
+    nameEdited = false;
+    destError = "";
     if (initial) tab = initial;
     phase = { kind: "form" };
     info = null;
     infoError = "";
     profile = null;
     profileError = "";
+    // Nom proposé tout de suite : l'effet qui le suit ne repasse que s'il change.
+    newName = suggestedName;
     dialog.showModal();
-    if (tab === "twic") void loadTwic();
+    void loadBases().then(() => {
+      if (tab === "twic") void loadTwic();
+    });
   }
 
   /** Remontre la boîte masquée pendant un import (clic dans la barre d'état). */
@@ -149,7 +187,7 @@
     infoLoading = true;
     infoError = "";
     try {
-      const i = await twicInfo(target.base);
+      const i = await twicInfo(destBase);
       info = i;
       twicMode = i.lastImported !== null ? "next" : "latest";
       fromIssue = Math.max(i.first, i.latest - 3);
@@ -212,7 +250,7 @@
     profileError = "";
     profile = null;
     try {
-      const p = await playerProfile(target.base, site, name);
+      const p = await playerProfile(destBase, site, name);
       profile = p;
       playerMode = p.lastImported !== null ? "next" : "all";
       sinceDate = isoDay(Date.now() - 365 * 86_400_000);
@@ -239,6 +277,17 @@
     profileShown ? profileShown.speeds.filter((s) => speeds.includes(s.speed)).reduce((n, s) => n + s.games, 0) : 0,
   );
 
+  /** Nom proposé pour une nouvelle base : la source, et le pseudo pour un joueur. */
+  const suggestedName = $derived.by(() => {
+    if (tab === "twic") return "The Week in Chess";
+    const who = profileShown?.username ?? (site ? names[site].trim() : "");
+    const siteName = tab === "lichess" ? "Lichess" : "Chess.com";
+    return who ? `${siteName} ${who}` : siteName;
+  });
+  $effect(() => {
+    if (dest === NEW && !nameEdited) newName = suggestedName;
+  });
+
   function toggleSpeed(s: Speed, on: boolean) {
     speeds = on ? SPEEDS.filter((x) => x === s || speeds.includes(x)) : speeds.filter((x) => x !== s);
     remember();
@@ -246,12 +295,28 @@
 
   // --- Import ---
   const canImport = $derived(
-    phase.kind === "form" && (tab === "twic" ? twicCount > 0 : !!playerPeriod && speeds.length > 0),
+    phase.kind === "form" &&
+      (dest !== NEW || !!newName.trim()) &&
+      (tab === "twic" ? twicCount > 0 : !!playerPeriod && speeds.length > 0),
   );
 
   async function run() {
     if (!canImport) return;
     remember();
+    // Nouvelle base : créée maintenant ; un nom déjà pris laisse le formulaire ouvert.
+    if (dest === NEW) {
+      try {
+        const b = await createBase(newName.trim());
+        await loadBases();
+        dest = b.path;
+        target = { base: b.path, name: b.name };
+      } catch (e) {
+        destError = String(e);
+        return;
+      }
+    } else {
+      target = { base: dest, name: bases.find((b) => b.path === dest)?.name ?? "" };
+    }
     phase = { kind: "running", progress: null, started: Date.now() };
     cancelling = false;
     indexing = null;
@@ -292,7 +357,9 @@
   function again() {
     phase = { kind: "form" };
     profile = null;
-    if (tab === "twic") void loadTwic();
+    void loadBases().then(() => {
+      if (tab === "twic") void loadTwic();
+    });
   }
 
   // Index des positions des nouvelles parties, à la fin.
@@ -358,7 +425,6 @@
       : "";
   });
 
-  const title = $derived(target.name ? t("online.titleNamed", { name: target.name }) : t("online.title"));
   const doneTitle = $derived(
     phase.kind === "done"
       ? phase.report.error
@@ -373,7 +439,28 @@
 
 <dialog bind:this={dialog} class="online" aria-labelledby="online-title" onclose={onClose}>
   {#if phase.kind === "form"}
-    <h2 id="online-title">{title}</h2>
+    <h2 id="online-title">{t("online.title")}</h2>
+    <div class="dest">
+      <label for="online-dest">{t("online.dest.label")}</label>
+      <select id="online-dest" bind:value={dest} onchange={onDestChange}>
+        {#each bases as b (b.path)}
+          <option value={b.path}>{b.name} ({b.games ? t("common.games", { count: b.games }) : t("dialogs.copy.empty")})</option>
+        {/each}
+        <option value={NEW}>{t("dialogs.newBase.option")}</option>
+      </select>
+      {#if dest === NEW}
+        <input
+          class="new-name"
+          bind:value={newName}
+          oninput={() => (nameEdited = true)}
+          placeholder={t("dialogs.newBase.placeholder")}
+          aria-label={t("dialogs.newBase.placeholder")}
+          spellcheck="false"
+          maxlength="100"
+        />
+      {/if}
+    </div>
+    {#if destError}<p class="problem" role="alert">{destError}</p>{/if}
     <div class="tabs" role="tablist" aria-label={t("online.tabs")} tabindex="-1" onkeydown={onTabKey}>
       {#each ["twic", "lichess", "chessCom"] as const as id (id)}
         <button
@@ -678,6 +765,29 @@
     background: var(--bg-elevated);
     color: var(--text-primary);
     font-weight: var(--weight-semibold);
+  }
+  .dest {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .dest select {
+    flex: 1;
+    min-width: 10rem;
+  }
+  .dest .new-name {
+    flex: 1 1 100%;
+  }
+  .dest select,
+  .dest .new-name {
+    height: 28px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font: inherit;
   }
   .panel {
     display: flex;

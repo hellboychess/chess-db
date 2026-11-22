@@ -11,7 +11,7 @@ export const home = {
   "home.menu.newBase": "Nouvelle base…",
   "home.menu.addExisting": "Ajouter une base existante…",
   "home.menu.importNew": "Importer un PGN dans une nouvelle base…",
-  "home.menu.importOnlineNew": "Nouvelle base depuis Internet…",
+  "home.menu.importOnline": "Importer depuis Internet…",
   "home.menu.restore": "Restaurer une copie de sauvegarde…",
   "home.menu.newGame": "Nouvelle partie",
   "home.menu.changeDir": "Changer le dossier Mes bases…",
@@ -44,6 +44,7 @@ export const home = {
   "home.tool.open": "Ouvrir la base",
   "home.tool.importBase": "Importer un PGN dans cette base",
   "home.tool.importOnline": "Internet",
+  "home.tool.importOnlineTitle": "Importer depuis Internet (dans cette base ou une nouvelle)",
   "home.tool.reference": "Base de référence",
   "home.tool.referenceTitle": "Base de référence : l'arbre d'ouvertures et la zone Référence des fenêtres Partie la consultent",
   "home.tool.rename": "Renommer la base",
@@ -95,9 +96,6 @@ export const home = {
   // --- Nouvelle base ---
   "home.create.title": "Nouvelle base",
   "home.create.importTitle": "Importer un PGN dans une nouvelle base",
-  "home.create.onlineTitle": "Nouvelle base depuis Internet",
-  "home.create.onlineAfter":
-    "Ensuite, choisissez quoi y importer : The Week in Chess, ou les parties d'un joueur Lichess ou Chess.com.",
   "home.create.name": "Nom de la base",
   "home.create.placeholder": "Par exemple : Parties du club",
   "home.create.where": "Elle sera créée dans {dir}.",

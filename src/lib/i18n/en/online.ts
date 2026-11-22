@@ -5,7 +5,7 @@ import type { online as fr } from "../fr/online";
 
 export const online = {
   "online.title": "Import from the Internet",
-  "online.titleNamed": "Import from the Internet into “{name}”",
+  "online.dest.label": "Into database",
   "online.tabs": "Source",
   "online.tab.twic": "The Week in Chess",
   "online.tab.lichess": "Lichess",

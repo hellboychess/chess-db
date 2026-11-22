@@ -276,12 +276,20 @@ pub fn online_import_running(state: State<'_, AppState>, base: String) -> bool {
     lock(&state.online).contains_key(&base)
 }
 
+/// Valeur notée sous `key` dans `base` par un import précédent ; aucune pour une base
+/// pas encore créée (`None` : l'import se fera dans une nouvelle base).
+fn imported<T: std::str::FromStr>(state: &AppState, base: Option<&str>, key: &str) -> CmdResult<Option<T>> {
+    let Some(base) = base.filter(|b| !b.is_empty()) else { return Ok(None) };
+    let open = self::base(state, base)?;
+    let value = lock_db(&open)?.import_source(key).map_err(|e| e.to_string())?;
+    Ok(value.and_then(|v| v.parse().ok()))
+}
+
 /// Dernier numéro de The Week in Chess paru, derniers numéros avec leur date, et
-/// dernier numéro déjà importé dans `base`.
+/// dernier numéro déjà importé dans `base` (aucun sans base).
 #[tauri::command]
-pub async fn twic_info(state: State<'_, AppState>, base: String) -> CmdResult<twic::TwicInfo> {
-    let open = self::base(&state, &base)?;
-    let last = lock_db(&open)?.import_source(twic::LAST_KEY).map_err(|e| e.to_string())?.and_then(|v| v.parse().ok());
+pub async fn twic_info(state: State<'_, AppState>, base: Option<String>) -> CmdResult<twic::TwicInfo> {
+    let last = imported(&state, base.as_deref(), twic::LAST_KEY)?;
     tauri::async_runtime::spawn_blocking(move || {
         let http = Http::new(Cancel::new());
         twic::info(&http, twic::SITE, last).map_err(|e| e.message(twic::SITE))
@@ -310,20 +318,16 @@ pub async fn import_twic(
 }
 
 /// Fiche d'un joueur Lichess ou Chess.com (parties par cadence, classements), avec la
-/// dernière de ses parties déjà importée dans `base`.
+/// dernière de ses parties déjà importée dans `base` (aucune sans base).
 #[tauri::command]
 pub async fn player_profile(
     state: State<'_, AppState>,
-    base: String,
+    base: Option<String>,
     site: player::PlayerSite,
     username: String,
 ) -> CmdResult<player::PlayerProfile> {
-    let open = self::base(&state, &base)?;
     let user = player::check_username(&username)?.to_owned();
-    let last = lock_db(&open)?
-        .import_source(&site.mark_key(&user))
-        .map_err(|e| e.to_string())?
-        .and_then(|v| v.parse().ok());
+    let last = imported(&state, base.as_deref(), &site.mark_key(&user))?;
     tauri::async_runtime::spawn_blocking(move || player::profile(&Http::new(Cancel::new()), site, &user, last))
         .await
         .map_err(|e| crate::msg!("backend.cmd.importInterrupted", error = e.to_string()))?

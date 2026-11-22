@@ -5,7 +5,7 @@ import type { Section } from "../types";
 
 export const online = {
   "online.title": "Importer depuis Internet",
-  "online.titleNamed": "Importer depuis Internet dans « {name} »",
+  "online.dest.label": "Dans la base",
   "online.tabs": "Source",
   "online.tab.twic": "The Week in Chess",
   "online.tab.lichess": "Lichess",

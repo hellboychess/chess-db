@@ -808,14 +808,14 @@ export async function openUrl(url: string): Promise<void> {
   await openUrl(url);
 }
 
-/** Dernier numéro de TWIC paru, derniers numéros avec leur date, dernier importé dans `base`. */
-export async function twicInfo(base: string): Promise<TwicInfo> {
+/** Dernier numéro de TWIC paru, derniers numéros avec leur date, dernier importé dans `base` (null : nouvelle base). */
+export async function twicInfo(base: string | null): Promise<TwicInfo> {
   if (!inTauri) return (await mockOnline()).twicInfo(base);
   return invoke<TwicInfo>("twic_info", { base });
 }
 
-/** Fiche d'un joueur, avec la date de sa dernière partie déjà importée dans `base`. */
-export async function playerProfile(base: string, site: OnlineSite, username: string): Promise<OnlinePlayerProfile> {
+/** Fiche d'un joueur, avec la date de sa dernière partie déjà importée dans `base` (null : nouvelle base). */
+export async function playerProfile(base: string | null, site: OnlineSite, username: string): Promise<OnlinePlayerProfile> {
   if (!inTauri) return (await mockOnline()).playerProfile(base, site, username);
   return invoke<OnlinePlayerProfile>("player_profile", { base, site, username });
 }

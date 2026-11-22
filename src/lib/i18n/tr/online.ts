@@ -5,7 +5,7 @@ import type { online as fr } from "../fr/online";
 
 export const online = {
   "online.title": "İnternetten içe aktar",
-  "online.titleNamed": "İnternetten “{name}” veritabanına aktar",
+  "online.dest.label": "Veritabanı",
   "online.tabs": "Kaynak",
   "online.tab.twic": "The Week in Chess",
   "online.tab.lichess": "Lichess",

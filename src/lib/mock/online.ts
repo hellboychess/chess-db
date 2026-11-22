@@ -26,17 +26,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const mockError = (key: string, params: Record<string, unknown>) =>
   new BackendError(JSON.stringify({ $msg: key, ...params }));
 
-export async function twicInfo(base: string): Promise<TwicInfo> {
+export async function twicInfo(base: string | null): Promise<TwicInfo> {
   await sleep(300);
   const issues: TwicIssue[] = Array.from({ length: 72 }, (_, i) => ({
     number: LATEST - i,
     date: iso(LATEST_DATE - i * WEEK),
     games: 6000 + ((LATEST - i) * 37) % 3000,
   }));
-  return { first: 920, latest: LATEST, issues, lastImported: twicLast.get(base) ?? null };
+  return { first: 920, latest: LATEST, issues, lastImported: base ? (twicLast.get(base) ?? null) : null };
 }
 
-export async function playerProfile(base: string, site: OnlineSite, username: string): Promise<OnlinePlayerProfile> {
+export async function playerProfile(base: string | null, site: OnlineSite, username: string): Promise<OnlinePlayerProfile> {
   await sleep(400);
   const name = username.trim();
   if (!/^[A-Za-z0-9_-]{2,30}$/.test(name)) throw mockError("backend.cmd.onlinePlayerInvalidName", { name });
@@ -56,7 +56,7 @@ export async function playerProfile(base: string, site: OnlineSite, username: st
       ...(lichess ? [{ speed: "classical" as const, games: 0, rating: null }] : []),
       { speed: "correspondence", games: 3, rating: 2100 },
     ],
-    lastImported: playerLast.get(`${base}|${site}:${name.toLowerCase()}`) ?? null,
+    lastImported: base ? (playerLast.get(`${base}|${site}:${name.toLowerCase()}`) ?? null) : null,
   };
 }
 

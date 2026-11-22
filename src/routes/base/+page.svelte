@@ -845,7 +845,7 @@
       items: [
         { label: t("base.menu.file.home"), run: showHome },
         { label: t("base.menu.file.import"), shortcut: "Ctrl+I", run: () => importer.start(base, info?.name), disabled: !!task || !base },
-        { label: t("base.menu.file.importOnline"), run: () => onlineImporter.start(base, info?.name), disabled: !base },
+        { label: t("base.menu.file.importOnline"), run: () => onlineImporter.start(base), disabled: !base },
         "separator",
         {
           label: t("base.menu.file.exportSelection", { count: selectedCount }),
@@ -1029,7 +1029,7 @@
         short={t("base.toolbar.importOnline")}
         text="wide"
         disabled={!base}
-        onclick={() => onlineImporter.start(base, info?.name)}
+        onclick={() => onlineImporter.start(base)}
       />
       <span class="tool-sep" aria-hidden="true"></span>
       <ToolButton

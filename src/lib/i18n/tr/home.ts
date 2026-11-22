@@ -12,7 +12,7 @@ export const home = {
   "home.menu.newBase": "Yeni veritabanı…",
   "home.menu.addExisting": "Mevcut bir veritabanı ekle…",
   "home.menu.importNew": "Yeni bir veritabanına PGN içe aktar…",
-  "home.menu.importOnlineNew": "İnternetten yeni veritabanı…",
+  "home.menu.importOnline": "İnternetten aktar…",
   "home.menu.restore": "Yedek kopyayı geri yükle…",
   "home.menu.newGame": "Yeni oyun",
   "home.menu.changeDir": "Veritabanlarım klasörünü değiştir…",
@@ -45,6 +45,7 @@ export const home = {
   "home.tool.open": "Veritabanını aç",
   "home.tool.importBase": "Bu veritabanına PGN içe aktar",
   "home.tool.importOnline": "İnternet",
+  "home.tool.importOnlineTitle": "İnternetten aktar (bu veritabanına ya da yeni birine)",
   "home.tool.reference": "Referans veritabanı",
   "home.tool.referenceTitle":
     "Referans veritabanı: açılış ağacı ve Oyun pencerelerinin Referans paneli bunu kullanır",
@@ -97,9 +98,6 @@ export const home = {
   // --- Nouvelle base ---
   "home.create.title": "Yeni veritabanı",
   "home.create.importTitle": "Yeni bir veritabanına PGN içe aktar",
-  "home.create.onlineTitle": "İnternetten yeni veritabanı",
-  "home.create.onlineAfter":
-    "Ardından içine ne aktarılacağını seçin: The Week in Chess ya da bir Lichess veya Chess.com oyuncusunun oyunları.",
   "home.create.name": "Veritabanı adı",
   "home.create.placeholder": "Örneğin: Kulüp oyunları",
   "home.create.where": "{dir} klasöründe oluşturulacak.",

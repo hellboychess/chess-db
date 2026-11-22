@@ -190,15 +190,12 @@
   let createOpen = $state(false);
   let newName = $state("");
   let importAfter = $state(false);
-  /** La nouvelle base sera remplie depuis Internet (TWIC, Lichess, Chess.com). */
-  let createOnline = $state(false);
   let createError = $state("");
   let nameInput = $state<HTMLInputElement>();
-  async function startCreate(withImport = false, online = false) {
+  async function startCreate(withImport = false) {
     newName = "";
     createError = "";
-    importAfter = withImport && !online;
-    createOnline = online;
+    importAfter = withImport;
     createOpen = true;
     await tick();
     nameInput?.focus();
@@ -211,8 +208,7 @@
       await load();
       group = group === "added" || group === "recent" ? "all" : group;
       selectedPath = b.path;
-      if (createOnline) onlineImporter.start(b.path, b.name);
-      else if (importAfter) importer.start(b.path, b.name);
+      if (importAfter) importer.start(b.path, b.name);
     } catch (err) {
       createError = String(err).replace(/^Error: /, "");
     }
@@ -227,8 +223,9 @@
   let onlineImporter: OnlineImportDialog;
   /** Import depuis Internet en cours (barre d'état ; un clic rouvre sa fenêtre). */
   let onlineTask = $state("");
+  /** Import depuis Internet, proposé dans la base `b` (sinon : nouvelle base, choix dans la fenêtre). */
   function importOnlineInto(b: BaseSummary | null) {
-    if (b && !b.missing) onlineImporter.start(b.path, b.name);
+    onlineImporter.start(b && !b.missing ? b.path : "");
   }
 
   // --- Renommer, supprimer, copie de sauvegarde, restauration ---
@@ -438,7 +435,7 @@
         { label: t("home.menu.newBase"), shortcut: "Ctrl+N", run: () => startCreate() },
         { label: t("home.menu.addExisting"), shortcut: "Ctrl+O", run: addExisting },
         { label: t("home.menu.importNew"), shortcut: "Ctrl+I", run: () => startCreate(true), disabled: !!task },
-        { label: t("home.menu.importOnlineNew"), run: () => startCreate(false, true) },
+        { label: t("home.menu.importOnline"), run: () => importOnlineInto(selected) },
         { label: t("home.menu.restore"), run: () => void startRestore(null), disabled: !!work },
         "separator",
         { label: t("home.menu.newGame"), shortcut: t("home.key.ctrlShiftN"), run: () => openGameWindow({}) },
@@ -530,7 +527,7 @@
       <span class="tool-sep" aria-hidden="true"></span>
       <ToolButton icon="open" label={t("home.tool.open")} short={t("common.open")} text="wide" shortcut={t("home.key.enter")} disabled={!usable} onclick={() => open(selected)} />
       <ToolButton icon="import" label={t("home.tool.importBase")} disabled={!usable || !!task} onclick={() => importInto(selected)} />
-      <ToolButton icon="globe" label={t("home.tool.importOnline")} title={t("home.base.importOnline")} disabled={!usable} onclick={() => importOnlineInto(selected)} />
+      <ToolButton icon="globe" label={t("home.tool.importOnline")} title={t("home.tool.importOnlineTitle")} onclick={() => importOnlineInto(selected)} />
       <ToolButton
         icon="star"
         label={t("home.tool.reference")}
@@ -664,18 +661,14 @@
 <OnlineImportDialog bind:this={onlineImporter} bind:status={onlineTask} onimported={load} />
 <SettingsDialog bind:open={settingsOpen} />
 
-<Dialog title={createOnline ? t("home.create.onlineTitle") : importAfter ? t("home.create.importTitle") : t("home.create.title")} bind:open={createOpen} closeLabel={t("common.cancel")} closeVariant="secondary">
+<Dialog title={importAfter ? t("home.create.importTitle") : t("home.create.title")} bind:open={createOpen} closeLabel={t("common.cancel")} closeVariant="secondary">
   <form class="create" id="create-base" onsubmit={confirmCreate}>
     <label>
       <span>{t("home.create.name")}</span>
       <input bind:this={nameInput} bind:value={newName} placeholder={t("home.create.placeholder")} spellcheck="false" maxlength="100" />
     </label>
     <p class="muted hint">{t("home.create.where", { dir: library?.myBasesDir ?? t("home.group.mine") })}</p>
-    {#if createOnline}
-      <p class="muted hint">{t("home.create.onlineAfter")}</p>
-    {:else}
-      <label class="check"><input type="checkbox" bind:checked={importAfter} /> {t("home.create.chooseAfter")}</label>
-    {/if}
+    <label class="check"><input type="checkbox" bind:checked={importAfter} /> {t("home.create.chooseAfter")}</label>
     {#if createError}<p class="error" role="alert">{createError}</p>{/if}
   </form>
   {#snippet actions()}

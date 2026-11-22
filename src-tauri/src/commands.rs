@@ -717,6 +717,11 @@ pub async fn copy_games(app: AppHandle, state: State<'_, AppState>, base: String
                      Paste them into a Chess DB database, or use “Export as PGN” to make a file.\n",
                     ids.len()
                 ),
+                i18n::Lang::Tr => format!(
+                    "Chess DB: {} oyun kopyalandı; Windows panosu için çok fazla.\n\
+                     Bunları bir Chess DB veritabanına yapıştırın ya da dosya oluşturmak için “PGN olarak dışa aktar” komutunu kullanın.\n",
+                    ids.len()
+                ),
             }
         };
         clipboard_set(&text)?;

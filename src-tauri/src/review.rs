@@ -458,6 +458,10 @@ impl Judgment {
             (Judgment::Inaccuracy, Lang::En) => "Inaccuracy",
             (Judgment::Mistake, Lang::En) => "Mistake",
             (Judgment::Blunder, Lang::En) => "Blunder",
+            // Termes de chess.com en turc.
+            (Judgment::Inaccuracy, Lang::Tr) => "Yanlışlık",
+            (Judgment::Mistake, Lang::Tr) => "Hata",
+            (Judgment::Blunder, Lang::Tr) => "Büyük hata",
         }
     }
 
@@ -656,11 +660,13 @@ pub struct Review {
 /// moteur, dans la langue de l'interface au moment de l'analyse : c'est le contenu
 /// de la partie (comme un commentaire tapé à la main), il ne change plus ensuite.
 /// Français : « Imprécision. Cc3 était meilleur. » ; anglais, comme lichess :
-/// « Inaccuracy. Nc3 was best. »
+/// « Inaccuracy. Nc3 was best. » ; turc : « Hata. En iyi hamle Nc3 idi. »
 pub fn judgment_comment(j: Judgment, best_san: Option<&str>, lang: Lang) -> String {
     match (best_san, lang) {
         (Some(san), Lang::Fr) => format!("{}. {} était meilleur.", j.word(lang), french_san(san)),
         (Some(san), Lang::En) => format!("{}. {} was best.", j.word(lang), san),
+        // Turc : lettres anglaises des pièces (pas de notation turque, comme lichess en turc).
+        (Some(san), Lang::Tr) => format!("{}. En iyi hamle {} idi.", j.word(lang), san),
         (None, _) => format!("{}.", j.word(lang)),
     }
 }
@@ -1160,6 +1166,7 @@ mod tests {
         assert_eq!(judgment_comment(Judgment::Mistake, Some("Nc3"), Lang::Fr), "Erreur. Cc3 était meilleur.");
         assert_eq!(judgment_comment(Judgment::Blunder, Some("Nc3"), Lang::En), "Blunder. Nc3 was best.");
         assert_eq!(judgment_comment(Judgment::Inaccuracy, None, Lang::En), "Inaccuracy.");
+        assert_eq!(judgment_comment(Judgment::Mistake, Some("Nc3"), Lang::Tr), "Hata. En iyi hamle Nc3 idi.");
     }
 
     #[test]

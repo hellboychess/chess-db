@@ -39,6 +39,7 @@ pub enum Lang {
     #[default]
     Fr,
     En,
+    Tr,
 }
 
 impl Lang {
@@ -46,12 +47,14 @@ impl Lang {
         match self {
             Lang::Fr => 0,
             Lang::En => 1,
+            Lang::Tr => 2,
         }
     }
 
     const fn from_u8(v: u8) -> Lang {
         match v {
             1 => Lang::En,
+            2 => Lang::Tr,
             _ => Lang::Fr,
         }
     }
@@ -168,8 +171,9 @@ mod tests {
     fn noms_des_langues() {
         assert_eq!(serde_json::from_str::<Lang>("\"fr\"").unwrap(), Lang::Fr);
         assert_eq!(serde_json::from_str::<Lang>("\"en\"").unwrap(), Lang::En);
+        assert_eq!(serde_json::from_str::<Lang>("\"tr\"").unwrap(), Lang::Tr);
         assert!(serde_json::from_str::<Lang>("\"de\"").is_err());
-        for l in [Lang::Fr, Lang::En] {
+        for l in [Lang::Fr, Lang::En, Lang::Tr] {
             assert_eq!(Lang::from_u8(l.to_u8()), l);
         }
     }

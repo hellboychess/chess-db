@@ -214,7 +214,7 @@ export const dialogs = {
   "dialogs.header.result": "Result",
   "dialogs.header.resultUnknown": "* (in progress or unknown)",
   "dialogs.header.eco": "ECO",
-  "dialogs.header.ecoHint": "Empty: worked out from the moves",
+  "dialogs.header.ecoHint": "Empty: deduced from the moves",
   "dialogs.header.saving": "Saving…",
   "dialogs.header.errorElo": "Elo: a number from 0 to 3999.",
   "dialogs.header.errorDate": "Date not understood: for example 2025, 2025.06 or 01/06/2025.",

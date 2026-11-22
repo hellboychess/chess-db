@@ -34,7 +34,7 @@ export const search = {
   "search.eco.pickTitle": "Choose a family of codes",
   "search.eco.gridLabel": "ECO codes",
   "search.eco.range": "{from} to {to}",
-  "search.eco.hint": "code from the tag, otherwise worked out from the moves",
+  "search.eco.hint": "tag code, or deduced from the moves",
   "search.placeholder.min": "min.",
   "search.placeholder.max": "max.",
   "search.field.moves": "Length",

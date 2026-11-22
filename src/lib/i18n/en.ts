@@ -1,77 +1,41 @@
-// Catalogue anglais : les clés de fr.ts. Pendant l'extraction des textes (L2), il
-// peut en manquer (texte français affiché) ; à l'étape L5, il est complété et repasse
-// au type `Catalog`, qui exige exactement les clés de fr.ts.
+// Catalogue anglais, réuni depuis les sections de en/ (une par section de fr/, mêmes
+// noms de fichiers et d'exports). Type `Catalog` : exactement les clés de fr.ts.
+// Conventions de traduction : README.md (« Anglais ») ; contrôle des paramètres et des
+// pluriels : `npm run check:i18n`.
 
-import type { PartialCatalog } from "./index.svelte";
+import type { Catalog } from "./index.svelte";
+import { common } from "./en/common";
+import { settings } from "./en/settings";
+import { menus } from "./en/menus";
+import { dialogs } from "./en/dialogs";
+import { home } from "./en/home";
+import { base } from "./en/base";
+import { lists } from "./en/lists";
+import { search } from "./en/search";
+import { game } from "./en/game";
+import { notation } from "./en/notation";
+import { engine } from "./en/engine";
+import { review } from "./en/review";
+import { backend } from "./en/backend";
+import { backend_commands } from "./en/backend-commands";
+import { backend_storage } from "./en/backend-storage";
+import { backend_parser } from "./en/backend-parser";
 
-export const en: PartialCatalog = {
-  // --- Settings ---
-  "settings.title": "Settings",
-  "settings.language": "Language",
-  "settings.language.auto": "Automatic (Windows language)",
-  "settings.language.openings": "Opening names",
-  "settings.language.openings.ui": "Same as interface",
-  "settings.theme": "Interface theme",
-  "settings.theme.dark": "Dark",
-  "settings.theme.light": "Light",
-  "settings.board": "Board",
-  "settings.board.pieces": "Pieces",
-  "settings.board.squares": "Squares",
-  "settings.board.squareColors": "Square colours",
-  "settings.board.color.brown": "Wood",
-  "settings.board.color.blue": "Blue",
-  "settings.board.color.green": "Green",
-  "settings.board.color.grey": "Grey",
-  "settings.board.coordinates": "Coordinates on the edges",
-  "settings.board.rightClickUndo": "Right-click takes back the move (otherwise: circle, as on lichess)",
-  "settings.board.glyphs": "Move assessment signs on the board (!!, !, !?, ?!, ?, ?? in colour, as on lichess)",
-  "settings.board.autoQueen": "Always promote to a queen (otherwise: choose the piece)",
-  "settings.board.bestArrow": "Best move arrow (running engine, moves judged by the analysis)",
-  "settings.board.speed": "Piece motion",
-  "settings.speed.instant": "Instant",
-  "settings.speed.fast": "Fast",
-  "settings.speed.normal": "Normal",
-  "settings.speed.slowish": "Rather slow",
-  "settings.speed.slow": "Slow",
-  "settings.board.preview": "Preview",
-  "settings.notation": "Notation (Game window)",
-  "settings.notation.columns": "In columns",
-  "settings.notation.inline": "Inline",
-  "settings.notation.font": "Font",
-  "settings.notation.fontHint": "Figurines and signs in the notation",
-  "settings.notation.unicode": "Standard (Unicode)",
-  "settings.notation.sample": "Preview:",
-  "settings.notation.cbMissing":
-    "The {font} font is not installed on this computer, so standard figurines are used. Install it (it comes with ChessBase), then reopen the window.",
-  "settings.sound": "Sound",
-  "settings.sound.enabled": "Sound on every move",
-  "settings.sound.volume": "Volume",
-  "settings.sound.move": "Move",
-  "settings.sound.capture": "Capture",
-  "settings.sound.builtIn": "Built-in (wood)",
-  "settings.sound.builtInTitle": "Built-in sound",
-  "settings.sound.try": "Play",
-  "settings.sound.choose": "Choose…",
-  "settings.sound.useBuiltIn": "Built-in sound",
-  "settings.sound.unavailable": "Sound is not available in this window.",
-  "settings.sound.unreadable": "This file is not a readable sound (accepted formats: WAV, MP3, OGG, FLAC).",
-  "settings.navigation": "Navigation",
-  "settings.navigation.variationMenu": "Choose the variation when moving forward (wheel, →)",
-  "settings.list": "Game list",
-  "settings.list.compact": "Compact",
-  "settings.list.comfortable": "Comfortable",
-  "settings.bases": "Databases",
-  "settings.bases.autoIndex": "Build the position index automatically",
-  "settings.bases.exportEvals": "PGN export: evaluations of analysed games ([%eval], read by lichess)",
-  "settings.bases.reference": "Reference database",
-  "settings.bases.referenceGame": "Database of the displayed game",
-  "settings.bases.hint":
-    "When a database is opened and after each import. The index is used for position search and opening names; it takes about 400 MB per million games. When disabled, it is built on the first position search or from File › Database maintenance. The reference database feeds the opening tree and the Reference panel of the Game window.",
-  "settings.boardSizeHint": "Resize the board by dragging the splitters between the panels.",
-  "settings.defaults": "Restore defaults",
-
-  // --- Sounds (file picker) ---
-  "sound.pickTitle": "Choose the “{name}” sound",
-  "sound.filterSounds": "Sounds",
-  "sound.filterAll": "All files",
+export const en: Catalog = {
+  ...common,
+  ...settings,
+  ...menus,
+  ...dialogs,
+  ...home,
+  ...base,
+  ...lists,
+  ...search,
+  ...game,
+  ...notation,
+  ...engine,
+  ...review,
+  ...backend,
+  ...backend_commands,
+  ...backend_storage,
+  ...backend_parser,
 };

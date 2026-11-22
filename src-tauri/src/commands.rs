@@ -2062,6 +2062,15 @@ pub async fn legal_moves(fen: String) -> CmdResult<crate::position::PositionMove
     crate::position::legal_moves(&fen)
 }
 
+/// Heumas : classe les coups candidats (UCI) de la position, du meilleur au moins bon.
+/// Le calcul peut prendre jusqu'à 500 ms : il tourne hors du fil de l'interface.
+#[tauri::command]
+pub async fn heumas_rank(fen: String, moves: Vec<String>, ply: u32) -> CmdResult<crate::heumas::Ranking> {
+    tauri::async_runtime::spawn_blocking(move || crate::heumas::rank(&fen, &moves, ply))
+        .await
+        .map_err(|e| crate::msg!("backend.cmd.computeInterrupted", error = e.to_string()))?
+}
+
 /// Vérifie une position saisie ; renvoie la FEN corrigée ou la raison du refus.
 #[tauri::command]
 pub async fn check_position(fen: String) -> CmdResult<crate::position::CheckedPosition> {

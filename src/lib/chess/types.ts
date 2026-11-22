@@ -493,6 +493,11 @@ export type LegalMove = {
   fen: string;
 };
 
+/** Un coup classé par Heumas : score en centipions du point de vue du camp au trait (mat : ±(30000 − demi-coups)). */
+export type HeumasMove = { uci: string; score: number };
+/** Classement Heumas : du meilleur au moins bon ; depth = profondeur complète atteinte. */
+export type HeumasRanking = { moves: HeumasMove[]; depth: number };
+
 export type PositionMoves = {
   fen: string;
   moves: LegalMove[];

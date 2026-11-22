@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod engine;
+pub mod heumas;
 pub mod i18n;
 pub mod library;
 pub mod online;
@@ -195,6 +196,7 @@ pub fn run() {
             commands::clipboard_base_path,
             commands::fill_clipboard_base,
             commands::legal_moves,
+            commands::heumas_rank,
             commands::check_position,
             commands::build_position_index,
             commands::search_position,

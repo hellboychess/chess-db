@@ -2,7 +2,7 @@
 // les commandes legal_moves et check_position du backend Rust (shakmaty), qui
 // font foi dans l'application. Échecs standard uniquement (pas de Chess960).
 
-import type { CheckedPosition, LegalMove, PositionMoves } from "$lib/chess/types";
+import type { CheckedPosition, HeumasMove, HeumasRanking, LegalMove, PositionMoves } from "$lib/chess/types";
 
 type Side = "w" | "b";
 type Pos = { b: string[]; turn: Side; castling: string; ep: number; half: number; full: number };
@@ -249,4 +249,33 @@ export function checkPosition(fen: string): CheckedPosition {
   if (valid.length !== p.castling.length) warnings.push("Droits de roque impossibles retirés.");
   p.castling = valid.join("");
   return { fen: toFen(p), warnings };
+}
+
+// Valeurs des pièces (centipions) pour l'aperçu Heumas ; le roi ne compte pas.
+const HEUMAS_VALUE: Record<string, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+
+/**
+ * Classement Heumas pour l'aperçu navigateur. Ce n'est qu'une approximation sans
+ * recherche (pas de vrai moteur hors de l'application) : prise de la pièce d'arrivée,
+ * bonus de promotion en dame, léger malus pour la pièce qui joue. Seuls les coups
+ * légaux sont gardés ; le paramètre `_ply` est ignoré.
+ */
+export function heumasRank(fen: string, moves: string[], _ply: number): HeumasRanking {
+  const board = parse(fen).b;
+  const legalUci = new Set(legalMoves(fen).moves.map((m) => m.uci));
+  const seen = new Set<string>();
+  const scored: HeumasMove[] = [];
+  const square = (name: string) => FILES.indexOf(name[0]) + (Number(name[1]) - 1) * 8;
+  for (const uci of moves) {
+    if (!legalUci.has(uci) || seen.has(uci)) continue;
+    seen.add(uci);
+    const mover = board[square(uci.slice(0, 2))].toLowerCase();
+    const captured = board[square(uci.slice(2, 4))];
+    const gain = captured === "." ? 0 : HEUMAS_VALUE[captured.toLowerCase()] * 10;
+    const promo = uci.length === 5 && uci[4] === "q" ? 800 : 0;
+    scored.push({ uci, score: gain + promo - HEUMAS_VALUE[mover] / 10 });
+  }
+  // Tri décroissant ; Array.prototype.sort est stable, l'ordre d'entrée est conservé à égalité.
+  scored.sort((a, b) => b.score - a.score);
+  return { moves: scored, depth: 1 };
 }

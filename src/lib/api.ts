@@ -25,6 +25,7 @@ import type {
   CopyReport,
   DatabaseInfo,
   DuplicateScan,
+  HeumasRanking,
   EngineConfig,
   EngineInfo,
   ExportReport,
@@ -642,6 +643,12 @@ export async function getPositionTree(base: string, fen: string): Promise<Positi
 export async function legalMoves(fen: string): Promise<PositionMoves> {
   if (inTauri) return invoke<PositionMoves>("legal_moves", { fen });
   return (await import("$lib/mock/movegen")).legalMoves(fen);
+}
+
+/** Classe les coups candidats (UCI) de la position, du meilleur au moins bon (Heumas). */
+export async function heumasRank(fen: string, moves: string[], ply: number): Promise<HeumasRanking> {
+  if (inTauri) return invoke<HeumasRanking>("heumas_rank", { fen, moves, ply });
+  return (await import("$lib/mock/movegen")).heumasRank(fen, moves, ply);
 }
 
 /** Vérifie une position saisie ; la promesse est rejetée avec la raison du refus. */

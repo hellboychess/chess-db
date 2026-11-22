@@ -95,6 +95,70 @@ français dans le Rust s'affiche tel quel.
 
 ## Anglais
 
-Pendant l'extraction (L2), `en.ts` peut ne pas avoir toutes les clés : le texte
-français s'affiche alors. À l'étape L5, il est complété et repasse au type `Catalog`,
-qui exige exactement les clés de `fr.ts`.
+Fichiers `en/<section>.ts` : un par section de `fr/`, même nom de fichier et même
+nom d'export, typé `Translation<typeof fr>` (exactement les clés de la section
+française). `en.ts` les réunit en un `Catalog`. Contrôle : `npm run check:i18n`
+(paramètres identiques, pluriels, traces de français), en plus de `npm run check`.
+
+### Conventions
+
+- **Anglais britannique** (balise `en-GB`) : colour, analyse, analysed, centre,
+  behaviour, favourite, licence (nom). Mais « program » (logiciel).
+- **Ton** : court et direct, comme le français ; point final là où le français en met
+  un. Majuscule au premier mot seulement (« Database maintenance », pas « Database
+  Maintenance »), sauf noms propres.
+- **Ponctuation** : guillemets “ ” (et ‘ ’ à l'intérieur) au lieu de « » ; pas d'espace
+  avant « : ; ! ? ». Points de suspension « … » gardés (un seul caractère).
+  Chemins de menus avec « › » : « File › Maintenance ».
+- **Touches** : Maj → Shift, Suppr → Del, Entrée → Enter, Échap → Esc, Origine → Home,
+  Fin → End, Retour arrière → Backspace ; Ctrl, Alt, F1… inchangés
+  (« Ctrl+Maj+F » → « Ctrl+Shift+F »).
+- **Unités** : Mo → MB, Go → GB, ko → KB, « s » (secondes) inchangé.
+- **Pluriels** : `{ one, other }` en anglais ; 0 prend « other » (« 0 games »). Garder
+  `{count}` dans chaque forme sauf raison précise.
+- **Paramètres** : mêmes `{noms}` que le français, placés où la phrase anglaise les veut.
+- **Ne pas traduire** : notation des coups, noms de tags PGN (Event, Site, ECO…), noms
+  propres (ChessBase, lichess, Stockfish, FigurineCB, Windows, UCI, PGN, FEN, Elo).
+
+### Glossaire
+
+| Français | Anglais |
+|---|---|
+| base (de parties) | database |
+| Mes bases | My databases |
+| partie | game |
+| joueur | player |
+| tournoi | tournament (le tag Event aussi, comme ChessBase) |
+| lieu | site |
+| ronde | round |
+| cadence (blitz, rapide, classique) | time control (blitz, rapid, classical) |
+| coup / demi-coup | move / half-move |
+| variante / sous-variante | variation / sub-variation |
+| ligne principale | main line |
+| commentaire (texte) | comment |
+| annotations (commentaires, variantes, symboles) | annotations |
+| symbole d'appréciation (!, ?…) | move assessment symbol |
+| en-tête | header |
+| Blancs / Noirs | White / Black (« les Blancs gagnent » → « White wins ») |
+| trait aux Blancs | White to move |
+| mat / pat / nulle | checkmate / stalemate / draw |
+| échiquier | board |
+| position de départ | starting position |
+| mise en place (d'une position) | set up position |
+| figurines | figurines |
+| ouverture | opening |
+| arbre (des ouvertures) | opening tree (onglet : Tree) |
+| zone Référence | Reference panel |
+| index des positions | position index |
+| recherche de position | position search |
+| moteur / analyse | engine / analysis |
+| Analyser la partie | Analyse game |
+| imprécision / erreur / gaffe | inaccuracy / mistake / blunder |
+| presse-papiers (base) | Clipboard |
+| copie de sauvegarde | backup |
+| compactage / compacter | compaction / compact |
+| doublons | duplicates |
+| corbeille | Recycle Bin (Windows) |
+| fenêtre Accueil / Base / Partie | Home / Database / Game window |
+| Paramètres | Settings |
+| Fichier, Édition, Partie, Moteurs, Affichage, Fenêtre, Aide | File, Edit, Game, Engines, View, Window, Help |

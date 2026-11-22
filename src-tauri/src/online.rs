@@ -12,9 +12,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use ureq::Agent;
 use ureq::http::Response;
+
+pub mod twic;
 
 /// Nom envoyé aux sites (en-tête User-Agent) : générique, sans rien sur l'utilisateur.
 pub const USER_AGENT: &str = concat!("ChessDB/", env!("CARGO_PKG_VERSION"), " (desktop application)");
@@ -26,6 +29,50 @@ const MAX_429: u32 = 3;
 /// Taille maximale d'une réponse lue en mémoire (un numéro de TWIC fait ~3 Mo,
 /// un mois de Chess.com quelques Mo).
 pub const MAX_BODY: u64 = 256 << 20;
+
+/// Étape en cours d'un import en ligne (barre de progression).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Stage {
+    /// Recherche de ce qu'il y a à télécharger (numéros parus, mois d'archives…).
+    Listing,
+    Downloading,
+    /// Le site a demandé d'attendre (refus 429).
+    Waiting,
+    Importing,
+    /// Index des positions des nouvelles parties.
+    Indexing,
+}
+
+/// Ce dont une source (TWIC, Lichess, Chess.com) a besoin pour importer : écrite
+/// contre ce trait, elle se teste sans Tauri (base temporaire, serveur local).
+pub trait Job {
+    fn http(&self) -> &Http;
+    /// Change d'étape (barre de progression).
+    fn stage(&mut self, stage: Stage, current: u64, total: u64, label: &str);
+    /// Télécharge `url` en mémoire (au plus `limit` octets), progression affichée.
+    fn download(&mut self, url: &str, accept: Option<&str>, limit: u64) -> Result<Vec<u8>, FetchError>;
+    /// Valeur notée dans la base par un import précédent.
+    fn source(&self, key: &str) -> Result<Option<String>, String>;
+    /// Importe un lot de texte PGN d'un bloc et note `marks` dans la même transaction ;
+    /// renvoie le nombre de parties importées.
+    fn import_lot(&mut self, pgn: &[u8], marks: &[(&str, &str)]) -> Result<u64, String>;
+    /// Parties déjà présentes, laissées de côté.
+    fn skipped(&mut self, n: u64);
+
+    fn is_cancelled(&self) -> bool {
+        self.http().cancel().is_cancelled()
+    }
+
+    /// Réponse JSON lue dans le type `T`.
+    fn json<T: DeserializeOwned>(&mut self, url: &str) -> Result<T, FetchError>
+    where
+        Self: Sized,
+    {
+        let bytes = self.download(url, Some("application/json"), MAX_BODY)?;
+        serde_json::from_slice(&bytes).map_err(network)
+    }
+}
 
 /// Interrupteur d'annulation partagé entre la commande « Annuler » et le travail.
 #[derive(Clone, Default)]
@@ -283,6 +330,50 @@ pub(crate) mod tests {
             }
         });
         (addr, seen)
+    }
+
+    /// [`Job`] des tests : base temporaire, étapes et parties sautées retenues.
+    pub(crate) struct TestJob {
+        pub http: Http,
+        pub db: crate::storage::Database,
+        pub stages: Vec<(Stage, u64, u64, String)>,
+        pub skipped: u64,
+        pub lots: u64,
+    }
+
+    impl TestJob {
+        pub fn new(dir: &std::path::Path) -> Self {
+            Self {
+                http: Http::new(Cancel::new()).with_wait_after_429(Duration::from_millis(5)),
+                db: crate::storage::Database::open(dir).unwrap(),
+                stages: Vec::new(),
+                skipped: 0,
+                lots: 0,
+            }
+        }
+    }
+
+    impl Job for TestJob {
+        fn http(&self) -> &Http {
+            &self.http
+        }
+        fn stage(&mut self, stage: Stage, current: u64, total: u64, label: &str) {
+            self.stages.push((stage, current, total, label.to_owned()));
+        }
+        fn download(&mut self, url: &str, accept: Option<&str>, limit: u64) -> Result<Vec<u8>, FetchError> {
+            self.http.get_bytes(url, accept, limit, &mut |_, _| {}, &mut |_| {})
+        }
+        fn source(&self, key: &str) -> Result<Option<String>, String> {
+            self.db.import_source(key).map_err(|e| e.to_string())
+        }
+        fn import_lot(&mut self, pgn: &[u8], marks: &[(&str, &str)]) -> Result<u64, String> {
+            self.lots += 1;
+            let r = self.db.import_pgn_marked(pgn, |_| {}, marks).map_err(|e| e.to_string())?;
+            Ok(r.games)
+        }
+        fn skipped(&mut self, n: u64) {
+            self.skipped += n;
+        }
     }
 
     #[test]

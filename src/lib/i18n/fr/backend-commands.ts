@@ -124,4 +124,8 @@ export const backend_commands = {
   "backend.cmd.onlineTooLarge": "Réponse trop grande ({url}).",
   "backend.cmd.onlineNetwork":
     "Impossible de joindre le site ({url}) : {error}",
+  "backend.cmd.twicNothingImported":
+    "Aucun numéro de The Week in Chess n'a encore été importé dans cette base.",
+  "backend.cmd.twicNoPgn": "Le numéro {issue} de The Week in Chess ne contient pas de fichier PGN.",
+  "backend.cmd.twicBadZip": "Le numéro {issue} de The Week in Chess est illisible : {error}",
 } as const satisfies Section<"backend.cmd">;

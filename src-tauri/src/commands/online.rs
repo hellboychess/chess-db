@@ -17,25 +17,12 @@ use super::{
     AppState, BASE_CHANGED_EVENT, CmdResult, IMPORT_BUSY, Importing, LIBRARY_CHANGED_EVENT, OpenBase, base,
     ensure_position_index, lock, lock_db,
 };
-use crate::online::{Cancel, FetchError, Http};
-use crate::storage::ImportReport;
+use crate::online::{Cancel, FetchError, Http, Job, twic};
 
 pub const ONLINE_PROGRESS_EVENT: &str = "online-progress";
 pub const ONLINE_BUSY: &str = crate::msg!("backend.cmd.onlineBusy");
 
-/// Étape en cours d'un import en ligne (barre de progression).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum OnlineStage {
-    /// Recherche de ce qu'il y a à télécharger (numéros parus, mois d'archives…).
-    Listing,
-    Downloading,
-    /// Le site a demandé d'attendre (refus 429) : `wait_seconds`.
-    Waiting,
-    Importing,
-    /// Index des positions des nouvelles parties.
-    Indexing,
-}
+pub use crate::online::Stage as OnlineStage;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -153,25 +140,36 @@ impl OnlineJob {
         })
     }
 
-    pub fn http(&self) -> &Http {
+    /// Termine le travail : index des positions des nouvelles parties (si `index`),
+    /// puis bilan. `outcome` est le résultat du travail lui-même : une annulation ou une
+    /// erreur après au moins un lot importé devient un bilan partiel, pas une erreur.
+    pub fn finish(mut self, outcome: Result<(), String>, index: bool) -> CmdResult<OnlineReport> {
+        match outcome {
+            Ok(()) => {}
+            Err(e) if crate::i18n::is_msg(&e, "backend.cmd.onlineCancelled") => self.report.cancelled = true,
+            Err(e) if self.report.lots == 0 => return Err(e),
+            Err(e) => self.report.error = Some(e),
+        }
+        if self.report.games > 0 {
+            if index {
+                self.stage(OnlineStage::Indexing, 0, 0, "");
+                ensure_position_index(&self.app, &self.open, &self.base, false)?;
+            }
+            let _ = self.app.emit(BASE_CHANGED_EVENT, self.base.clone());
+            let _ = self.app.emit(LIBRARY_CHANGED_EVENT, ());
+        }
+        self.report.elapsed_ms = self.start.elapsed().as_millis() as u64;
+        Ok(self.report.clone())
+    }
+}
+
+impl Job for OnlineJob {
+    fn http(&self) -> &Http {
         &self.http
     }
 
-    pub fn open(&self) -> &OpenBase {
-        &self.open
-    }
-
-    pub fn is_cancelled(&self) -> bool {
-        self.http.cancel().is_cancelled()
-    }
-
-    /// Valeur notée dans la base par un import précédent (voir `Database::import_pgn_marked`).
-    pub fn source(&self, key: &str) -> CmdResult<Option<String>> {
-        lock_db(&self.open)?.import_source(key).map_err(|e| e.to_string())
-    }
-
     /// Change d'étape et envoie l'évènement de progression.
-    pub fn stage(&mut self, stage: OnlineStage, current: u64, total: u64, label: &str) {
+    fn stage(&mut self, stage: OnlineStage, current: u64, total: u64, label: &str) {
         let last = &mut self.progress.last;
         last.stage = stage;
         last.current = current;
@@ -185,7 +183,7 @@ impl OnlineJob {
     }
 
     /// Télécharge `url` en mémoire en tenant la barre de progression à jour.
-    pub fn download(&mut self, url: &str, accept: Option<&str>, limit: u64) -> Result<Vec<u8>, FetchError> {
+    fn download(&mut self, url: &str, accept: Option<&str>, limit: u64) -> Result<Vec<u8>, FetchError> {
         let progress = std::cell::RefCell::new(&mut self.progress);
         self.http.get_bytes(
             url,
@@ -196,20 +194,13 @@ impl OnlineJob {
         )
     }
 
-    /// JSON de `url`, avec l'attente après un refus 429 affichée.
-    pub fn json<T: serde::de::DeserializeOwned>(&mut self, url: &str) -> Result<T, FetchError> {
-        let progress = &mut self.progress;
-        self.http.get_json(url, &mut |wait| progress.waiting(wait))
-    }
-
-    /// Note des parties déjà présentes, laissées de côté.
-    pub fn skipped(&mut self, n: u64) {
-        self.report.skipped += n;
+    fn source(&self, key: &str) -> Result<Option<String>, String> {
+        lock_db(&self.open)?.import_source(key).map_err(|e| e.to_string())
     }
 
     /// Importe un lot de texte PGN d'un bloc, et note `marks` dans la base dans la même
     /// transaction. Un lot sans partie note quand même `marks` (numéro vide, par exemple).
-    pub fn import_lot(&mut self, pgn: &[u8], marks: &[(&str, &str)]) -> CmdResult<ImportReport> {
+    fn import_lot(&mut self, pgn: &[u8], marks: &[(&str, &str)]) -> Result<u64, String> {
         let (current, total, label) =
             (self.progress.last.current, self.progress.last.total, self.progress.last.label.clone());
         self.stage(OnlineStage::Importing, current, total, &label);
@@ -236,29 +227,11 @@ impl OnlineJob {
         }
         self.progress.last.games = self.report.games;
         self.progress.emit(true);
-        Ok(report)
+        Ok(report.games)
     }
 
-    /// Termine le travail : index des positions des nouvelles parties (si `index`),
-    /// puis bilan. `outcome` est le résultat du travail lui-même : une annulation ou une
-    /// erreur après au moins un lot importé devient un bilan partiel, pas une erreur.
-    pub fn finish(mut self, outcome: Result<(), String>, index: bool) -> CmdResult<OnlineReport> {
-        match outcome {
-            Ok(()) => {}
-            Err(e) if crate::i18n::is_msg(&e, "backend.cmd.onlineCancelled") => self.report.cancelled = true,
-            Err(e) if self.report.lots == 0 => return Err(e),
-            Err(e) => self.report.error = Some(e),
-        }
-        if self.report.games > 0 {
-            if index {
-                self.stage(OnlineStage::Indexing, 0, 0, "");
-                ensure_position_index(&self.app, &self.open, &self.base, false)?;
-            }
-            let _ = self.app.emit(BASE_CHANGED_EVENT, self.base.clone());
-            let _ = self.app.emit(LIBRARY_CHANGED_EVENT, ());
-        }
-        self.report.elapsed_ms = self.start.elapsed().as_millis() as u64;
-        Ok(self.report.clone())
+    fn skipped(&mut self, n: u64) {
+        self.report.skipped += n;
     }
 }
 
@@ -267,11 +240,6 @@ impl Drop for OnlineJob {
         let state = self.app.state::<AppState>();
         lock(&state.online).remove(&self.base);
     }
-}
-
-/// Convertit une erreur de téléchargement en message pour l'utilisateur.
-pub fn fetch_error(url: &str) -> impl FnOnce(FetchError) -> String + '_ {
-    move |e| e.message(url)
 }
 
 /// Arrête l'import en ligne en cours dans `base` : le lot en cours de téléchargement
@@ -302,4 +270,37 @@ pub async fn get_import_sources(state: State<'_, AppState>, base: String) -> Cmd
 #[tauri::command]
 pub fn online_import_running(state: State<'_, AppState>, base: String) -> bool {
     lock(&state.online).contains_key(&base)
+}
+
+/// Dernier numéro de The Week in Chess paru, derniers numéros avec leur date, et
+/// dernier numéro déjà importé dans `base`.
+#[tauri::command]
+pub async fn twic_info(state: State<'_, AppState>, base: String) -> CmdResult<twic::TwicInfo> {
+    let open = self::base(&state, &base)?;
+    let last = lock_db(&open)?.import_source(twic::LAST_KEY).map_err(|e| e.to_string())?.and_then(|v| v.parse().ok());
+    tauri::async_runtime::spawn_blocking(move || {
+        let http = Http::new(Cancel::new());
+        twic::info(&http, twic::SITE, last).map_err(|e| e.message(twic::SITE))
+    })
+    .await
+    .map_err(|e| crate::msg!("backend.cmd.importInterrupted", error = e.to_string()))?
+}
+
+/// Importe des numéros de The Week in Chess dans `base`, un lot par numéro ; l'index
+/// des positions est complété à la fin (sauf `index` = false).
+#[tauri::command]
+pub async fn import_twic(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base: String,
+    range: twic::TwicRange,
+    index: Option<bool>,
+) -> CmdResult<OnlineReport> {
+    let mut job = OnlineJob::start(&app, &state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let outcome = twic::import(&mut job, twic::SITE, range);
+        job.finish(outcome, index.unwrap_or(true))
+    })
+    .await
+    .map_err(|e| crate::msg!("backend.cmd.importInterrupted", error = e.to_string()))?
 }

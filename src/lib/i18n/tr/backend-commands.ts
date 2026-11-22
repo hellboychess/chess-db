@@ -125,4 +125,8 @@ export const backend_commands = {
   "backend.cmd.onlineTooLarge": "Yanıt çok büyük ({url}).",
   "backend.cmd.onlineNetwork":
     "Siteye ulaşılamadı ({url}): {error}",
+  "backend.cmd.twicNothingImported":
+    "Bu veritabanına henüz The Week in Chess sayısı aktarılmadı.",
+  "backend.cmd.twicNoPgn": "The Week in Chess {issue}. sayısında PGN dosyası yok.",
+  "backend.cmd.twicBadZip": "The Week in Chess {issue}. sayısı okunamıyor: {error}",
 } as const satisfies Translation<typeof fr>;

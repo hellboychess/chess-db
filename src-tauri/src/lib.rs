@@ -153,6 +153,8 @@ pub fn run() {
             commands::online::cancel_online_import,
             commands::online::get_import_sources,
             commands::online::online_import_running,
+            commands::online::twic_info,
+            commands::online::import_twic,
             commands::set_my_bases_dir,
             commands::create_base,
             commands::add_base,

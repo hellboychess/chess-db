@@ -125,4 +125,8 @@ export const backend_commands = {
   "backend.cmd.onlineTooLarge": "Response too large ({url}).",
   "backend.cmd.onlineNetwork":
     "Unable to reach the site ({url}): {error}",
+  "backend.cmd.twicNothingImported":
+    "No issue of The Week in Chess has been imported into this database yet.",
+  "backend.cmd.twicNoPgn": "Issue {issue} of The Week in Chess contains no PGN file.",
+  "backend.cmd.twicBadZip": "Issue {issue} of The Week in Chess cannot be read: {error}",
 } as const satisfies Translation<typeof fr>;

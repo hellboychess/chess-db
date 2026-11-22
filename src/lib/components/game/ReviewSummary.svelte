@@ -65,8 +65,9 @@
     grid-template-columns: 1fr 1fr;
     gap: var(--space-3);
     padding: var(--space-1-5) var(--space-3);
-    border-top: 1px solid var(--border);
-    background: var(--bg-surface);
+    /* Frontière nette avec la notation au-dessus : trait épais et fond surélevé. */
+    border-top: 2px solid var(--border-strong);
+    background: var(--bg-elevated);
     font-size: var(--text-sm);
   }
   .player {

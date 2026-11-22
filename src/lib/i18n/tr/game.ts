@@ -36,6 +36,7 @@ export const game = {
   "game.nextVariation": "Sonraki varyant",
   "game.undo": "Hamleyi geri al",
   "game.rightClickUndo": "Hamleyi geri almak için sağ tıklayın",
+  "game.heumas": "Yardımlı giriş (Heumas)",
   "game.commentAfter": "Hamleden sonra yorum…",
   "game.commentBefore": "Hamleden önce yorum…",
   "game.foldAll": "Tüm varyantları daralt",
@@ -94,6 +95,7 @@ export const game = {
   "game.tool.reviewTitle": "Tüm oyunu analiz et: grafik, özet, yanlışlıklar, hatalar ve büyük hatalar",
   "game.tool.settings": "Ayarlar",
   "game.tool.settingsTitle": "Ayarlar (Ctrl+,)",
+  "game.tool.heumasTitle": "Heumas: bir taşa ya da kareye tıklayınca en iyi hamle oynatılır; geri alıp (sağ tık) yeniden tıklayınca sonraki önerilir",
 
   // --- Barre d'état et messages ---
   "game.status.label": "Durum çubuğu",

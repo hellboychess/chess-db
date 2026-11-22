@@ -12,6 +12,7 @@
     boardColorNames,
     defaults,
     FIGURINE_CB_FONT,
+    MAX_HEUMAS_PLY,
     figurineCbInstalled,
     pieceSpeeds,
     settings,
@@ -120,6 +121,17 @@
         <label class="check"
           ><input type="checkbox" bind:checked={settings.rightClickUndo} /> {t("settings.board.rightClickUndo")}</label
         >
+        <label class="check"
+          ><input type="checkbox" bind:checked={settings.heumas} /> {t("settings.board.heumas")}</label
+        >
+        <label class="row" title={t("settings.board.heumasPlyHelp")}>
+          <span>{t("settings.board.heumasPly")}</span>
+          <select bind:value={settings.heumasPly} disabled={!settings.heumas}>
+            {#each Array.from({ length: MAX_HEUMAS_PLY }, (_, i) => i + 1) as ply (ply)}
+              <option value={ply}>{ply}</option>
+            {/each}
+          </select>
+        </label>
         <label class="check"
           ><input type="checkbox" bind:checked={settings.boardGlyphs} /> {t("settings.board.glyphs")}</label
         >

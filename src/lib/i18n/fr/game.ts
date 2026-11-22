@@ -35,6 +35,7 @@ export const game = {
   "game.nextVariation": "Variante suivante",
   "game.undo": "Reprendre le coup",
   "game.rightClickUndo": "Clic droit pour reprendre le coup",
+  "game.heumas": "Saisie assistée (Heumas)",
   "game.commentAfter": "Commentaire après le coup…",
   "game.commentBefore": "Commentaire avant le coup…",
   "game.foldAll": "Replier toutes les variantes",
@@ -93,6 +94,7 @@ export const game = {
   "game.tool.reviewTitle": "Analyser toute la partie : courbe, bilan, imprécisions, erreurs et gaffes",
   "game.tool.settings": "Paramètres",
   "game.tool.settingsTitle": "Paramètres (Ctrl+,)",
+  "game.tool.heumasTitle": "Heumas : un clic sur une pièce ou une case joue le meilleur coup ; reprendre (clic droit) puis recliquer propose le suivant",
 
   // --- Barre d'état et messages ---
   "game.status.label": "Barre d'état",

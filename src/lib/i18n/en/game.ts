@@ -36,6 +36,7 @@ export const game = {
   "game.nextVariation": "Next variation",
   "game.undo": "Take back move",
   "game.rightClickUndo": "Right-click to take back the move",
+  "game.heumas": "Assisted entry (Heumas)",
   "game.commentAfter": "Comment after move…",
   "game.commentBefore": "Comment before move…",
   "game.foldAll": "Fold all variations",
@@ -94,6 +95,7 @@ export const game = {
   "game.tool.reviewTitle": "Analyse the whole game: chart, summary, inaccuracies, mistakes and blunders",
   "game.tool.settings": "Settings",
   "game.tool.settingsTitle": "Settings (Ctrl+,)",
+  "game.tool.heumasTitle": "Heumas: clicking a piece or square plays the best move; take back (right-click) and click again for the next one",
 
   // --- Barre d'état et messages ---
   "game.status.label": "Status bar",

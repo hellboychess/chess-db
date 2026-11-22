@@ -909,6 +909,7 @@
           run: () => (settings.rightClickUndo = !settings.rightClickUndo),
           checked: settings.rightClickUndo,
         },
+        { label: t("game.heumas"), run: () => (settings.heumas = !settings.heumas), checked: settings.heumas },
         { label: t("game.commentAfter"), shortcut: "Ctrl+A", run: () => notationPanel?.editComment(), disabled: !hasGame },
         {
           label: t("game.commentBefore"),
@@ -1179,6 +1180,13 @@
       <span class="tool-sep" aria-hidden="true"></span>
       <ToolButton icon="flip" label={t("game.flip")} shortcut="F" onclick={session.flip} />
       <ToolButton icon="board" label={t("game.setup")} shortcut="Ctrl+E" onclick={() => (setupOpen = true)} />
+      <ToolButton
+        icon="heumas"
+        label={t("game.heumas")}
+        title={t("game.tool.heumasTitle")}
+        pressed={settings.heumas}
+        onclick={() => (settings.heumas = !settings.heumas)}
+      />
       <ToolButton
         icon="findPosition"
         label={t("game.searchPosition")}

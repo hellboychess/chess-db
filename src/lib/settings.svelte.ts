@@ -60,6 +60,10 @@ export type Settings = {
   bestArrow: boolean;
   /** Clic droit sur l'échiquier (sans glisser) : reprendre le coup ; sinon, cercle sur la case (comme lichess). */
   rightClickUndo: boolean;
+  /** Saisie assistée Heumas : un clic joue le meilleur coup de la pièce ou vers la case ; reprendre puis recliquer propose le suivant. */
+  heumas: boolean;
+  /** Profondeur de calcul de Heumas, en demi-coups (1 à MAX_HEUMAS_PLY). */
+  heumasPly: number;
   /** Appréciation du coup affiché (!, ?, !!…) en badge coloré sur l'échiquier, comme lichess. */
   boardGlyphs: boolean;
   /** Fenêtre Partie : barre des signes d'annotation sous la barre d'outils. */
@@ -93,6 +97,9 @@ export type SoundKind = "move" | "capture";
 /** Lignes d'analyse au plus (comme côté Rust, engine::MAX_LINES). */
 export const MAX_ENGINE_LINES = 8;
 
+/** Profondeur de calcul de Heumas au plus, en demi-coups. */
+export const MAX_HEUMAS_PLY = 8;
+
 /** Noms des couleurs de cases (clés de traduction). */
 export const boardColorNames: Record<BoardColors, PlainKey> = {
   brown: "settings.board.color.brown",
@@ -120,6 +127,8 @@ export const defaults: Settings = {
   engineLines: 3,
   bestArrow: true,
   rightClickUndo: true,
+  heumas: true,
+  heumasPly: 4,
   boardGlyphs: true,
   annotationBar: true,
   autoQueen: false,
@@ -197,6 +206,8 @@ function load(): Settings {
         : defaults.engineLines,
     bestArrow: typeof raw.bestArrow === "boolean" ? raw.bestArrow : defaults.bestArrow,
     rightClickUndo: typeof raw.rightClickUndo === "boolean" ? raw.rightClickUndo : defaults.rightClickUndo,
+    heumas: typeof raw.heumas === "boolean" ? raw.heumas : defaults.heumas,
+    heumasPly: intIn(raw.heumasPly, 1, MAX_HEUMAS_PLY, defaults.heumasPly),
     boardGlyphs: typeof raw.boardGlyphs === "boolean" ? raw.boardGlyphs : defaults.boardGlyphs,
     annotationBar: typeof raw.annotationBar === "boolean" ? raw.annotationBar : defaults.annotationBar,
     autoQueen: typeof raw.autoQueen === "boolean" ? raw.autoQueen : defaults.autoQueen,

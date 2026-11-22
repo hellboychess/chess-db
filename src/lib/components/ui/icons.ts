@@ -38,6 +38,7 @@ export const icons = {
   star: '<path d="M8 2.2l1.75 3.6 3.95.55-2.85 2.8.7 3.95L8 11.2l-3.55 1.9.7-3.95-2.85-2.8 3.95-.55z" />',
   settings: '<circle cx="8" cy="8" r="2" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />',
   chevron: '<path d="M4.5 6.5 8 10l3.5-3.5" />',
+  heumas: '<path d="M3.5 2.5v9l2.4-2.1 1.7 3.6 1.5-.7-1.7-3.5h3.1z" /><path d="M12.5 1.5v2.5M11.25 2.75h2.5M13.6 6.2l.4.6M11.2 6.2l-.4.6" />',
 } as const;
 
 export type IconName = keyof typeof icons;

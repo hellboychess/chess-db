@@ -639,6 +639,22 @@ impl Database {
         Ok(rows)
     }
 
+    /// Parmi `urls`, celles qu'une partie de la base porte déjà comme lieu (Site, ex.
+    /// `https://lichess.org/abcd1234`) ou comme valeur d'un autre tag (Link de
+    /// Chess.com) : l'import en ligne laisse ces parties de côté. Une partie supprimée
+    /// mais pas encore retirée par un compactage compte aussi.
+    pub fn known_urls<'a>(&self, urls: impl IntoIterator<Item = &'a str>) -> Result<HashSet<String>> {
+        let mut site = self.conn.prepare("SELECT 1 FROM sites WHERE name = ?1")?;
+        let mut tag = self.conn.prepare("SELECT 1 FROM tag_values WHERE name = ?1")?;
+        let mut known = HashSet::new();
+        for url in urls {
+            if site.exists([url])? || tag.exists([url])? {
+                known.insert(url.to_owned());
+            }
+        }
+        Ok(known)
+    }
+
     /// Valeur notée sous `key` par l'import en ligne.
     pub fn import_source(&self, key: &str) -> Result<Option<String>> {
         Ok(self.conn.query_row("SELECT value FROM import_sources WHERE key = ?1", [key], |r| r.get(0)).optional()?)
@@ -2207,6 +2223,7 @@ mod tests {
         let mut db = Database::open(dir.path()).unwrap();
         assert_eq!(db.len(), 4);
         assert_eq!(db.import_source("twic.last").unwrap().as_deref(), Some("1671"));
+        assert_eq!(db.known_urls(["Paris", "Lyon"]).unwrap(), HashSet::from(["Paris".to_owned()]));
         assert_eq!(db.import_source("inconnue").unwrap(), None);
         let expected = vec![
             ("chesscom:abc".to_owned(), "2026-11".to_owned()),

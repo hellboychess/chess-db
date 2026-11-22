@@ -17,7 +17,7 @@ use super::{
     AppState, BASE_CHANGED_EVENT, CmdResult, IMPORT_BUSY, Importing, LIBRARY_CHANGED_EVENT, OpenBase, base,
     ensure_position_index, lock, lock_db,
 };
-use crate::online::{Cancel, FetchError, Http, Job, twic};
+use crate::online::{Cancel, FetchError, Http, Job, player, twic};
 
 pub const ONLINE_PROGRESS_EVENT: &str = "online-progress";
 pub const ONLINE_BUSY: &str = crate::msg!("backend.cmd.onlineBusy");
@@ -233,6 +233,10 @@ impl Job for OnlineJob {
     fn skipped(&mut self, n: u64) {
         self.report.skipped += n;
     }
+
+    fn known_urls(&self, urls: &[&str]) -> Result<std::collections::HashSet<String>, String> {
+        lock_db(&self.open)?.known_urls(urls.iter().copied()).map_err(|e| e.to_string())
+    }
 }
 
 impl Drop for OnlineJob {
@@ -299,6 +303,46 @@ pub async fn import_twic(
     let mut job = OnlineJob::start(&app, &state, &base)?;
     tauri::async_runtime::spawn_blocking(move || {
         let outcome = twic::import(&mut job, twic::SITE, range);
+        job.finish(outcome, index.unwrap_or(true))
+    })
+    .await
+    .map_err(|e| crate::msg!("backend.cmd.importInterrupted", error = e.to_string()))?
+}
+
+/// Fiche d'un joueur Lichess ou Chess.com (parties par cadence, classements), avec la
+/// dernière de ses parties déjà importée dans `base`.
+#[tauri::command]
+pub async fn player_profile(
+    state: State<'_, AppState>,
+    base: String,
+    site: player::PlayerSite,
+    username: String,
+) -> CmdResult<player::PlayerProfile> {
+    let open = self::base(&state, &base)?;
+    let user = player::check_username(&username)?.to_owned();
+    let last = lock_db(&open)?
+        .import_source(&site.mark_key(&user))
+        .map_err(|e| e.to_string())?
+        .and_then(|v| v.parse().ok());
+    tauri::async_runtime::spawn_blocking(move || player::profile(&Http::new(Cancel::new()), site, &user, last))
+        .await
+        .map_err(|e| crate::msg!("backend.cmd.importInterrupted", error = e.to_string()))?
+}
+
+/// Importe dans `base` les parties d'un joueur Lichess ou Chess.com ; celles qui y
+/// sont déjà (même adresse) sont laissées de côté.
+#[tauri::command]
+pub async fn import_player(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base: String,
+    options: player::PlayerImport,
+    index: Option<bool>,
+) -> CmdResult<OnlineReport> {
+    player::check_username(&options.username)?;
+    let mut job = OnlineJob::start(&app, &state, &base)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let outcome = player::import(&mut job, &options);
         job.finish(outcome, index.unwrap_or(true))
     })
     .await

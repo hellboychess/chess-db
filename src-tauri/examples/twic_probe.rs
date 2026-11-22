@@ -31,6 +31,9 @@ impl Job for ProbeJob {
         Ok(r.games)
     }
     fn skipped(&mut self, _: u64) {}
+    fn known_urls(&self, urls: &[&str]) -> Result<std::collections::HashSet<String>, String> {
+        self.db.known_urls(urls.iter().copied()).map_err(|e| e.to_string())
+    }
 }
 
 fn main() {

@@ -17,6 +17,9 @@ use serde::de::DeserializeOwned;
 use ureq::Agent;
 use ureq::http::Response;
 
+pub mod chesscom;
+pub mod lichess;
+pub mod player;
 pub mod twic;
 
 /// Nom envoyé aux sites (en-tête User-Agent) : générique, sans rien sur l'utilisateur.
@@ -59,6 +62,8 @@ pub trait Job {
     fn import_lot(&mut self, pgn: &[u8], marks: &[(&str, &str)]) -> Result<u64, String>;
     /// Parties déjà présentes, laissées de côté.
     fn skipped(&mut self, n: u64);
+    /// Parmi `urls`, celles que des parties de la base portent déjà (Site ou autre tag).
+    fn known_urls(&self, urls: &[&str]) -> Result<std::collections::HashSet<String>, String>;
 
     fn is_cancelled(&self) -> bool {
         self.http().cancel().is_cancelled()
@@ -373,6 +378,9 @@ pub(crate) mod tests {
         }
         fn skipped(&mut self, n: u64) {
             self.skipped += n;
+        }
+        fn known_urls(&self, urls: &[&str]) -> Result<std::collections::HashSet<String>, String> {
+            self.db.known_urls(urls.iter().copied()).map_err(|e| e.to_string())
         }
     }
 

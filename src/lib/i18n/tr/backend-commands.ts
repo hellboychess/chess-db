@@ -129,4 +129,11 @@ export const backend_commands = {
     "Bu veritabanına henüz The Week in Chess sayısı aktarılmadı.",
   "backend.cmd.twicNoPgn": "The Week in Chess {issue}. sayısında PGN dosyası yok.",
   "backend.cmd.twicBadZip": "The Week in Chess {issue}. sayısı okunamıyor: {error}",
+  "backend.cmd.onlinePlayerInvalidName":
+    "“{name}” geçerli bir kullanıcı adı değil (yalnızca harf, rakam, _ ve -).",
+  "backend.cmd.onlinePlayerNotFound": "“{name}” oyuncusu bu sitede bulunamadı.",
+  "backend.cmd.onlinePlayerNothingImported":
+    "Bu veritabanına henüz “{name}” oyuncusunun hiçbir oyunu aktarılmadı.",
+  "backend.cmd.onlinePlayerBadDate": "Geçersiz tarih: “{date}”.",
+  "backend.cmd.onlinePlayerBadResponse": "Siteden okunamayan yanıt: {error}",
 } as const satisfies Translation<typeof fr>;

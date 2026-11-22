@@ -129,4 +129,11 @@ export const backend_commands = {
     "No issue of The Week in Chess has been imported into this database yet.",
   "backend.cmd.twicNoPgn": "Issue {issue} of The Week in Chess contains no PGN file.",
   "backend.cmd.twicBadZip": "Issue {issue} of The Week in Chess cannot be read: {error}",
+  "backend.cmd.onlinePlayerInvalidName":
+    "“{name}” is not a valid username (letters, digits, _ and - only).",
+  "backend.cmd.onlinePlayerNotFound": "The player “{name}” cannot be found on this site.",
+  "backend.cmd.onlinePlayerNothingImported":
+    "No game of “{name}” has been imported into this database yet.",
+  "backend.cmd.onlinePlayerBadDate": "Invalid date: “{date}”.",
+  "backend.cmd.onlinePlayerBadResponse": "Unreadable response from the site: {error}",
 } as const satisfies Translation<typeof fr>;

@@ -38,6 +38,13 @@ import type {
   IndexStatus,
   ImportReport,
   LibraryView,
+  OnlinePlayerProfile,
+  OnlineProgress,
+  OnlineReport,
+  OnlineSite,
+  PlayerImportOptions,
+  TwicInfo,
+  TwicRange,
   NameKind,
   NameSuggestion,
   PasteReport,
@@ -785,6 +792,76 @@ export async function importPgn(
   } finally {
     stop();
   }
+}
+
+// --- Import depuis Internet (The Week in Chess, joueur Lichess ou Chess.com) ---
+
+const mockOnline = () => import("$lib/mock/online");
+
+/** Ouvre une adresse web dans le navigateur. */
+export async function openUrl(url: string): Promise<void> {
+  if (!inTauri) {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
+  const { openUrl } = await import("@tauri-apps/plugin-opener");
+  await openUrl(url);
+}
+
+/** Dernier numéro de TWIC paru, derniers numéros avec leur date, dernier importé dans `base`. */
+export async function twicInfo(base: string): Promise<TwicInfo> {
+  if (!inTauri) return (await mockOnline()).twicInfo(base);
+  return invoke<TwicInfo>("twic_info", { base });
+}
+
+/** Fiche d'un joueur, avec la date de sa dernière partie déjà importée dans `base`. */
+export async function playerProfile(base: string, site: OnlineSite, username: string): Promise<OnlinePlayerProfile> {
+  if (!inTauri) return (await mockOnline()).playerProfile(base, site, username);
+  return invoke<OnlinePlayerProfile>("player_profile", { base, site, username });
+}
+
+/** Suit l'import en ligne de `base` le temps de `work`. */
+async function withOnlineProgress<T>(base: string, onProgress: (p: OnlineProgress) => void, work: () => Promise<T>): Promise<T> {
+  const { listen } = await import("@tauri-apps/api/event");
+  const stop = await listen<OnlineProgress>("online-progress", (e) => {
+    if (e.payload.base === base) onProgress(e.payload);
+  });
+  try {
+    return await work();
+  } finally {
+    stop();
+  }
+}
+
+/**
+ * Importe des numéros de The Week in Chess dans `base` (un lot par numéro). Avec `index`,
+ * l'index des positions est complété à la fin (avancement : `onIndexProgress`).
+ */
+export async function importTwic(
+  base: string,
+  range: TwicRange,
+  onProgress: (p: OnlineProgress) => void,
+  index = true,
+): Promise<OnlineReport> {
+  if (!inTauri) return (await mockOnline()).importTwic(base, range, onProgress);
+  return withOnlineProgress(base, onProgress, () => invoke<OnlineReport>("import_twic", { base, range, index }));
+}
+
+/** Importe dans `base` les parties d'un joueur Lichess ou Chess.com (doublons écartés). */
+export async function importPlayer(
+  base: string,
+  options: PlayerImportOptions,
+  onProgress: (p: OnlineProgress) => void,
+  index = true,
+): Promise<OnlineReport> {
+  if (!inTauri) return (await mockOnline()).importPlayer(base, options, onProgress);
+  return withOnlineProgress(base, onProgress, () => invoke<OnlineReport>("import_player", { base, options, index }));
+}
+
+/** Arrête l'import en ligne de `base` : les lots déjà importés restent. */
+export async function cancelOnlineImport(base: string): Promise<void> {
+  if (!inTauri) return (await mockOnline()).cancelOnlineImport(base);
+  await invoke("cancel_online_import", { base });
 }
 
 // --- Analyse de toute une partie, d'une sélection ou d'une base (étape 25) ---

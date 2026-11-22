@@ -13,6 +13,7 @@ export const base = {
   "base.menu.title.help": "Yardım",
   "base.menu.file.home": "Ana sayfa",
   "base.menu.file.import": "Bu veritabanına PGN içe aktar…",
+  "base.menu.file.importOnline": "İnternetten aktar…",
   "base.menu.file.exportSelection": {
     one: "Seçili oyunu PGN olarak dışa aktar…",
     other: "Seçili {count} oyunu PGN olarak dışa aktar…",
@@ -60,6 +61,7 @@ export const base = {
   "base.toolbar.label": "Araçlar",
   "base.toolbar.homeTitle": "Ana sayfaya dön (veritabanı listesi)",
   "base.toolbar.import": "İçe aktar",
+  "base.toolbar.importOnline": "İnternet",
   "base.toolbar.openTitle": "Oyunu yeni pencerede aç",
   "base.toolbar.newGameTitle": "Başlangıç pozisyonundan bir oyun oyna",
   "base.toolbar.copyTo": "Bir veritabanına kopyala…",

@@ -511,6 +511,18 @@ kbd {
 .statusbar .error {
   color: var(--danger);
 }
+/* Tâche de fond cliquable (import depuis Internet : rouvre sa fenêtre). */
+.statusbar .status-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.statusbar .status-link:hover {
+  text-decoration: underline;
+}
 .spinner {
   display: inline-block;
   width: 10px;

@@ -20,6 +20,7 @@
   import PlayerPanel from "$lib/components/players/PlayerPanel.svelte";
   import TournamentList from "$lib/components/tournaments/TournamentList.svelte";
   import ImportDialog from "$lib/components/import/ImportDialog.svelte";
+  import OnlineImportDialog from "$lib/components/import/OnlineImportDialog.svelte";
   import MenuBar, { type Menu, type MenuItem } from "$lib/components/shell/MenuBar.svelte";
   import { windowMenu } from "$lib/windowMenu.svelte";
   import SettingsDialog from "$lib/components/shell/SettingsDialog.svelte";
@@ -342,6 +343,9 @@
   // --- Import ---
   let importer: ImportDialog;
   let task = $state("");
+  let onlineImporter: OnlineImportDialog;
+  /** Import depuis Internet en cours (barre d'état ; un clic rouvre sa fenêtre). */
+  let onlineTask = $state("");
 
   // --- Onglets ---
   const tab = $derived<Tab>(TABS.includes(layout.value.tab as Tab) ? (layout.value.tab as Tab) : "games");
@@ -841,6 +845,7 @@
       items: [
         { label: t("base.menu.file.home"), run: showHome },
         { label: t("base.menu.file.import"), shortcut: "Ctrl+I", run: () => importer.start(base, info?.name), disabled: !!task || !base },
+        { label: t("base.menu.file.importOnline"), run: () => onlineImporter.start(base, info?.name), disabled: !base },
         "separator",
         {
           label: t("base.menu.file.exportSelection", { count: selectedCount }),
@@ -1017,6 +1022,14 @@
         shortcut="Ctrl+I"
         disabled={!!task || !base}
         onclick={() => importer.start(base, info?.name)}
+      />
+      <ToolButton
+        icon="globe"
+        label={t("base.menu.file.importOnline")}
+        short={t("base.toolbar.importOnline")}
+        text="wide"
+        disabled={!base}
+        onclick={() => onlineImporter.start(base, info?.name)}
       />
       <span class="tool-sep" aria-hidden="true"></span>
       <ToolButton
@@ -1361,12 +1374,13 @@
     <span class="cell" aria-live="polite">
       {#if reviewStatus}<span class="spinner" aria-hidden="true"></span>{reviewStatus}
         <button class="stop-review" onclick={() => void stopReview()} title={t("base.review.stopTitle")}>{t("base.review.stop")}</button
-        >{:else if maintenanceStatus}<span class="spinner" aria-hidden="true"></span>{maintenanceStatus}{:else if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if flash}{flash}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">{t("base.status.preview")}</span>{:else}<span class="muted">{t("base.status.ready")}</span>{/if}
+        >{:else if maintenanceStatus}<span class="spinner" aria-hidden="true"></span>{maintenanceStatus}{:else if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if onlineTask}<button class="status-link" onclick={() => onlineImporter.reopen()}><span class="spinner" aria-hidden="true"></span>{onlineTask}</button>{:else if flash}{flash}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">{t("base.status.preview")}</span>{:else}<span class="muted">{t("base.status.ready")}</span>{/if}
     </span>
   </footer>
 </div>
 
 <ImportDialog bind:this={importer} bind:status={task} onimported={() => (loadInfo(), list?.refresh(), playerList?.refresh(), playerPanel?.refresh())} />
+<OnlineImportDialog bind:this={onlineImporter} bind:status={onlineTask} onimported={() => (loadInfo(), list?.refresh(), playerList?.refresh(), playerPanel?.refresh())} />
 <SettingsDialog bind:open={settingsOpen} />
 <MaintenanceDialog
   bind:open={maintenanceOpen}

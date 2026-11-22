@@ -7,6 +7,7 @@ export const icons = {
   plus: '<path d="M8 3v10M3 8h10" />',
   folder: '<path d="M2 4.5h4l1.5 1.5H14v6.5H2z" />',
   import: '<path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" />',
+  globe: '<circle cx="8" cy="8" r="5.5" /><path d="M2.5 8h11M8 2.5c1.6 1.6 2.4 3.4 2.4 5.5S9.6 11.9 8 13.5M8 2.5C6.4 4.1 5.6 5.9 5.6 8s.8 3.9 2.4 5.5" />',
   export: '<path d="M8 10.5v-8M4.5 6 8 2.5 11.5 6M3 13.5h10" />',
   open: '<path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3.5a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-8a.5.5 0 0 1 .5-.5H7" />',
   newGame: '<rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M8 5.5v5M5.5 8h5" />',

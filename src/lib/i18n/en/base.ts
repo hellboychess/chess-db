@@ -13,6 +13,7 @@ export const base = {
   "base.menu.title.help": "Help",
   "base.menu.file.home": "Home",
   "base.menu.file.import": "Import a PGN into this database…",
+  "base.menu.file.importOnline": "Import from the Internet…",
   "base.menu.file.exportSelection": {
     one: "Export the selected game as PGN…",
     other: "Export the {count} selected games as PGN…",
@@ -60,6 +61,7 @@ export const base = {
   "base.toolbar.label": "Tools",
   "base.toolbar.homeTitle": "Back to home (list of databases)",
   "base.toolbar.import": "Import",
+  "base.toolbar.importOnline": "Internet",
   "base.toolbar.openTitle": "Open game in a new window",
   "base.toolbar.newGameTitle": "Play a game from the starting position",
   "base.toolbar.copyTo": "Copy to a database…",

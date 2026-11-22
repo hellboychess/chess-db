@@ -12,6 +12,7 @@ export const base = {
   "base.menu.title.help": "Aide",
   "base.menu.file.home": "Accueil",
   "base.menu.file.import": "Importer un PGN dans cette base…",
+  "base.menu.file.importOnline": "Importer depuis Internet…",
   "base.menu.file.exportSelection": {
     one: "Exporter la partie sélectionnée en PGN…",
     other: "Exporter les {count} parties sélectionnées en PGN…",
@@ -59,6 +60,7 @@ export const base = {
   "base.toolbar.label": "Outils",
   "base.toolbar.homeTitle": "Revenir à l'accueil (liste des bases)",
   "base.toolbar.import": "Importer",
+  "base.toolbar.importOnline": "Internet",
   "base.toolbar.openTitle": "Ouvrir la partie dans une nouvelle fenêtre",
   "base.toolbar.newGameTitle": "Jouer une partie depuis la position initiale",
   "base.toolbar.copyTo": "Copier vers une base…",

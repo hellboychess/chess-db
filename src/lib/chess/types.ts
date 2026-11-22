@@ -676,3 +676,79 @@ export type BaseReviewEvent = {
 
 /** Annotation d'un coup de la ligne principale, à ajouter à la partie. */
 export type ReviewNote = { ply: number; nag: number; comment: string; line: string[] };
+
+// --- Import depuis Internet (The Week in Chess, joueur Lichess ou Chess.com) ---
+
+/** Étape d'un import en ligne. */
+export type OnlineStage = "listing" | "downloading" | "waiting" | "importing" | "indexing";
+
+/** Évènement `online-progress`. */
+export type OnlineProgress = {
+  base: string;
+  stage: OnlineStage;
+  /** Lot en cours (à partir de 1) et nombre de lots prévus (0 = inconnu). */
+  current: number;
+  total: number;
+  /** Ce qui est téléchargé : « TWIC 1671 », « 2026-11 », pseudo Lichess. */
+  label: string;
+  /** Parties déjà importées. */
+  games: number;
+  bytes: number;
+  bytesTotal: number | null;
+  /** Attente demandée par le site (étape `waiting`). */
+  waitSeconds: number;
+};
+
+/** Bilan d'un import en ligne ; arrêté en route, il garde les lots déjà importés. */
+export type OnlineReport = {
+  lots: number;
+  games: number;
+  gamesWithErrors: number;
+  /** Parties déjà dans la base, laissées de côté. */
+  skipped: number;
+  cancelled: boolean;
+  /** Erreur qui a arrêté l'import après au moins un lot. */
+  error: string | null;
+  elapsedMs: number;
+};
+
+export type TwicIssue = { number: number; date: string; games: number };
+
+export type TwicInfo = {
+  first: number;
+  latest: number;
+  /** Derniers numéros listés par le site, du plus récent au plus ancien (date AAAA-MM-JJ, vide si inconnue). */
+  issues: TwicIssue[];
+  lastImported: number | null;
+};
+
+export type TwicRange = { mode: "all" } | { mode: "from"; issue: number } | { mode: "next" } | { mode: "latest" };
+
+export type OnlineSite = "lichess" | "chessCom";
+export type Speed = "bullet" | "blitz" | "rapid" | "classical" | "correspondence";
+
+export type PlayerPeriod = { mode: "all" } | { mode: "since"; date: string } | { mode: "next" };
+
+export type PlayerImportOptions = {
+  site: OnlineSite;
+  username: string;
+  period: PlayerPeriod;
+  /** Cadences gardées ; vide = toutes. */
+  speeds: Speed[];
+  ratedOnly: boolean;
+  clocks: boolean;
+};
+
+/** Fiche d'un joueur Lichess ou Chess.com. */
+export type OnlinePlayerProfile = {
+  site: OnlineSite;
+  username: string;
+  title: string | null;
+  url: string;
+  /** Inscription (ms depuis 1970). */
+  created: number | null;
+  closed: boolean;
+  speeds: { speed: Speed; games: number; rating: number | null }[];
+  /** Dernière partie déjà importée dans la base (ms). */
+  lastImported: number | null;
+};

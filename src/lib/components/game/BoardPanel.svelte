@@ -88,8 +88,7 @@
   const sideName = (c: Color) => t(c === "white" ? "common.white" : "common.black");
 
   /** Saisie assistée : classement des coups candidats par le moteur intégré Heumas. */
-  const heumas = (f: string, moves: string[]) =>
-    heumasRank(f, moves, settings.heumasPly).then((r) => r.moves.map((m) => m.uci));
+  const heumas = (f: string, moves: string[]) => heumasRank(f, moves, settings.heumasPly).then((r) => r.moves);
 
   // --- Coups légaux de la position affichée (calculés côté Rust, gardés en cache) ---
   let position = $state<PositionMoves | null>(null);
@@ -209,6 +208,7 @@
           onshapes={session.game ? (s) => session.setShapes(session.current, s.arrows, s.circles) : undefined}
           rightClickUndo={settings.rightClickUndo}
           assist={settings.heumas ? heumas : undefined}
+          assistColors={settings.heumasAssist}
           circles={shapes.circles}
           moves={session.game && position?.fen === fen ? position.moves : null}
           onmove={(m) => session.play(m)}

@@ -144,6 +144,11 @@
   --square-last-move: rgb(178 200 64 / 0.48);
   --square-selected: rgb(20 85 30 / 0.5);
   --square-move-dest: rgb(20 85 30 / 0.45);
+  /* Analyse assistée (Heumas) : arrivées de la pièce tenue, du meilleur au mauvais. */
+  --assist-best: rgb(40 150 50 / 0.6);
+  --assist-good: rgb(150 190 40 / 0.55);
+  --assist-dubious: rgb(235 150 30 / 0.55);
+  --assist-bad: rgb(215 50 40 / 0.6);
   --square-check: #e0402f;
   --arrow-green: rgb(21 120 27 / 0.8);
   --arrow-red: rgb(160 32 32 / 0.8);

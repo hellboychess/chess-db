@@ -27,6 +27,9 @@
   // peuvent aller joue le meilleur coup vers cette case. Reprendre ce coup puis
   // recliquer au même endroit propose le suivant du classement, puis revient au
   // premier. Glisser reste une saisie manuelle.
+  // Analyse assistée (`assistColors`) : en tenant une pièce un instant, ses cases
+  // d'arrivée se colorent du vert (meilleur coup) au rouge (mauvais) ; relâcher
+  // alors sans bouger ne joue rien, on glisse vers la case choisie.
   // Clic droit : reprend le dernier coup (`onundo`), ou dessine un cercle quand
   // `rightClickUndo` est coupé (comme lichess). Clic droit glissé : flèche ;
   // Ctrl+clic droit : cercle (Maj = rouge, Alt = bleu, Maj+Alt = jaune).
@@ -87,7 +90,9 @@
      * Saisie assistée (Heumas) : classe des coups candidats (UCI) de `fen`, du
      * meilleur au moins bon. Absente : saisie classique (choix de la pièce ou de la case).
      */
-    assist?: (fen: string, moves: string[]) => Promise<string[]>;
+    assist?: (fen: string, moves: string[]) => Promise<{ uci: string; score: number }[]>;
+    /** Analyse assistée : appui long sur une pièce = arrivées colorées selon Heumas. */
+    assistColors?: boolean;
     /** Mode saisie de position. */
     edit?: boolean;
     onedit?: (action: EditAction) => void;
@@ -113,6 +118,7 @@
     onundo,
     rightClickUndo = true,
     assist,
+    assistColors = false,
     edit = false,
     onedit,
   }: Props = $props();
@@ -228,6 +234,8 @@
       drawn = [];
       // Le cycle Heumas ne survit qu'à l'aller-retour « coup proposé / reprise ».
       if (cycle && !samePosition(fen, cycle.fen) && !samePosition(fen, cycle.after)) cycle = null;
+      stopShading();
+      rankings.clear();
     });
     requestAnimationFrame(() => (dropped = false));
   });
@@ -250,6 +258,63 @@
   /** Numéro de la dernière demande de classement (une réponse périmée est ignorée). */
   let assistRequest = 0;
 
+  type Ranked = { uci: string; score: number }[];
+  /** Classements de la position affichée, par pièce (`f` + case) ou par case d'arrivée (`t` + case). */
+  const rankings = new Map<string, Promise<Ranked>>();
+  /** Coups soumis à Heumas : les sous-promotions se font en glissant la pièce. */
+  const heumasOptions = (list: LegalMove[]) => list.filter((m) => !m.promotion || m.promotion === "q");
+
+  function ranking(key: string, options: LegalMove[]): Promise<Ranked> {
+    let p = rankings.get(key);
+    if (!p) {
+      // Classement impossible : l'ordre des coups légaux sert.
+      p = assist!(fen, options.map((m) => m.uci)).catch((): Ranked => []);
+      rankings.set(key, p);
+    }
+    return p;
+  }
+
+  // --- Analyse assistée : couleurs des arrivées de la pièce tenue ---
+  type Shade = "best" | "good" | "dubious" | "bad";
+  /** Appui au-delà duquel les couleurs paraissent (et relâcher sans bouger ne joue plus). */
+  const LONG_PRESS_MS = 300;
+  let shading = $state<{ from: Square; colors: Map<Square, Shade> } | null>(null);
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Écart au meilleur coup (centipions) : couleur de la case. */
+  function shade(loss: number): Shade {
+    return loss <= 20 ? "best" : loss <= 80 ? "good" : loss <= 250 ? "dubious" : "bad";
+  }
+
+  function startShading(from: Square) {
+    stopShading();
+    const options = heumasOptions(byFrom.get(from) ?? []);
+    if (!assist || !assistColors || options.length < 2) return;
+    const at = fen;
+    const ranked = ranking(`f${from}`, options);
+    holdTimer = setTimeout(async () => {
+      const r = await ranked;
+      if (fen !== at || drag?.from !== from || r.length === 0) return;
+      const best = Math.max(...r.map((x) => x.score));
+      const bySquare = new Map<Square, number>();
+      for (const { uci, score } of r) {
+        const to = parseSquare(uci.slice(2, 4));
+        if (to !== null && score > (bySquare.get(to) ?? -Infinity)) bySquare.set(to, score);
+      }
+      const colors = new Map<Square, Shade>();
+      for (const [sq, score] of bySquare) colors.set(sq, shade(best - score));
+      shading = { from, colors };
+    }, LONG_PRESS_MS);
+  }
+
+  /** Efface les couleurs ; vrai si elles étaient affichées (la pièce a été regardée). */
+  function stopShading(): boolean {
+    clearTimeout(holdTimer);
+    const shown = shading !== null;
+    shading = null;
+    return shown;
+  }
+
   /** Même position (placement, trait, roques, prise en passant), compteurs ignorés. */
   function samePosition(a: string, b: string) {
     return a.split(" ").slice(0, 4).join(" ") === b.split(" ").slice(0, 4).join(" ");
@@ -260,21 +325,16 @@
    * classement si l'on revient de la proposition précédente au même endroit.
    * Sous-promotions écartées : elles restent possibles en glissant la pièce.
    */
-  async function assisted(trigger: Square, candidates: LegalMove[]) {
+  async function assisted(trigger: Square, candidates: LegalMove[], key: string) {
     selected = null;
     destination = null;
     const at = fen;
     if (!(cycle && cycle.trigger === trigger && samePosition(cycle.fen, at))) {
-      const options = candidates.filter((m) => !m.promotion || m.promotion === "q");
+      const options = heumasOptions(candidates);
       const request = ++assistRequest;
-      let order: string[] = [];
-      try {
-        order = await assist!(at, options.map((m) => m.uci));
-      } catch {
-        // Classement impossible : l'ordre des coups légaux sert.
-      }
+      const order = await ranking(key, options);
       if (request !== assistRequest || fen !== at) return; // position changée entre-temps
-      const ranked = order.map((u) => options.find((m) => m.uci === u)).filter((m): m is LegalMove => !!m);
+      const ranked = order.map((r) => options.find((m) => m.uci === r.uci)).filter((m): m is LegalMove => !!m);
       for (const m of options) if (!ranked.includes(m)) ranked.push(m);
       if (ranked.length === 0) return;
       cycle = { fen: at, trigger, ranked, index: 0, after: "" };
@@ -428,6 +488,7 @@
       const wasSelected = selected === sq;
       selected = sq;
       drag = { from: sq, code, ...boardPoint(e), moved: false, wasSelected };
+      startShading(sq);
       return;
     }
     selected = null;
@@ -439,7 +500,7 @@
       play(sources[0], sq);
     } else if (sources.length > 1 && assist) {
       e.preventDefault();
-      void assisted(sq, (moves ?? []).filter((m) => m.to === squareName(sq)));
+      void assisted(sq, (moves ?? []).filter((m) => m.to === squareName(sq)), `t${sq}`);
     } else if (sources.length > 1) {
       e.preventDefault();
       svg.setPointerCapture(e.pointerId);
@@ -498,6 +559,7 @@
     if (!drag) return;
     const d = drag;
     drag = null;
+    const looked = stopShading();
     const target = squareAt(e);
     if (edit) {
       if (!d.moved) onedit?.({ kind: "click", square: squareName(d.from), button: 0 });
@@ -518,7 +580,9 @@
         dropped = false;
         play(d.from, dests[0]);
       } else if (dests.length > 1 && assist) {
-        void assisted(d.from, byFrom.get(d.from) ?? []);
+        // Appui long (couleurs affichées) : on a regardé, rien n'est joué.
+        if (looked) selected = null;
+        else void assisted(d.from, byFrom.get(d.from) ?? [], `f${d.from}`);
       }
     } else if (!d.moved && d.wasSelected) {
       selected = null; // clic sur la pièce déjà choisie : on la repose
@@ -614,7 +678,7 @@
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
-  onpointercancel={() => ((dragFrom = null), (dragTo = null), (drag = null), (destination = null))}
+  onpointercancel={() => ((dragFrom = null), (dragTo = null), (drag = null), (destination = null), stopShading())}
   oncontextmenu={(e) => e.preventDefault()}
 >
   <defs>
@@ -657,6 +721,11 @@
   {/if}
   {#if destination}
     <rect x={col(destination.to)} y={row(destination.to)} width="1" height="1" style:fill="var(--square-selected)" />
+  {/if}
+  {#if shading && drag?.from === shading.from}
+    {#each [...shading.colors] as [sq, s] (sq)}
+      <rect x={col(sq)} y={row(sq)} width="1" height="1" style:fill="var(--assist-{s})" />
+    {/each}
   {/if}
   {#if checkSquare !== null}
     <rect x={col(checkSquare)} y={row(checkSquare)} width="1" height="1" fill="url(#{uid}-check)" />

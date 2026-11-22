@@ -59,6 +59,12 @@
   --nag-mistake: #e8a53c;     /* ?  */
   --nag-blunder: #f27a72;     /* ?? */
 
+  /* --- Cadence des parties (liste) : liseré + fond de ligne -------------- */
+  --cadence-rapid: #4fb7a0;
+  --cadence-rapid-bg: rgb(79 183 160 / 0.17);
+  --cadence-blitz: #e5964a;
+  --cadence-blitz-bg: rgb(229 150 74 / 0.19);
+
   /* --- Divers ------------------------------------------------------------- */
   --scrollbar-thumb: #3d4046;
   --scrollbar-thumb-hover: #50545b;
@@ -115,6 +121,11 @@
   --nag-dubious: #1c669b;
   --nag-mistake: #8a5600;
   --nag-blunder: #b42f28;
+
+  --cadence-rapid: #1f8a72;
+  --cadence-rapid-bg: rgb(31 138 114 / 0.14);
+  --cadence-blitz: #c26a10;
+  --cadence-blitz-bg: rgb(214 128 30 / 0.17);
 
   --scrollbar-thumb: #c4c1ba;
   --scrollbar-thumb-hover: #a8a59e;

@@ -585,6 +585,12 @@
       </div>
     {/if}
   </div>
+
+  <!-- Légende des couleurs de cadence (déjà annoncée par le title de chaque ligne). -->
+  <div class="legend" aria-hidden="true">
+    <span class="key rapid"></span>{t("lists.games.cadence.rapid")}
+    <span class="key blitz"></span>{t("lists.games.cadence.blitz")}
+  </div>
 </div>
 
 <style>
@@ -747,25 +753,34 @@
   .row.odd {
     background: var(--bg-surface);
   }
-  /* Cadence rapide : fond à peine teinté ; blitz : texte estompé. Sélection, survol et
-     partie supprimée gardent leur lisibilité (déclarés après, ils l'emportent). */
+  /* Cadence rapide / blitz : ligne entière teintée + liseré à gauche (le liseré reste
+     visible au survol et en sélection, la couleur de fond cède la place). */
   .row.rapid {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    --cadence: var(--cadence-rapid);
+    background: var(--cadence-rapid-bg);
   }
-  .row.blitz .cell {
-    opacity: 0.6;
+  .row.blitz {
+    --cadence: var(--cadence-blitz);
+    background: var(--cadence-blitz-bg);
+  }
+  .row.rapid::before,
+  .row.blitz::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: var(--cadence);
   }
   .row:hover {
     background: var(--bg-hover);
   }
-  .row.selected {
-    background: var(--bg-selected);
+  .row.rapid:hover,
+  .row.blitz:hover {
+    background: color-mix(in srgb, var(--cadence) 28%, var(--bg-hover));
   }
-  .row.blitz:hover .cell,
-  .row.blitz.selected .cell,
-  .row.blitz.active .cell,
-  .row.blitz.deleted .cell {
-    opacity: 1;
+  .row.selected,
+  .row.selected:hover {
+    background: var(--bg-selected);
   }
   /* Partie supprimée : barrée et estompée, comme dans ChessBase. */
   .row.deleted .cell {
@@ -816,6 +831,36 @@
     border-radius: var(--radius-full);
     background: var(--bg-active);
     opacity: 0.6;
+  }
+
+  .legend {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 20px;
+    padding: 0 var(--space-2);
+    border-top: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+  .key {
+    width: 14px;
+    height: 10px;
+    border-left: 3px solid;
+    border-radius: 1px;
+  }
+  .key + .key {
+    margin-left: var(--space-2);
+  }
+  .key.rapid {
+    border-color: var(--cadence-rapid);
+    background: var(--cadence-rapid-bg);
+  }
+  .key.blitz {
+    border-color: var(--cadence-blitz);
+    background: var(--cadence-blitz-bg);
   }
 
   .message {

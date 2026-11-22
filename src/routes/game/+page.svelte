@@ -44,7 +44,7 @@
   import ReviewDialog from "$lib/components/game/ReviewDialog.svelte";
   import ReviewSummary from "$lib/components/game/ReviewSummary.svelte";
   import { mainLine, matchingPlies, rememberSpeed, reviewNotes } from "$lib/review";
-  import { endText, moveParts } from "$lib/chess/notation";
+  import { endText, givesCheck, moveParts } from "$lib/chess/notation";
   import {
     annotateGame,
     attachReview,
@@ -508,6 +508,32 @@
     engineOn = true;
   }
 
+  /**
+   * Menace (touche x) : le moteur analyse la position où le camp au trait passe son
+   * tour, pour montrer ce que l'adversaire jouerait s'il rejouait. Impossible quand
+   * le camp au trait est en échec. La jauge et l'évaluation de la position restent vides.
+   */
+  let threat = $state(false);
+  const threatBlocked = $derived(!!session.node && session.current !== 0 && givesCheck(session.node.san));
+  const analysedFen = $derived(threat && !threatBlocked ? passTurn(fen) : fen);
+
+  /** Même position, l'autre camp au trait (prise en passant perdue, numéro du coup suivant). */
+  function passTurn(f: string): string {
+    const p = f.split(" ");
+    if (p.length < 4) return f;
+    const white = p[1] !== "b";
+    p[1] = white ? "b" : "w";
+    p[3] = "-";
+    if (!white && p[5]) p[5] = String((Number(p[5]) || 1) + 1);
+    return p.join(" ");
+  }
+
+  /** Menace activée : lance aussi le moteur s'il était arrêté. */
+  function toggleThreat() {
+    threat = !threat;
+    if (threat && !engineRunning) toggleAnalysis();
+  }
+
   /** Évaluation de la position affichée (du point de vue des Blancs), pour la jauge. */
   const evaluation = $derived.by((): EngineScore | null => {
     const a = analysis;
@@ -547,7 +573,7 @@
   // Interrupteur coupé, zone masquée (fermée ou onglet caché) : le moteur est arrêté.
   let engineStarted = false;
   $effect(() => {
-    const [id, f, lines] = [engineId, fen, settings.engineLines];
+    const [id, f, lines] = [engineId, analysedFen, settings.engineLines];
     void engineVersion;
     if (engineRunning && f) {
       engineStarted = true;
@@ -601,15 +627,15 @@
   });
 
   /**
-   * Flèche bleue du meilleur coup : celui du moteur en marche ; sinon, dans une partie
+   * Flèche bleue du meilleur coup : celui du moteur en marche (rouge : la menace) ; sinon, dans une partie
    * analysée, avant un coup jugé (imprécision, erreur, gaffe), le coup qui était meilleur.
    */
   const bestArrows = $derived.by((): Arrow[] => {
     if (!settings.bestArrow) return [];
     if (engineRunning) {
       const a = analysis;
-      const m = a && a.fen === fen && a.engine === engineId && !a.error ? a.lines[0]?.moves[0] : undefined;
-      return m ? [{ from: m.from, to: m.to, brush: "blue" }] : [];
+      const m = a && a.fen === analysedFen && a.engine === engineId && !a.error ? a.lines[0]?.moves[0] : undefined;
+      return m ? [{ from: m.from, to: m.to, brush: analysedFen !== fen ? "red" : "blue" }] : [];
     }
     const k = reviewPly;
     if (!reviewView || !showReview || k === null || k >= reviewValid) return [];
@@ -964,6 +990,7 @@
       label: t("game.menu.engines"),
       items: [
         { label: t("game.engine.analyse"), shortcut: "Alt+F2", run: toggleAnalysis, checked: engineRunning },
+        { label: t("game.engine.threat"), shortcut: "X", run: toggleThreat, checked: threat, disabled: threatBlocked },
         { label: t("game.engine.bestArrow"), run: () => (settings.bestArrow = !settings.bestArrow), checked: settings.bestArrow },
         "separator",
         { label: t("game.review.analyse"), run: openReviewDialog, disabled: !hasGame || reviewing || mainNodes.length < 2 },
@@ -1090,6 +1117,8 @@
       "Shift+ArrowDown": () => session.sibling(1),
       f: session.flip,
       F: session.flip,
+      x: toggleThreat,
+      X: toggleThreat,
       PageUp: () => stepGame(-1),
       PageDown: () => stepGame(1),
     };
@@ -1365,10 +1394,13 @@
       {engines}
       engine={engineId}
       lines={settings.engineLines}
-      {fen}
+      fen={analysedFen}
       {analysis}
       error={engineError}
       on={engineOn}
+      {threat}
+      {threatBlocked}
+      onthreat={toggleThreat}
       ontoggle={() => (engineOn = !engineOn)}
       onengine={(e) => (settings.engine = e)}
       onlines={setEngineLines}

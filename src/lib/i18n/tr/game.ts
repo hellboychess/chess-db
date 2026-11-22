@@ -52,6 +52,7 @@ export const game = {
   "game.resetLayout": "Düzeni sıfırla",
   "game.engine.analyse": "Analiz",
   "game.engine.bestArrow": "En iyi hamle oku",
+  "game.engine.threat": "Tehdidi göster",
   "game.engine.manage": "Motorları yönet…",
   "game.engine.moreLines": "Bir satır daha",
   "game.engine.fewerLines": "Bir satır eksik",

@@ -22,6 +22,9 @@
   // coup joue la ligne jusqu'à lui ; un double-clic sur la ligne l'ajoute en
   // variante sans changer la position affichée. Interrupteur coupé ou zone
   // masquée : le moteur est arrêté.
+  // Menace (cible à droite du nom, touche x) : la position analysée est celle où le
+  // camp au trait passe son tour ; la cible devient rouge et les lignes ne se jouent
+  // ni ne s'insèrent (elles partent d'une position qui n'existe pas dans la partie).
   import Signs from "./Signs.svelte";
   import { sanParts } from "$lib/chess/notation";
   import { figurineStyle, MAX_ENGINE_LINES } from "$lib/settings.svelte";
@@ -50,8 +53,33 @@
     oninsert: (moves: LegalMove[]) => void;
     onmanage: () => void;
     onrestart: () => void;
+    /** Menace activée : `fen` est la position où le camp au trait passe son tour. */
+    threat?: boolean;
+    /** Le camp au trait est en échec : la menace est impossible. */
+    threatBlocked?: boolean;
+    onthreat?: () => void;
   };
-  let { engines, engine, lines, fen, analysis, error = "", on, ontoggle, onengine, onlines, onplay, oninsert, onmanage, onrestart }: Props = $props();
+  let {
+    engines,
+    engine,
+    lines,
+    fen,
+    analysis,
+    error = "",
+    on,
+    ontoggle,
+    onengine,
+    onlines,
+    onplay,
+    oninsert,
+    onmanage,
+    onrestart,
+    threat = false,
+    threatBlocked = false,
+    onthreat,
+  }: Props = $props();
+  /** Lignes jouables et insérables (pas celles de la menace). */
+  const playable = $derived(!threat || threatBlocked);
 
   const style = $derived(figurineStyle());
   const current = $derived(analysis && analysis.fen === fen && analysis.engine === engine ? analysis : null);
@@ -159,6 +187,21 @@
         {/if}
       </span>
     </span>
+    {#if engines.length && onthreat}
+      <button
+        class="threat"
+        class:on={threat && !threatBlocked}
+        onclick={onthreat}
+        disabled={threatBlocked}
+        aria-pressed={threat}
+        title={threatBlocked ? t("engine.panel.threatBlocked") : threat ? t("engine.panel.threatOff") : t("engine.panel.threatOn")}
+        aria-label={t("engine.panel.threat")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"
+          ><circle cx="8" cy="8" r="5.5" /><circle cx="8" cy="8" r="2" /><path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15" /></svg
+        >
+      </button>
+    {/if}
     <button
       class="gear"
       class:active={settingsOpen}
@@ -235,10 +278,21 @@
       {#each current?.lines.length ? current.lines : [] as l (l.multipv)}
         {@const wrap = unfolded.includes(l.multipv)}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="pv" class:nowrap={!wrap} role="listitem" aria-label={lineLabel(l)} title={t("engine.panel.insertHint")} ondblclick={() => oninsert(l.moves)}>
+        <div
+          class="pv"
+          class:nowrap={!wrap}
+          role="listitem"
+          aria-label={lineLabel(l)}
+          title={playable ? t("engine.panel.insertHint") : t("engine.panel.threatLine")}
+          ondblclick={() => playable && oninsert(l.moves)}
+        >
           <strong class="tabular">{score(l.score)}</strong>
           {#each l.moves as m, i (i)}
-            {#if number(i)}<span class="num">{number(i)}</span>{/if}<button class="san" onclick={() => onplay(l.moves.slice(0, i + 1))} title={t("engine.panel.playLine")}
+            {#if number(i)}<span class="num">{number(i)}</span>{/if}<button
+              class="san"
+              disabled={!playable}
+              onclick={() => onplay(l.moves.slice(0, i + 1))}
+              title={playable ? t("engine.panel.playLine") : undefined}
               ><Signs parts={sanParts(m.san, style)} /></button
             >
           {/each}
@@ -416,6 +470,41 @@
   .gear:hover {
     color: var(--text-primary);
   }
+  .threat {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .threat:hover:not(:disabled) {
+    color: var(--text-primary);
+  }
+  .threat.on,
+  .threat.on:hover {
+    color: var(--danger);
+  }
+  .threat:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .threat svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+  }
+  .threat:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
   .gear.active {
     background: var(--accent-solid);
     color: var(--text-on-accent);
@@ -553,8 +642,12 @@
   .num + .san {
     margin-left: 2px;
   }
-  .san:hover {
+  .san:hover:not(:disabled) {
     color: var(--accent);
+  }
+  /* Ligne de la menace : lue seulement. */
+  .san:disabled {
+    cursor: default;
   }
   .wrap-toggle {
     position: absolute;

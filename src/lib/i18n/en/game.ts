@@ -52,6 +52,7 @@ export const game = {
   "game.resetLayout": "Reset layout",
   "game.engine.analyse": "Analyse",
   "game.engine.bestArrow": "Best move arrow",
+  "game.engine.threat": "Show threat",
   "game.engine.manage": "Manage engines…",
   "game.engine.moreLines": "One more line",
   "game.engine.fewerLines": "One line fewer",

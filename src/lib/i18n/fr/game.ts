@@ -51,6 +51,7 @@ export const game = {
   "game.resetLayout": "Réinitialiser la disposition",
   "game.engine.analyse": "Analyser",
   "game.engine.bestArrow": "Flèche du meilleur coup",
+  "game.engine.threat": "Voir la menace",
   "game.engine.manage": "Gérer les moteurs…",
   "game.engine.moreLines": "Une ligne de plus",
   "game.engine.fewerLines": "Une ligne de moins",

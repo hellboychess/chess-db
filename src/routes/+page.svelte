@@ -23,6 +23,7 @@
     inTauri,
     onBaseMoved,
     onLibraryChanged,
+    onLinkFailed,
     onMaintenanceProgress,
     onQuitBlocked,
     openBaseWindow,
@@ -46,6 +47,9 @@
   import type { BackupInfo, BaseSummary, LibraryView } from "$lib/chess/types";
   import { fmt, t, type PlainKey } from "$lib/i18n/index.svelte";
 
+  let linkError = $state("");
+  let linkErrorOpen = $state(false);
+
   // --- Bibliothèque ---
   let library = $state<LibraryView | null>(null);
   let loadError = $state("");
@@ -63,6 +67,11 @@
     const stops = [
       onLibraryChanged(load),
       onQuitBlocked(() => void showQuit()),
+      // Lien chessdb:// d'un rapport qui ne peut pas s'ouvrir (base déplacée, partie absente).
+      onLinkFailed((message) => {
+        linkError = message;
+        linkErrorOpen = true;
+      }),
       // Base de référence (arbre, zone Référence) renommée ou supprimée : le réglage suit.
       onBaseMoved((ev) => {
         if (settings.referenceBase === ev.from) settings.referenceBase = ev.to ?? "";
@@ -652,6 +661,10 @@
   {#snippet actions()}
     <Button variant="primary" type="submit" form="create-base" disabled={!newName.trim()}>{t("common.create")}</Button>
   {/snippet}
+</Dialog>
+
+<Dialog title={t("home.link.failed")} bind:open={linkErrorOpen} width="32rem">
+  <p>{linkError}</p>
 </Dialog>
 
 <Dialog title={t("home.help.shortcuts")} bind:open={helpOpen} width="32rem">

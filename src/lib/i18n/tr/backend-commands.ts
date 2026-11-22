@@ -110,4 +110,6 @@ export const backend_commands = {
   "backend.cmd.gameUnreadable": "Okunamayan oyun: {error}",
   "backend.cmd.estimateInterrupted": "Tahmin kesintiye uğradı: {error}",
   "backend.cmd.prepInterrupted": "Hazırlık kesintiye uğradı: {error}",
+  "backend.cmd.linkInvalid": "Tanınmayan bağlantı: {url}",
+  "backend.cmd.linkGameNotFound": "{id} numaralı oyun “{path}” içinde yok.",
 } as const satisfies Translation<typeof fr>;

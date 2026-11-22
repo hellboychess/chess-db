@@ -175,6 +175,15 @@ async function on<T>(event: string, handler: (payload: T) => void): Promise<() =
 export const onLibraryChanged = (handler: () => void) => on("library-changed", handler);
 /** Une fenêtre s'est ouverte, fermée ou a changé de titre. */
 export const onWindowsChanged = (handler: () => void) => on("windows-changed", handler);
+/** Recherche à appliquer à l'onglet Parties de cette fenêtre Base (lien chessdb://games). */
+export async function onBaseSearch(handler: (search: Partial<GameQuery>) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  // Évènement adressé à cette seule fenêtre.
+  return getCurrentWebviewWindow().listen<Partial<GameQuery>>("base-search", (e) => handler(e.payload));
+}
+/** Un lien chessdb:// n'a pas pu s'ouvrir (accueil) : le message, déjà traduit. */
+export const onLinkFailed = (handler: (message: string) => void) => on<string>("link-failed", handler);
 /** Des parties ont été ajoutées à une base (son chemin), ou son index des positions est prêt. */
 export const onBaseChanged = (handler: (base: string) => void) => on<string>("base-changed", handler);
 

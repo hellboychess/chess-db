@@ -231,14 +231,28 @@ pub fn focus<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
     }
 }
 
-/// Ouvre la fenêtre d'une base, ou la ramène devant si elle est déjà ouverte.
-pub fn open_base<R: Runtime>(app: &AppHandle<R>, windows: &mut Windows, path: &Path, title: &str) -> tauri::Result<()> {
+/// Évènement envoyé à la fenêtre d'une base déjà ouverte : une recherche à appliquer
+/// (critères de `GameQuery`, lien `chessdb://games`).
+pub const BASE_SEARCH_EVENT: &str = "base-search";
+
+/// Ouvre la fenêtre d'une base, ou la ramène devant si elle est déjà ouverte ;
+/// `search` : recherche à appliquer à son onglet Parties.
+pub fn open_base<R: Runtime>(
+    app: &AppHandle<R>,
+    windows: &mut Windows,
+    path: &Path,
+    title: &str,
+    search: Option<serde_json::Value>,
+) -> tauri::Result<()> {
     let label = label_for_base(path);
     if let Some(w) = app.get_webview_window(&label) {
         bring_to_front(&w);
+        if let Some(search) = search {
+            let _ = app.emit_to(label.as_str(), BASE_SEARCH_EVENT, search);
+        }
         return Ok(());
     }
-    windows.params.insert(label.clone(), serde_json::json!({ "base": path.display().to_string() }));
+    windows.params.insert(label.clone(), serde_json::json!({ "base": path.display().to_string(), "search": search }));
     build(app, windows, &label, "base", title, 0)?;
     Ok(())
 }

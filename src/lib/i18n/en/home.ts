@@ -180,4 +180,5 @@ export const home = {
   "home.about.text":
     "Chess DB, version 0.1. Chess game databases: PGN import, filterable lists, full notation, playable board.",
   "home.about.licenses": "Figurines Alpha and Merida: see the licences in the figurines folder.",
+  "home.link.failed": "Unable to open the link",
 } as const satisfies Translation<typeof fr>;

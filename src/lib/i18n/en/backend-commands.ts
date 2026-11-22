@@ -110,4 +110,6 @@ export const backend_commands = {
   "backend.cmd.gameUnreadable": "Unreadable game: {error}",
   "backend.cmd.estimateInterrupted": "Estimate interrupted: {error}",
   "backend.cmd.prepInterrupted": "Preparation interrupted: {error}",
+  "backend.cmd.linkInvalid": "Unrecognised link: {url}",
+  "backend.cmd.linkGameNotFound": "Game no. {id} does not exist in “{path}”.",
 } as const satisfies Translation<typeof fr>;

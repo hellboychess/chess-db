@@ -296,7 +296,12 @@ function run(path: string, q: GameQuery): GameHeader[] {
   if (hit?.key === key) return hit.rows;
   const f = (s?: string) => fold(s?.trim() ?? "");
   const [player, white, black, event, site] = [f(q.player), f(q.white), f(q.black), f(q.event), f(q.site)];
-  const has = (pattern: string, name: string) => !pattern || fold(name).includes(pattern);
+  // Entre guillemets : nom exact (comme le Rust, voir storage/query.rs `name_filter`).
+  const has = (pattern: string, name: string) =>
+    !pattern ||
+    (pattern.length >= 2 && pattern.startsWith('"') && pattern.endsWith('"')
+      ? fold(name) === pattern.slice(1, -1).trim()
+      : fold(name).includes(pattern));
   const colorsOk = (g: GameHeader) =>
     (has(white, g.white) && has(black, g.black)) || (!!q.ignoreColors && has(white, g.black) && has(black, g.white));
   const pid = q.playerId ?? null;
@@ -312,7 +317,7 @@ function run(path: string, q: GameQuery): GameHeader[] {
     (!q.annotated || g.annotations > 0) &&
     (!q.position || positionOk(g, q.position)) &&
     outcomeOk(g, q, player, pname) &&
-    (!player || fold(g.white).includes(player) || fold(g.black).includes(player)) &&
+    (!player || has(player, g.white) || has(player, g.black)) &&
     (!event || fold(g.event).includes(event)) &&
     (!site || fold(g.site).includes(site)) &&
     colorsOk(g) &&

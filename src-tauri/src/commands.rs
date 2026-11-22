@@ -282,22 +282,37 @@ pub async fn window_params(window: Window, state: State<'_, AppState>) -> CmdRes
 /// Ouvre la fenêtre d'une base (ou la ramène devant) et la note dans les récentes.
 #[tauri::command]
 pub async fn open_base_window(app: AppHandle, state: State<'_, AppState>, path: String) -> CmdResult<()> {
-    let dir = PathBuf::from(&path);
-    let _ = maintenance::recover(&dir);
-    if !library::is_base(&dir) {
-        return Err(crate::msg!("backend.cmd.baseNotFound", path = path.as_str()));
+    open_base_dir(&app, &state, Path::new(&path), None)
+}
+
+/// Ouvre la fenêtre de la base `dir` et la note dans les récentes ; `search` : recherche
+/// à appliquer à son onglet Parties (lien `chessdb://games`, voir [`crate::links`]).
+pub fn open_base_dir(app: &AppHandle, state: &AppState, dir: &Path, search: Option<serde_json::Value>) -> CmdResult<()> {
+    let _ = maintenance::recover(dir);
+    if !library::is_base(dir) {
+        return Err(crate::msg!("backend.cmd.baseNotFound", path = dir.display().to_string()));
     }
     let title = {
         let mut lib = lock(&state.library);
         // Le presse-papiers n'entre pas dans les bases récentes.
-        if dir != clipboard_dir(&state) {
-            lib.touch(&dir);
-            save_library(&state, &lib)?;
+        if dir != clipboard_dir(state) {
+            lib.touch(dir);
+            save_library(state, &lib)?;
         }
-        library::summary(&dir, Location::Added).name
+        library::summary(dir, Location::Added).name
     };
     let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
-    windows::open_base(&app, &mut lock(&state.windows), &dir, &title).map_err(|e| e.to_string())
+    windows::open_base(app, &mut lock(&state.windows), dir, &title, search).map_err(|e| e.to_string())
+}
+
+/// Ouvre la partie `id` de la base `dir` dans une fenêtre Partie (lien `chessdb://game`).
+pub fn open_game_link(app: &AppHandle, state: &AppState, dir: &Path, id: u64) -> CmdResult<()> {
+    let open = base(state, &dir.display().to_string())?;
+    let count = lock_db(&open)?.len();
+    if id >= count {
+        return Err(crate::msg!("backend.cmd.linkGameNotFound", id = id + 1, path = dir.display().to_string()));
+    }
+    windows::open_game(app, &mut lock(&state.windows), Some(&dir.display().to_string()), Some(id), None).map_err(|e| e.to_string())
 }
 
 /// Ouvre une nouvelle fenêtre de partie : la partie `id` de `base`, ou une

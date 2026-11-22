@@ -50,6 +50,7 @@
     getGame,
     inTauri,
     onBaseChanged,
+    onBaseSearch,
     onIndexProgress,
     onMaintenanceProgress,
     openGameWindow,
@@ -133,12 +134,14 @@
   }
 
   onMount(() => {
-    windowParams<{ base: string | null }>().then((p) => {
+    windowParams<{ base: string | null; search?: Partial<GameQuery> | null }>().then((p) => {
       if (!p?.base) {
         infoError = t("base.error.noBase");
         return;
       }
       base = p.base;
+      // Fenêtre ouverte par un lien chessdb://games (rapport sur un joueur).
+      if (p.search) showGames(p.search);
       loadInfo().then(() => {
         // Index absent ou périmé : construction en arrière-plan (rattrapage), sauf si
         // l'utilisateur l'a désactivée dans les Paramètres.
@@ -147,6 +150,7 @@
         if (req) searchPosition(req.fen, req.label);
       });
     });
+    const stopLinks = onBaseSearch(showGames);
     const stopRequests = onPositionSearch(
       () => base,
       (req) => searchPosition(req.fen, req.label),
@@ -177,12 +181,22 @@
       void stop.then((f) => f());
       void stopProgress.then((f) => f());
       void stopMaintenance.then((f) => f());
+      void stopLinks.then((f) => f());
       stopRequests();
     };
   });
 
   const clearFilters = () => (query = withoutFilters(query));
 
+  /**
+   * Onglet Parties filtré sur ces critères seulement (menu d'un joueur, lien d'un rapport) ;
+   * les noms entre guillemets sont exacts.
+   */
+  function showGames(criteria: Partial<GameQuery>) {
+    showTab("games");
+    query = { ...withoutFilters(query), position: null, ...criteria };
+    list?.focus();
+  }
   // --- Recherche multi-critères ---
   let searchOpen = $state(false);
   const OUTCOME_LABELS = { win: "base.outcome.win", loss: "base.outcome.loss", draw: "base.outcome.draw" } as const;

@@ -2,6 +2,7 @@ pub mod commands;
 pub mod engine;
 pub mod i18n;
 pub mod library;
+pub mod links;
 pub mod parser;
 pub mod position;
 pub mod review;
@@ -47,6 +48,16 @@ fn first_library(data_dir: &std::path::Path, my_bases: PathBuf) -> Library {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Une seule instance : relancer le programme ramène l'accueil devant, et un lien
+        // chessdb:// cliqué dans un rapport arrive à l'instance ouverte (greffon deep-link).
+        // Le greffon doit être le premier enregistré.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let link = args.iter().skip(1).any(|a| a.starts_with(&format!("{}:", links::SCHEME)));
+            if !link {
+                windows::show_home(app);
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -76,6 +87,25 @@ pub fn run() {
                 reviews: Mutex::default(),
                 review_pending: Mutex::default(),
             });
+            // Liens chessdb:// : le protocole désigne l'exécutable lancé (installé ou de
+            // développement), le lien qui a lancé le programme, puis ceux reçus ensuite.
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let _ = app.deep_link().register_all();
+                let open_links = |handle: tauri::AppHandle, urls: Vec<tauri::Url>| {
+                    // Hors du fil principal : créer une fenêtre depuis lui peut bloquer sous Windows.
+                    tauri::async_runtime::spawn(async move {
+                        for url in &urls {
+                            links::open(&handle, url);
+                        }
+                    });
+                };
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| open_links(handle.clone(), event.urls()));
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    open_links(app.handle().clone(), urls);
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -180,4 +180,5 @@ export const home = {
   "home.about.text":
     "Chess DB, sürüm 0.1. Satranç oyunu veritabanları: PGN içe aktarma, filtrelenebilir listeler, tam notasyon, oynanabilir tahta.",
   "home.about.licenses": "Alpha ve Merida taş simgeleri: lisanslar taş simgeleri klasöründeki dosyalardadır.",
+  "home.link.failed": "Bağlantı açılamadı",
 } as const satisfies Translation<typeof fr>;

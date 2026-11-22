@@ -176,4 +176,5 @@ export const home = {
   "home.about.text":
     "Chess DB, version 0.1. Bases de parties d'échecs : import PGN, listes filtrables, notation complète, échiquier jouable.",
   "home.about.licenses": "Figurines Alpha et Merida, voir les licences dans le dossier des figurines.",
+  "home.link.failed": "Lien impossible à ouvrir",
 } as const satisfies Section<"home">;

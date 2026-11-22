@@ -570,16 +570,26 @@ fn result_rank(r: u8) -> u32 {
 }
 
 /// Masque `id → le nom contient le motif`, ou `None` si le filtre est vide.
+/// Un motif entre guillemets (`"Wang, Yu"`) désigne le nom exact, toujours sans casse
+/// ni accents : il ne prend pas « Wang, Yue » (liens des rapports, menus des joueurs).
 pub(super) fn name_filter(names: &Interner, pattern: &str) -> Option<Vec<bool>> {
-    let needle: String = folded(pattern.trim()).collect();
+    let pattern = pattern.trim();
+    let exact = pattern.len() >= 2 && pattern.starts_with('"') && pattern.ends_with('"');
+    let needle: String = folded(if exact { pattern[1..pattern.len() - 1].trim() } else { pattern }).collect();
     if needle.is_empty() {
         return None;
     }
     let mut mask = vec![false; names.len() + 1];
     for id in 1..=names.len() as u32 {
-        mask[id as usize] = contains_folded(names.name(id), &needle);
+        let name = names.name(id);
+        mask[id as usize] = if exact { folded(name).eq(needle.chars()) } else { contains_folded(name, &needle) };
     }
     Some(mask)
+}
+
+/// Motif de [`name_filter`] qui désigne exactement `name`.
+pub fn exact_name(name: &str) -> String {
+    format!("\"{name}\"")
 }
 
 /// Un mot de `name` (début, ou après un caractère qui n'est ni lettre ni chiffre)
@@ -681,6 +691,19 @@ mod tests {
         assert_eq!(run(&db, w), [2]);
         let ev = GameQuery { event: "tata".into(), black: "carlsen".into(), ..Default::default() };
         assert_eq!(run(&db, ev), [2]);
+    }
+
+    #[test]
+    fn nom_exact_entre_guillemets() {
+        let (_d, db) = db();
+        let w = |name: &str| GameQuery { white: name.into(), ..Default::default() };
+        assert_eq!(run(&db, w(&exact_name("Ding, Liren"))), [2]);
+        assert_eq!(run(&db, w(&exact_name("DING, LIREN"))), [2]); // sans casse
+        assert_eq!(run(&db, w(&exact_name("Elise, Odon"))), [3]); // sans accents
+        assert_eq!(run(&db, w(&exact_name("Ding"))), Vec::<u32>::new()); // pas une partie du nom
+        assert_eq!(run(&db, w("\"\"")), [0, 1, 2, 3]); // guillemets vides : pas de filtre
+        let p = GameQuery { player: exact_name("Carlsen, Magnus"), ..Default::default() };
+        assert_eq!(run(&db, p), [0, 2]);
     }
 
     #[test]

@@ -1,0 +1,291 @@
+{
+ "[role=row]": [
+  {
+   "x": 0,
+   "y": 133.40000915527344,
+   "w": 1579,
+   "h": 26,
+   "text": "N°\nBlancs\nElo\nNoirs\nElo\nRésultat\nTournoi\nDate\nOuverture\nCoups\nVCS"
+  },
+  {
+   "x": 0,
+   "y": 159.40000915527344,
+   "w": 1579,
+   "h": 26,
+   "text": ""
+  },
+  {
+   "x": 0,
+   "y": 186.1999969482422,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "10 246 172\nNakamura, Hikaru\n2909\nCarlsen, Magnus\n2830\n½-½\nWch Blitz\n2022.12.29\nG"
+  },
+  {
+   "x": 0,
+   "y": 208.1999969482422,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 843 865\nCarlsen, Magnus\n2882\nDing, Liren\n2805\n0-1\nSinquefield Cup 7th playoff2"
+  },
+  {
+   "x": 0,
+   "y": 230.1999969482422,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 843 862\nCarlsen, Magnus\n2882\nDing, Liren\n2805\n½-½\nSinquefield Cup 7th playoff1"
+  },
+  {
+   "x": 0,
+   "y": 252.1999969482422,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 831 466\nCarlsen, Magnus\n2882\nSo, Wesley\n2776\n1-0\nSinquefield Cup 7th\n2019.08.2"
+  },
+  {
+   "x": 0,
+   "y": 274.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 831 453\nCarlsen, Magnus\n2882\nDing, Liren\n2805\n½-½\nSinquefield Cup 7th\n2019.08."
+  },
+  {
+   "x": 0,
+   "y": 296.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 831 448\nCarlsen, Magnus\n2882\nNepomniachtchi, Ian\n2774\n½-½\nSinquefield Cup 7th\n"
+  },
+  {
+   "x": 0,
+   "y": 318.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 831 436\nCarlsen, Magnus\n2882\nKarjakin, Sergey\n2750\n½-½\nSinquefield Cup 7th\n201"
+  },
+  {
+   "x": 0,
+   "y": 340.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 831 424\nCarlsen, Magnus\n2882\nCaruana, Fabiano\n2818\n½-½\nSinquefield Cup 7th\n201"
+  },
+  {
+   "x": 0,
+   "y": 362.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 831 412\nCarlsen, Magnus\n2882\nGiri, Anish\n2779\n½-½\nSinquefield Cup 7th\n2019.08."
+  },
+  {
+   "x": 0,
+   "y": 384.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 822 715\nCarlsen, Magnus\n2882\nMamedyarov, Shakhriyar\n2764\n½-½\nSaint Louis Rapid"
+  },
+  {
+   "x": 0,
+   "y": 406.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 822 704\nCarlsen, Magnus\n2882\nVachier Lagrave, Maxime\n2778\n1-0\nSaint Louis Rapi"
+  },
+  {
+   "x": 0,
+   "y": 428.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 822 694\nCarlsen, Magnus\n2882\nAronian, Levon\n2765\n0-1\nSaint Louis Rapid\n2019.08"
+  },
+  {
+   "x": 0,
+   "y": 450.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 822 684\nCarlsen, Magnus\n2882\nDominguez Perez, Leinier\n2763\n1-0\nSaint Louis Rap"
+  },
+  {
+   "x": 0,
+   "y": 472.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 821 303\nCarlsen, Magnus\n2882\nAronian, Levon\n2765\n½-½\nSaint Louis Blitz\n2019.08"
+  },
+  {
+   "x": 0,
+   "y": 494.20001220703125,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 821 294\nCarlsen, Magnus\n2882\nYu, Yangyi\n2752\n0-1\nSaint Louis Blitz\n2019.08.14\n"
+  },
+  {
+   "x": 0,
+   "y": 516.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 821 284\nCarlsen, Magnus\n2882\nDing, Liren\n2805\n1-0\nSaint Louis Blitz\n2019.08.14"
+  },
+  {
+   "x": 0,
+   "y": 538.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 821 274\nCarlsen, Magnus\n2882\nKarjakin, Sergey\n2750\n1-0\nSaint Louis Blitz\n2019."
+  },
+  {
+   "x": 0,
+   "y": 560.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 821 263\nCarlsen, Magnus\n2882\nRapport, Richard\n2747\n1-0\nSaint Louis Blitz\n2019."
+  },
+  {
+   "x": 0,
+   "y": 582.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 821 254\nCarlsen, Magnus\n2882\nDominguez Perez, Leinier\n2763\n½-½\nSaint Louis Bli"
+  },
+  {
+   "x": 0,
+   "y": 604.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 821 244\nCarlsen, Magnus\n2882\nCaruana, Fabiano\n2818\n½-½\nSaint Louis Blitz\n2019."
+  },
+  {
+   "x": 0,
+   "y": 626.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 821 234\nCarlsen, Magnus\n2882\nMamedyarov, Shakhriyar\n2764\n1-0\nSaint Louis Blitz"
+  },
+  {
+   "x": 0,
+   "y": 648.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "8 821 224\nCarlsen, Magnus\n2882\nVachier Lagrave, Maxime\n2778\n1-0\nSaint Louis Blit"
+  },
+  {
+   "x": 0,
+   "y": 670.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 800 207\nCarlsen, Magnus\n2881\nKorobov, Anton\n2680\n1-0\nWch Blitz 8th\n2014.06.20\n"
+  },
+  {
+   "x": 0,
+   "y": 692.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 800 053\nCarlsen, Magnus\n2881\nMorozevich, Alexander\n2731\n½-½\nWch Blitz 8th\n2014"
+  },
+  {
+   "x": 0,
+   "y": 714.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 800 005\nCarlsen, Magnus\n2881\nDreev, Alexey\n2667\n1-0\nWch Blitz 8th\n2014.06.20\nD"
+  },
+  {
+   "x": 0,
+   "y": 736.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 799 854\nCarlsen, Magnus\n2881\nPolgar, Judit\n2685\n1-0\nWch Blitz 8th\n2014.06.20\nD"
+  },
+  {
+   "x": 0,
+   "y": 758.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 799 800\nCarlsen, Magnus\n2881\nAnand, Viswanathan\n2785\n½-½\nWch Blitz 8th\n2014.06"
+  },
+  {
+   "x": 0,
+   "y": 780.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 799 699\nCarlsen, Magnus\n2881\nMamedyarov, Shakhriyar\n2743\n1-0\nWch Blitz 8th\n201"
+  },
+  {
+   "x": 0,
+   "y": 802.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 799 649\nCarlsen, Magnus\n2881\nNakamura, Hikaru\n2775\n½-½\nWch Blitz 8th\n2014.06.1"
+  },
+  {
+   "x": 0,
+   "y": 824.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 799 504\nCarlsen, Magnus\n2881\nLe, Quang Liem\n2712\n1-0\nWch Blitz 8th\n2014.06.19\n"
+  },
+  {
+   "x": 0,
+   "y": 846.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 799 401\nCarlsen, Magnus\n2881\nHarikrishna, Pentala\n2726\n1-0\nWch Blitz 8th\n2014."
+  },
+  {
+   "x": 0,
+   "y": 868.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 799 348\nCarlsen, Magnus\n2881\nIturrizaga Bonelli, Eduardo\n2653\n1-0\nWch Blitz 8t"
+  },
+  {
+   "x": 0,
+   "y": 890.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 796 176\nCarlsen, Magnus\n2881\nGrischuk, Alexander\n2792\n1-0\nWch Rapid\n2014.06.18"
+  },
+  {
+   "x": 0,
+   "y": 912.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 796 062\nCarlsen, Magnus\n2881\nAnand, Viswanathan\n2785\n0-1\nWch Rapid\n2014.06.18\n"
+  },
+  {
+   "x": 0,
+   "y": 934.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 795 948\nCarlsen, Magnus\n2881\nCaruana, Fabiano\n2791\n1-0\nWch Rapid\n2014.06.17\nDé"
+  },
+  {
+   "x": 0,
+   "y": 956.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 795 893\nCarlsen, Magnus\n2881\nMovsesian, Sergei\n2672\n1-0\nWch Rapid\n2014.06.17\nG"
+  },
+  {
+   "x": 0,
+   "y": 978.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 795 783\nCarlsen, Magnus\n2881\nFressinet, Laurent\n2717\n½-½\nWch Rapid\n2014.06.17\n"
+  },
+  {
+   "x": 0,
+   "y": 1000.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 795 668\nCarlsen, Magnus\n2881\nInarkiev, Ernesto\n2682\n1-0\nWch Rapid\n2014.06.16\nD"
+  },
+  {
+   "x": 0,
+   "y": 1022.2000122070312,
+   "w": 1568.5999755859375,
+   "h": 22,
+   "text": "6 795 557\nCarlsen, Magnus\n2881\nPotkin, Vladimir\n2621\n1-0\nWch Rapid\n2014.06.16\nDé"
+  }
+ ]
+}

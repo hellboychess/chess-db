@@ -1,0 +1,5 @@
+node_modules/
+video/node_modules/
+video/out/
+analysis/__pycache__/
+capture/raw/

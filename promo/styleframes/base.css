@@ -1,0 +1,44 @@
+/* Images fixes de comparaison (styleframes) — tokens repris de src/app.css */
+@font-face {
+  font-family: "Inter";
+  src: url("../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+}
+:root {
+  --bg-app: #141517;
+  --bg-surface: #1c1d20;
+  --bg-elevated: #25272b;
+  --border: #34373c;
+  --text-primary: #e7e5e1;
+  --text-secondary: #b3b0a9;
+  --text-muted: #96938b;
+  --accent: #6aa5e6;
+  --accent-solid: #2d6ab0;
+  --square-light: #ecdab9;
+  --square-dark: #ae8a68;
+  --nag-brilliant: #3fc9a8;
+  --nag-brilliant-ink: #0a6e56;
+  --nag-blunder: #f27a72;
+  --rapid: #4fb7a0;
+  --blitz: #e5964a;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg-app); }
+body { font-family: var(--font-sans); color: var(--text-primary); -webkit-font-smoothing: antialiased; }
+.frame { position: absolute; inset: 0; overflow: hidden; }
+
+/* Recadrage d'une capture : --x, --y = coin haut-gauche dans la capture (px d'origine),
+   --s = échelle d'affichage. Largeur/hauteur de la boîte = zone affichée. */
+.crop { position: absolute; overflow: hidden; }
+.crop > img {
+  position: absolute; left: 0; top: 0;
+  width: calc(2083px * var(--s)); height: calc(1204px * var(--s));
+  transform: translate(calc(var(--x) * -1px * var(--s)), calc(var(--y) * -1px * var(--s)));
+  max-width: none;
+}
+.label {
+  font-family: var(--font-mono); font-size: 20px; letter-spacing: 0.14em;
+  text-transform: uppercase;
+}

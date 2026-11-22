@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  .bg {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse 900px 700px at 78% 42%, rgba(106,165,230,0.13), transparent 70%),
+      radial-gradient(ellipse 1400px 900px at 30% 110%, rgba(0,0,0,0.55), transparent 70%),
+      linear-gradient(180deg, #121315, #0d0e10);
+  }
+  .stage { position: absolute; left: 790px; top: 120px; perspective: 2200px; }
+  .panel {
+    position: relative; width: 1625px; height: 909px;
+    transform: rotateY(-17deg) rotateX(5deg) rotateZ(0.6deg);
+    transform-style: preserve-3d; transform-origin: 0 50%;
+  }
+  .shot {
+    left: 0; top: 0; width: 1625px; height: 909px; border-radius: 10px;
+    border: 1px solid #34373c;
+    box-shadow: 0 60px 140px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.03);
+  }
+  .shot::after { /* le panneau s'assombrit hors de la ligne héros */
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, rgba(13,14,16,0.55), rgba(13,14,16,0.15) 45%, rgba(13,14,16,0.35));
+  }
+  .hero-row {
+    left: 0; top: 524px; width: 1284px; height: 21px;
+    transform: translateZ(70px) scale(1.03); transform-origin: 50% 50%;
+    border-radius: 4px;
+    box-shadow: 0 0 0 1px rgba(106,165,230,0.9), 0 0 32px rgba(106,165,230,0.45), 0 24px 50px rgba(0,0,0,0.6);
+  }
+  .title { position: absolute; left: 120px; top: 360px; width: 760px; }
+  .title .label { color: var(--accent); margin-bottom: 34px; }
+  h1 { font-size: 92px; line-height: 1.02; font-weight: 680; letter-spacing: -0.025em; }
+  h2 { margin-top: 28px; font-size: 38px; line-height: 1.25; font-weight: 450; color: var(--text-secondary); letter-spacing: -0.01em; }
+</style></head>
+<body><div class="frame">
+  <div class="bg"></div>
+  <div class="stage"><div class="panel">
+    <div class="crop shot" style="--x:0;--y:0;--s:0.78"><img src="../../captures/02-base-liste.png"></div>
+    <div class="crop hero-row" style="--x:0;--y:672;--s:0.78"><img src="../../captures/02-base-liste.png"></div>
+  </div></div>
+  <div class="title">
+    <div class="label">11 741 260 parties</div>
+    <h1>Des millions<br>de parties.</h1>
+    <h2>Une seule fenêtre<br>pour les comprendre.</h2>
+  </div>
+</div></body></html>

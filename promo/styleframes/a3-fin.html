@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  .bg { position: absolute; inset: 0;
+    background: radial-gradient(ellipse 760px 420px at 50% 46%, rgba(106,165,230,0.16), transparent 70%),
+                linear-gradient(180deg, #121315, #0c0d0f); }
+  .ghost { position: absolute; left: 50%; top: 600px; width: 1500px; margin-left: -750px; height: 600px; perspective: 1600px; }
+  .ghost .crop { left: 0; top: 0; width: 1500px; height: 868px; border-radius: 10px;
+    transform: rotateX(58deg); transform-origin: 50% 0; opacity: 0.22;
+    -webkit-mask-image: linear-gradient(180deg, #000, transparent 70%); }
+  .lockup { position: absolute; left: 0; right: 0; top: 330px; display: flex; flex-direction: column; align-items: center; }
+  .row { display: flex; align-items: center; gap: 40px; }
+  .mark { display: grid; grid-template-columns: 54px 54px; grid-template-rows: 54px 54px; gap: 6px; }
+  .mark i { border-radius: 6px; border: 3px solid var(--accent); }
+  .mark i:nth-child(1), .mark i:nth-child(4) { background: var(--accent); }
+  .word { font-size: 150px; font-weight: 720; letter-spacing: -0.035em; line-height: 1; }
+  .word b { font-weight: 720; color: var(--accent); }
+  .sub { margin-top: 44px; font-family: var(--font-mono); font-size: 24px; letter-spacing: 0.12em; color: var(--text-muted); }
+  .sub em { font-style: normal; color: var(--text-secondary); }
+</style></head>
+<body><div class="frame">
+  <div class="bg"></div>
+  <div class="ghost"><div class="crop" style="--x:560;--y:120;--s:0.98"><img src="../../captures/07-partie.png"></div></div>
+  <div class="lockup">
+    <div class="row">
+      <div class="mark"><i></i><i></i><i></i><i></i></div>
+      <div class="word">Chess <b>DB</b></div>
+    </div>
+    <div class="sub">WINDOWS · <em>Français · English · Türkçe</em></div>
+  </div>
+</div></body></html>

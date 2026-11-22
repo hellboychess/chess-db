@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  body { background: var(--square-light); }
+  .paper { position: absolute; inset: 0; background:
+      radial-gradient(ellipse 1100px 800px at 25% 45%, rgba(255,255,255,0.35), transparent 70%),
+      var(--square-light); }
+  .strip { position: absolute; left: 1110px; top: 0; width: 810px; height: 1080px; }
+  .strip .crop { left: 0; top: 0; width: 810px; height: 1080px; }
+  .sq { position: absolute; width: 135px; height: 135px; font-weight: 600; font-size: 20px; }
+  .sq span { position: absolute; }
+  .sq.l { background: var(--square-light); color: var(--square-dark); }
+  .sq.d { background: var(--square-dark); color: var(--square-light); }
+  .sq.front { transform: scale(0.5); border-radius: 3px; box-shadow: 0 10px 24px rgba(0,0,0,0.35); }
+  .shadow { position: absolute; left: 1110px; top: 0; width: 40px; height: 1080px;
+    background: linear-gradient(90deg, rgba(90,70,50,0.18), transparent); }
+  .title { position: absolute; left: 130px; top: 330px; width: 1150px; color: #141517; }
+  .label { color: var(--square-dark); margin-bottom: 34px; font-weight: 600; }
+  h1 { font-size: 112px; line-height: 1.0; font-weight: 740; letter-spacing: -0.03em; }
+  h1 sup { font-size: 52px; vertical-align: 0.95em; margin-left: 10px; color: var(--nag-brilliant-ink); letter-spacing: 0; }
+  h2 { margin-top: 32px; font-size: 40px; line-height: 1.25; font-weight: 480; color: #5d4b39; letter-spacing: -0.01em; }
+</style></head>
+<body><div class="frame">
+  <div class="paper"></div>
+  <div class="strip" id="strip">
+    <div class="crop" style="--x:380;--y:240;--s:1.18"><img src="../../captures/02-base-liste.png"></div>
+  </div>
+  <div class="shadow"></div>
+  <div class="title">
+    <div class="label">11 741 260 parties</div>
+    <h1>Des millions<br>de parties.<sup>!!</sup></h1>
+    <h2>Une seule fenêtre<br>pour les comprendre.</h2>
+  </div>
+</div>
+<script>
+  // 6 colonnes (c à h) × 8 rangées ; le volet part du coin bas-gauche (e1).
+  const strip = document.getElementById("strip");
+  const files = "cdefgh";
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 6; c++) {
+    const d = (7 - r) + c;           // distance au coin e1
+    if (d <= 5) continue;            // déjà révélé : on voit le logiciel
+    const el = document.createElement("div");
+    const dark = (r + c) % 2 === 1;
+    el.className = "sq " + (dark ? "d" : "l") + (d === 6 ? " front" : "");
+    el.style.left = c * 135 + "px"; el.style.top = r * 135 + "px";
+    if (c === 0 && d > 6) el.innerHTML += `<span style="left:8px;top:5px">${8 - r}</span>`;
+    if (r === 7 && d > 6) el.innerHTML += `<span style="right:8px;bottom:5px">${files[c]}</span>`;
+    strip.appendChild(el);
+  }
+</script>
+</body></html>

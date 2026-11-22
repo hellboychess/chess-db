@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  .bg { position: absolute; inset: 0; background:
+      radial-gradient(ellipse 900px 700px at 50% 50%, rgba(236,218,185,0.08), transparent 70%), #111214; }
+  .grid { position: absolute; left: 420px; top: 0; width: 1080px; height: 1080px; }
+  .t { position: absolute; width: 360px; height: 360px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .l { background: var(--square-light); color: #141517; }
+  .d { background: var(--square-dark); color: var(--square-light); }
+  .corner { opacity: 0.1; }
+  .word { font-size: 104px; font-weight: 760; letter-spacing: -0.04em; line-height: 0.92; text-align: center; }
+  .knight { font-family: "Segoe UI Symbol"; font-size: 190px; line-height: 1; color: var(--square-light); }
+  .langs { font-family: var(--font-mono); font-size: 21px; letter-spacing: 0.08em; line-height: 1.7; text-align: center; }
+  .langs b { display: block; font-weight: 600; letter-spacing: 0.18em; margin-bottom: 6px; color: #fff6e6; }
+  .coord { position: absolute; font-size: 22px; font-weight: 600; }
+</style></head>
+<body><div class="frame">
+  <div class="bg"></div>
+  <div class="grid">
+    <div class="t l corner" style="left:0;top:0"></div>
+    <div class="t d" style="left:360px;top:0"><div class="knight">♞</div></div>
+    <div class="t l corner" style="left:720px;top:0"></div>
+    <div class="t d" style="left:0;top:360px"><span class="coord" style="left:14px;top:10px">5</span></div>
+    <div class="t l" style="left:360px;top:360px"><div class="word">Chess<br>DB</div></div>
+    <div class="t d" style="left:720px;top:360px"></div>
+    <div class="t l corner" style="left:0;top:720px"></div>
+    <div class="t d" style="left:360px;top:720px"><div class="langs"><b>WINDOWS</b>Français<br>English<br>Türkçe</div><span class="coord" style="right:14px;bottom:10px">e</span></div>
+    <div class="t l corner" style="left:720px;top:720px"></div>
+  </div>
+</div></body></html>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+  .bg { position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse 900px 800px at 30% 50%, rgba(236,218,185,0.07), transparent 70%),
+      repeating-conic-gradient(rgba(236,218,185,0.035) 0 25%, transparent 0 50%) 0 0 / 270px 270px,
+      #121315; }
+  .stage { position: absolute; left: 250px; top: 128px; perspective: 2400px; }
+  .board { position: relative; width: 804px; height: 817px; border-radius: 6px;
+    transform: rotateY(7deg); transform-origin: 100% 50%;
+    box-shadow: 0 70px 140px rgba(0,0,0,0.75), 0 0 0 10px #1c1d20, 0 0 0 11px #34373c; }
+  .edge { position: absolute; left: 0; top: 0; width: 135px; height: 1080px; }
+  .sq { position: absolute; width: 135px; height: 135px; }
+  .l { background: var(--square-light); } .d { background: var(--square-dark); }
+  .text { position: absolute; left: 1160px; top: 300px; width: 720px; }
+  .label { color: var(--square-light); opacity: 0.75; margin-bottom: 30px; }
+  h1 { font-size: 76px; line-height: 1.04; font-weight: 700; letter-spacing: -0.028em; }
+  h2 { margin-top: 24px; font-size: 36px; line-height: 1.3; font-weight: 450; color: var(--text-secondary); }
+  .legend { display: flex; gap: 0; margin-top: 60px; }
+  .legend div { width: 120px; }
+  .legend i { display: block; width: 120px; height: 120px; position: relative; }
+  .legend i::after { content: ""; position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px; border-radius: 50%; background: rgba(20,85,30,0.45); }
+  .legend span { display: block; margin-top: 14px; font-size: 21px; color: var(--text-muted); text-align: center; }
+</style></head>
+<body><div class="frame">
+  <div class="bg"></div>
+  <div class="edge" id="edge"></div>
+  <div class="stage">
+    <div class="crop board" style="--x:570;--y:132;--s:0.86"><img src="../../captures/11-heumas-analyse-assistee.png"></div>
+  </div>
+  <div class="text">
+    <div class="label">Heumas · analyse assistée</div>
+    <h1>Tenez une pièce.</h1>
+    <h2>Ses cases d'arrivée se colorent,<br>du meilleur coup au pire.</h2>
+    <div class="legend">
+      <div><i style="background:rgb(118 177 104)"></i><span>meilleur</span></div>
+      <div><i style="background:rgb(189 203 105)"></i><span>bon</span></div>
+      <div><i style="background:rgb(235 181 100)"></i><span>douteux</span></div>
+      <div><i style="background:rgb(223 117 98)"></i><span>mauvais</span></div>
+    </div>
+  </div>
+</div>
+<script>
+  // Volet en damier qui finit de sortir par la gauche (transition figée).
+  const edge = document.getElementById("edge");
+  [1, 0.7, 0.45, 0.25, 0, 0, 0, 0].forEach((k, r) => {
+    if (!k) return;
+    const el = document.createElement("div");
+    el.className = "sq " + (r % 2 ? "d" : "l");
+    el.style.top = r * 135 + "px";
+    el.style.transform = `scale(${k})`;
+    edge.appendChild(el);
+  });
+</script>
+</body></html>

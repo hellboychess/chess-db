@@ -12,6 +12,7 @@ export const home = {
   "home.menu.newBase": "New database…",
   "home.menu.addExisting": "Add an existing database…",
   "home.menu.importNew": "Import a PGN into a new database…",
+  "home.menu.importOnlineNew": "New database from the Internet…",
   "home.menu.restore": "Restore a backup copy…",
   "home.menu.newGame": "New game",
   "home.menu.changeDir": "Change the My databases folder…",
@@ -23,6 +24,7 @@ export const home = {
 
   // --- Commandes de base (menu Base et menu contextuel) ---
   "home.base.importPgn": "Import a PGN into this database…",
+  "home.base.importOnline": "Import from the Internet into this database…",
   "home.base.reveal": "Show in Explorer",
   "home.base.reference": "Reference database",
   "home.base.rename": "Rename…",
@@ -42,6 +44,7 @@ export const home = {
   "home.tool.importPgnTitle": "Import a PGN file into a new database",
   "home.tool.open": "Open database",
   "home.tool.importBase": "Import a PGN into this database",
+  "home.tool.importOnline": "Internet",
   "home.tool.reference": "Reference database",
   "home.tool.referenceTitle":
     "Reference database: the opening tree and the Reference panel of Game windows use it",
@@ -94,6 +97,9 @@ export const home = {
   // --- Nouvelle base ---
   "home.create.title": "New database",
   "home.create.importTitle": "Import a PGN into a new database",
+  "home.create.onlineTitle": "New database from the Internet",
+  "home.create.onlineAfter":
+    "Next, choose what to import into it: The Week in Chess, or a Lichess or Chess.com player's games.",
   "home.create.name": "Database name",
   "home.create.placeholder": "For example: Club games",
   "home.create.where": "It will be created in {dir}.",

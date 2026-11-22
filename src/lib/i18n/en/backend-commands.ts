@@ -115,4 +115,25 @@ export const backend_commands = {
   "backend.cmd.reportBadName": "Invalid report name.",
   "backend.cmd.reportWriteFailed": "Unable to write the report “{path}”: {error}",
   "backend.cmd.reportOpenFailed": "The report “{path}” has been saved, but the browser could not open it: {error}",
+  "backend.cmd.onlineBusy":
+    "An Internet import is already running in this database.",
+  "backend.cmd.onlineCancelled": "Import cancelled.",
+  "backend.cmd.onlineNotFound": "Nothing at {url} (page not found).",
+  "backend.cmd.onlineTooManyRequests":
+    "The site still refuses the request after several minutes of waiting ({url}). Try again later.",
+  "backend.cmd.onlineStatus": "The site replied with error {status} ({url}).",
+  "backend.cmd.onlineTooLarge": "Response too large ({url}).",
+  "backend.cmd.onlineNetwork":
+    "Unable to reach the site ({url}): {error}",
+  "backend.cmd.twicNothingImported":
+    "No issue of The Week in Chess has been imported into this database yet.",
+  "backend.cmd.twicNoPgn": "Issue {issue} of The Week in Chess contains no PGN file.",
+  "backend.cmd.twicBadZip": "Issue {issue} of The Week in Chess cannot be read: {error}",
+  "backend.cmd.onlinePlayerInvalidName":
+    "“{name}” is not a valid username (letters, digits, _ and - only).",
+  "backend.cmd.onlinePlayerNotFound": "The player “{name}” cannot be found on this site.",
+  "backend.cmd.onlinePlayerNothingImported":
+    "No game of “{name}” has been imported into this database yet.",
+  "backend.cmd.onlinePlayerBadDate": "Invalid date: “{date}”.",
+  "backend.cmd.onlinePlayerBadResponse": "Unreadable response from the site: {error}",
 } as const satisfies Translation<typeof fr>;

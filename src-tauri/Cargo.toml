@@ -36,6 +36,9 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 arboard = { version = "3", default-features = false }
 # Somme de contrôle des copies de sauvegarde d'une base.
 crc32fast = "1"
+# Import en ligne (The Week in Chess, Lichess, Chess.com) : HTTPS par rustls.
+ureq = "3"
+zip = { version = "9.8.1", default-features = false, features = ["deflate"] }
 
 # Supprimer une base = la mettre dans la corbeille de Windows.
 [target.'cfg(windows)'.dependencies]

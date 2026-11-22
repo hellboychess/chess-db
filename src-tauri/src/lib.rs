@@ -2,6 +2,7 @@ pub mod commands;
 pub mod engine;
 pub mod i18n;
 pub mod library;
+pub mod online;
 pub mod links;
 pub mod parser;
 pub mod position;
@@ -86,6 +87,7 @@ pub fn run() {
                 clipboard: Mutex::default(),
                 reviews: Mutex::default(),
                 review_pending: Mutex::default(),
+                online: Mutex::default(),
             });
             // Liens chessdb:// : le protocole désigne l'exécutable lancé (installé ou de
             // développement), le lien qui a lancé le programme, puis ceux reçus ensuite.
@@ -148,6 +150,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_library,
+            commands::online::cancel_online_import,
+            commands::online::get_import_sources,
+            commands::online::online_import_running,
+            commands::online::twic_info,
+            commands::online::import_twic,
+            commands::online::player_profile,
+            commands::online::import_player,
             commands::set_my_bases_dir,
             commands::create_base,
             commands::add_base,

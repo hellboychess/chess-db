@@ -114,4 +114,25 @@ export const backend_commands = {
   "backend.cmd.reportBadName": "Nom de rapport invalide.",
   "backend.cmd.reportWriteFailed": "Impossible d'écrire le rapport « {path} » : {error}",
   "backend.cmd.reportOpenFailed": "Le rapport « {path} » est enregistré, mais le navigateur n'a pas pu l'ouvrir : {error}",
+  "backend.cmd.onlineBusy":
+    "Un import depuis Internet est déjà en cours dans cette base.",
+  "backend.cmd.onlineCancelled": "Import annulé.",
+  "backend.cmd.onlineNotFound": "Rien à l'adresse {url} (page introuvable).",
+  "backend.cmd.onlineTooManyRequests":
+    "Le site refuse encore la demande après plusieurs minutes d'attente ({url}). Réessayez plus tard.",
+  "backend.cmd.onlineStatus": "Le site a répondu par une erreur {status} ({url}).",
+  "backend.cmd.onlineTooLarge": "Réponse trop grande ({url}).",
+  "backend.cmd.onlineNetwork":
+    "Impossible de joindre le site ({url}) : {error}",
+  "backend.cmd.twicNothingImported":
+    "Aucun numéro de The Week in Chess n'a encore été importé dans cette base.",
+  "backend.cmd.twicNoPgn": "Le numéro {issue} de The Week in Chess ne contient pas de fichier PGN.",
+  "backend.cmd.twicBadZip": "Le numéro {issue} de The Week in Chess est illisible : {error}",
+  "backend.cmd.onlinePlayerInvalidName":
+    "« {name} » n'est pas un pseudo valide (lettres, chiffres, _ et - seulement).",
+  "backend.cmd.onlinePlayerNotFound": "Le joueur « {name} » est introuvable sur ce site.",
+  "backend.cmd.onlinePlayerNothingImported":
+    "Aucune partie de « {name} » n'a encore été importée dans cette base.",
+  "backend.cmd.onlinePlayerBadDate": "Date invalide : « {date} ».",
+  "backend.cmd.onlinePlayerBadResponse": "Réponse du site illisible : {error}",
 } as const satisfies Section<"backend.cmd">;

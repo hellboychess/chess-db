@@ -115,4 +115,25 @@ export const backend_commands = {
   "backend.cmd.reportBadName": "Geçersiz rapor adı.",
   "backend.cmd.reportWriteFailed": "“{path}” raporu yazılamadı: {error}",
   "backend.cmd.reportOpenFailed": "“{path}” raporu kaydedildi ancak tarayıcı açamadı: {error}",
+  "backend.cmd.onlineBusy":
+    "Bu veritabanında zaten bir İnternet'ten içe aktarma sürüyor.",
+  "backend.cmd.onlineCancelled": "İçe aktarma iptal edildi.",
+  "backend.cmd.onlineNotFound": "{url} adresinde bir şey yok (sayfa bulunamadı).",
+  "backend.cmd.onlineTooManyRequests":
+    "Site, birkaç dakika beklemeden sonra da isteği reddediyor ({url}). Daha sonra yeniden deneyin.",
+  "backend.cmd.onlineStatus": "Site {status} hatasıyla yanıt verdi ({url}).",
+  "backend.cmd.onlineTooLarge": "Yanıt çok büyük ({url}).",
+  "backend.cmd.onlineNetwork":
+    "Siteye ulaşılamadı ({url}): {error}",
+  "backend.cmd.twicNothingImported":
+    "Bu veritabanına henüz The Week in Chess sayısı aktarılmadı.",
+  "backend.cmd.twicNoPgn": "The Week in Chess {issue}. sayısında PGN dosyası yok.",
+  "backend.cmd.twicBadZip": "The Week in Chess {issue}. sayısı okunamıyor: {error}",
+  "backend.cmd.onlinePlayerInvalidName":
+    "“{name}” geçerli bir kullanıcı adı değil (yalnızca harf, rakam, _ ve -).",
+  "backend.cmd.onlinePlayerNotFound": "“{name}” oyuncusu bu sitede bulunamadı.",
+  "backend.cmd.onlinePlayerNothingImported":
+    "Bu veritabanına henüz “{name}” oyuncusunun hiçbir oyunu aktarılmadı.",
+  "backend.cmd.onlinePlayerBadDate": "Geçersiz tarih: “{date}”.",
+  "backend.cmd.onlinePlayerBadResponse": "Siteden okunamayan yanıt: {error}",
 } as const satisfies Translation<typeof fr>;

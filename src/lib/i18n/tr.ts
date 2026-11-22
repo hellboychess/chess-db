@@ -21,6 +21,7 @@ import { backend_commands } from "./tr/backend-commands";
 import { backend_storage } from "./tr/backend-storage";
 import { backend_parser } from "./tr/backend-parser";
 import { report } from "./tr/report";
+import { online } from "./tr/online";
 
 export const tr: Catalog = {
   ...common,
@@ -40,4 +41,5 @@ export const tr: Catalog = {
   ...backend_storage,
   ...backend_parser,
   ...report,
+  ...online,
 };

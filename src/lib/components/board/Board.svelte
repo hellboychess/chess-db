@@ -22,6 +22,11 @@
   // Par la case d'arrivée : un clic sur une case où une seule pièce peut aller joue
   // le coup aussitôt ; si plusieurs le peuvent, elles sont entourées et l'on glisse
   // de la case d'arrivée vers celle qui doit s'y rendre (ou on la clique ensuite).
+  // Saisie assistée (`assist`, Heumas) : un clic sur une pièce qui a plusieurs
+  // arrivées joue son meilleur coup, un clic sur une case où plusieurs pièces
+  // peuvent aller joue le meilleur coup vers cette case. Reprendre ce coup puis
+  // recliquer au même endroit propose le suivant du classement, puis revient au
+  // premier. Glisser reste une saisie manuelle.
   // Clic droit : reprend le dernier coup (`onundo`), ou dessine un cercle quand
   // `rightClickUndo` est coupé (comme lichess). Clic droit glissé : flèche ;
   // Ctrl+clic droit : cercle (Maj = rouge, Alt = bleu, Maj+Alt = jaune).
@@ -78,6 +83,11 @@
     onundo?: () => void;
     /** Le clic droit simple reprend le coup (`onundo`) ; sinon il dessine un cercle. */
     rightClickUndo?: boolean;
+    /**
+     * Saisie assistée (Heumas) : classe des coups candidats (UCI) de `fen`, du
+     * meilleur au moins bon. Absente : saisie classique (choix de la pièce ou de la case).
+     */
+    assist?: (fen: string, moves: string[]) => Promise<string[]>;
     /** Mode saisie de position. */
     edit?: boolean;
     onedit?: (action: EditAction) => void;
@@ -102,6 +112,7 @@
     onmove,
     onundo,
     rightClickUndo = true,
+    assist,
     edit = false,
     onedit,
   }: Props = $props();
@@ -215,6 +226,8 @@
       destination = null;
       promotion = null;
       drawn = [];
+      // Le cycle Heumas ne survit qu'à l'aller-retour « coup proposé / reprise ».
+      if (cycle && !samePosition(fen, cycle.fen) && !samePosition(fen, cycle.after)) cycle = null;
     });
     requestAnimationFrame(() => (dropped = false));
   });
@@ -229,6 +242,50 @@
     }
     return [...seen];
   });
+
+  // --- Saisie assistée (Heumas) ---
+
+  /** Dernière proposition : position, case cliquée, classement, rang joué, position atteinte. */
+  let cycle: { fen: string; trigger: Square; ranked: LegalMove[]; index: number; after: string } | null = null;
+  /** Numéro de la dernière demande de classement (une réponse périmée est ignorée). */
+  let assistRequest = 0;
+
+  /** Même position (placement, trait, roques, prise en passant), compteurs ignorés. */
+  function samePosition(a: string, b: string) {
+    return a.split(" ").slice(0, 4).join(" ") === b.split(" ").slice(0, 4).join(" ");
+  }
+
+  /**
+   * Joue le meilleur des `candidates` (clic sur `trigger`), ou le suivant du
+   * classement si l'on revient de la proposition précédente au même endroit.
+   * Sous-promotions écartées : elles restent possibles en glissant la pièce.
+   */
+  async function assisted(trigger: Square, candidates: LegalMove[]) {
+    selected = null;
+    destination = null;
+    const at = fen;
+    if (!(cycle && cycle.trigger === trigger && samePosition(cycle.fen, at))) {
+      const options = candidates.filter((m) => !m.promotion || m.promotion === "q");
+      const request = ++assistRequest;
+      let order: string[] = [];
+      try {
+        order = await assist!(at, options.map((m) => m.uci));
+      } catch {
+        // Classement impossible : l'ordre des coups légaux sert.
+      }
+      if (request !== assistRequest || fen !== at) return; // position changée entre-temps
+      const ranked = order.map((u) => options.find((m) => m.uci === u)).filter((m): m is LegalMove => !!m);
+      for (const m of options) if (!ranked.includes(m)) ranked.push(m);
+      if (ranked.length === 0) return;
+      cycle = { fen: at, trigger, ranked, index: 0, after: "" };
+    } else {
+      cycle.index = (cycle.index + 1) % cycle.ranked.length;
+    }
+    const mv = cycle.ranked[cycle.index];
+    cycle.after = mv.fen;
+    dropped = false;
+    onmove?.(mv);
+  }
 
   function play(from: Square, to: Square) {
     const options = (byFrom.get(from) ?? []).filter((m) => m.to === squareName(to));
@@ -380,6 +437,9 @@
     if (sources.length === 1) {
       dropped = false;
       play(sources[0], sq);
+    } else if (sources.length > 1 && assist) {
+      e.preventDefault();
+      void assisted(sq, (moves ?? []).filter((m) => m.to === squareName(sq)));
     } else if (sources.length > 1) {
       e.preventDefault();
       svg.setPointerCapture(e.pointerId);
@@ -457,6 +517,8 @@
       if (dests.length === 1) {
         dropped = false;
         play(d.from, dests[0]);
+      } else if (dests.length > 1 && assist) {
+        void assisted(d.from, byFrom.get(d.from) ?? []);
       }
     } else if (!d.moved && d.wasSelected) {
       selected = null; // clic sur la pièce déjà choisie : on la repose

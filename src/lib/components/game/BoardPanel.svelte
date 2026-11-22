@@ -20,7 +20,7 @@
   import Signs from "./Signs.svelte";
   import EvalGauge from "./EvalGauge.svelte";
   import type { BoardGlyph } from "$lib/chess/glyphs";
-  import { legalMoves } from "$lib/api";
+  import { heumasRank, legalMoves } from "$lib/api";
   import { playSound, preloadSounds, soundOf } from "$lib/sound";
   import { commentShapes, endText, givesCheck, moveParts } from "$lib/chess/notation";
   import { t } from "$lib/i18n/index.svelte";
@@ -86,6 +86,10 @@
       : t("notation.board.afterMove", { label: t("notation.board.label"), san: node.san }),
   );
   const sideName = (c: Color) => t(c === "white" ? "common.white" : "common.black");
+
+  /** Saisie assistée : classement des coups candidats par le moteur intégré Heumas. */
+  const heumas = (f: string, moves: string[]) =>
+    heumasRank(f, moves, settings.heumasPly).then((r) => r.moves.map((m) => m.uci));
 
   // --- Coups légaux de la position affichée (calculés côté Rust, gardés en cache) ---
   let position = $state<PositionMoves | null>(null);
@@ -204,6 +208,7 @@
           {appraisal}
           onshapes={session.game ? (s) => session.setShapes(session.current, s.arrows, s.circles) : undefined}
           rightClickUndo={settings.rightClickUndo}
+          assist={settings.heumas ? heumas : undefined}
           circles={shapes.circles}
           moves={session.game && position?.fen === fen ? position.moves : null}
           onmove={(m) => session.play(m)}

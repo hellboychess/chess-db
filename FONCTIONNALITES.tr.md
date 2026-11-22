@@ -31,7 +31,7 @@ Programın üç tür penceresi vardır: **Ana sayfa** (veritabanlarınızın lis
 
 - Milyonlarca oyunla bile hızlı liste: numara, Beyaz, Elo, Siyah, Elo, sonuç, turnuva, tarih, açılış ve ECO kodu, hamle sayısı, VCS sütunu (varyantlı, yorumlu ya da işaretli oyun).
 - Her sütuna göre sıralama; başlıkların altında filtreler; kompakt ya da ferah görünüm.
-- **Zaman kontrolü** (blitz, hızlı, klasik) her oyun için gösterilir: hızlı oyunlar renkli, blitz oyunlar soluk görünür.
+- **Zaman kontrolü** (blitz, hızlı, klasik) her oyun için gösterilir: hızlı ve blitz oyunların satırları renkli, listenin altında bir açıklama bulunur.
 - Sağda **önizleme**: seçilen oyunun küçük bir tahtası ve hamleleri (fare tekerleği ya da oklarla ilerleyin).
 - **Oyuncular** sekmesi: her oyuncunun oyun sayısı, en yüksek Elo'su ve etkin olduğu yıllar. Oyuncunun kartı turnuva turnuva skorunu gösterir; Enter tuşu oyunlarını açar.
 - **Turnuvalar** sekmesi: her turnuva her baskı için, yeri ve oyun sayısıyla (Rilton Cup gibi iki yıla yayılan turnuvalar tanınır).
@@ -58,6 +58,8 @@ Programın üç tür penceresi vardır: **Ana sayfa** (veritabanlarınızın lis
 
 **Tahta**
 - Fare ile oynama: tıkla-tıkla, sürükle ya da yalnızca bir taşın gidebildiği karenin üzerine tıklayın. Tek hamlesi olan bir taş tek tıklamada oynanır.
+- **Heumas**, ChessBase'deki yardımlı giriş: bir taşa tıklamak en iyi hamlesini, bir kareye tıklamak o kareye giden en iyi hamleyi oynatır; sağ tıklayıp aynı yere yeniden tıklamak sıradaki öneriyi verir. Derinlik ayarlanabilir.
+- **Destekli analiz**: bir taşı basılı tutarken, varış kareleri yeşilden (en iyi) kırmızıya (kötü) renklenir.
 - Oyunda bulunmayan bir hamle bir **varyant** oluşturur.
 - **Oklar ve daireler** (sağ tık), oyunda saklanır.
 - Hamle işareti (!!, !, !?, ?!, ?, ??) lichess'teki gibi renkli olarak tahtada gösterilir.
@@ -87,6 +89,7 @@ Programın üç tür penceresi vardır: **Ana sayfa** (veritabanlarınızın lis
 
 - **UCI motorları** (Stockfish, Lc0…): birden çok motor, ayarlanabilir seçenekler; acemiler için açıklamalı.
 - **Canlı analiz**: 1 ile 8 arasında hat, derinlik ve hız, **değerlendirme çubuğu**, en iyi hamlenin oku. Bir motor hattı çift tıklamayla varyant olarak eklenir.
+- **Tehdit** (x tuşu): rakibin, sıra ona geçseydi oynayacağı en iyi hamle.
 - lichess tarzında **bir oyunun tamamının analizi**: tahtanın altında değerlendirme eğrisi, her oyuncunun yanlışlıkları, hataları ve büyük hataları, doğruluk oranı. En iyi hamle, bir açıklamayla birlikte varyant olarak eklenir. Analiz veritabanına kaydedilir ve motoru yeniden çalıştırmadan tekrar gösterilir.
 - Bir **seçimin** ya da bir **bütün veritabanının** analizi; başlamadan önce tahmini süre gösterilir.
 - **Hızlı**, **Dengeli** ve **Derin** analiz profilleri ya da hamle başına sabit süre.
@@ -94,4 +97,4 @@ Programın üç tür penceresi vardır: **Ana sayfa** (veritabanlarınızın lis
 
 ## Ayarlar
 
-Dil ve açılış adları, tema, taş simgeleri, kare renkleri, koordinatlar, taşların hızı, tahtadaki işaretler, en iyi hamlenin oku, sağ tık (hamleyi geri alma ya da çizim), piyon terfisinin otomatik vezire yapılması, sütun ya da satır halinde notasyon ve yazı tipi, sesler ve ses düzeyi, kompakt ya da ferah liste, referans veritabanı, otomatik pozisyon dizini, PGN dışa aktarmasında değerlendirmeler.
+Dil ve açılış adları, tema, taş simgeleri, kare renkleri, koordinatlar, taşların hızı, tahtadaki işaretler, en iyi hamlenin oku, sağ tık (hamleyi geri alma ya da çizim), Heumas (derinlik, destekli analiz), piyon terfisinin otomatik vezire yapılması, sütun ya da satır halinde notasyon ve yazı tipi, sesler ve ses düzeyi, kompakt ya da ferah liste, referans veritabanı, otomatik pozisyon dizini, PGN dışa aktarmasında değerlendirmeler.

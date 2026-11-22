@@ -55,8 +55,8 @@ raccourcis clavier de la fenêtre.
   résultat, tournoi, date, ouverture et code ECO, nombre de coups, colonne VCS
   (partie avec variantes, commentaires, symboles).
 - Tri sur chaque colonne ; filtres sous les en-têtes ; affichage compact ou aéré.
-- **Cadence** de chaque partie (blitz, rapide, longue) : les parties rapides sont
-  teintées, les blitz estompées.
+- **Cadence** de chaque partie (blitz, rapide, longue) : les lignes des parties
+  rapides et blitz sont colorées, avec une légende en bas de la liste.
 - **Aperçu** à droite : petit échiquier et coups de la partie choisie (molette ou
   flèches pour avancer).
 - Onglet **Joueurs** : chaque joueur avec son nombre de parties, son Elo maximal et
@@ -104,6 +104,12 @@ raccourcis clavier de la fenêtre.
 **Échiquier**
 - Jouer à la souris : clic puis clic, glisser, ou clic sur la case d'arrivée quand une
   seule pièce peut y aller ; une pièce qui n'a qu'un coup possible le joue d'un clic.
+- **Heumas**, la saisie assistée de ChessBase : un clic sur une pièce joue son
+  meilleur coup, un clic sur une case le meilleur coup vers cette case ; clic droit
+  puis nouveau clic au même endroit : le coup suivant du classement. Profondeur de
+  calcul réglable.
+- **Analyse assistée** : en tenant une pièce, ses cases d'arrivée se colorent du
+  vert (meilleur coup) au rouge (mauvais).
 - Un coup absent de la partie crée une **variante**.
 - **Flèches et cercles** (clic droit), gardés dans la partie.
 - Signe du coup (!!, !, !?, ?!, ?, ??) affiché sur l'échiquier, en couleur comme sur
@@ -147,6 +153,7 @@ raccourcis clavier de la fenêtre.
   expliquées pour débutant.
 - **Analyse en direct** : 1 à 8 lignes, profondeur et vitesse, **jauge d'évaluation**,
   flèche du meilleur coup, une ligne du moteur s'ajoute en variante d'un double-clic.
+- **Menace** (touche x) : le meilleur coup de l'adversaire s'il pouvait rejouer.
 - **Analyse de toute une partie**, façon lichess : courbe d'évaluation sous
   l'échiquier, imprécisions, erreurs et gaffes de chaque joueur, précision ; le
   meilleur coup est ajouté en variante avec un commentaire. L'analyse est
@@ -160,6 +167,7 @@ raccourcis clavier de la fenêtre.
 
 Langue et noms d'ouvertures, thème, figurines, couleurs des cases, coordonnées,
 vitesse des pièces, signes sur l'échiquier, flèche du meilleur coup, clic droit
-(reprendre le coup ou dessiner), promotion automatique en dame, notation en
+(reprendre le coup ou dessiner), Heumas (profondeur, analyse assistée), promotion
+automatique en dame, notation en
 colonnes ou en ligne et sa police, sons et volume, liste compacte ou aérée, base de
 référence, index des positions automatique, évaluations dans l'export PGN.

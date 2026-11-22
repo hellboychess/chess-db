@@ -3,6 +3,22 @@
 Windows için bir satranç partisi veritabanı programı; ChessBase ile lichess arasında bir yerde konumlanır.
 En yeni değişiklikler en üstte. Güncellemek için Chess DB'yi kapatın, ardından yeni kurulum programını çalıştırın: veritabanlarınız ve ayarlarınız korunur.
 
+## 22 Kasım 2026 (devamı)
+
+**Heumas: ChessBase'deki gibi yardımlı giriş**
+- Birden fazla hamlesi olan bir **taşa tıklamak** en iyi hamlesini oynatır; birden fazla taşın gidebildiği bir **kareye tıklamak** o kareye giden en iyi hamleyi oynatır. Bu, hiçbir şey kurmaya gerek kalmadan seçim yapan küçük bir yerleşik motordur.
+- Doğru hamle değil mi? **Sağ tıklayıp** hamleyi geri alın, sonra **aynı yere yeniden tıklayın**: Heumas 2. en iyiyi, sonra 3.'yü önerir, ardından ilk öneriye döner.
+- **Destekli analiz**: bir taşı kısa bir süre basılı tutun; varış kareleri yeşilden (en iyi hamle) kırmızıya (kötü hamle) renklenir. Hiçbir şey oynamadan bırakabilir ya da taşı seçtiğiniz kareye sürükleyebilirsiniz.
+- Taşı sürüklemek yine elle giriştir.
+- Oyun penceresinin araç çubuğunda bir düğme, Oyun menüsünde bir onay kutusu; Ayarlar › Satranç tahtası bölümünde Heumas, derinliği (1 ila 8) ve destekli analiz.
+
+**Motor tehdidi**
+- **x** tuşu ya da motor adının sağındaki hedef: motor, rakip hemen oynayabilseydi ne oynayacağını gösterir (sırası gelen taraf pas geçer). Hedef ve ok kırmızıya döner; normal analize dönmek için yeniden x'e basın. Şah çekilmişken kullanılamaz.
+
+**Oyun listeleri**
+- Hızlı ve blitz oyunların satırları tamamen renklidir (yeşil-mavi ve turuncu); listenin altında kısa bir açıklama bulunur.
+- Analiz özeti, notasyondan daha iyi ayrıldı.
+
 ## 22 Kasım 2026 (öğleden sonra)
 
 **İnternetten içe aktarma**

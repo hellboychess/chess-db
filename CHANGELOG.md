@@ -5,6 +5,33 @@ Les nouveautés les plus récentes sont en haut. Pour mettre à jour, fermez Che
 puis lancez le nouveau programme d'installation : vos bases et vos réglages sont
 conservés.
 
+## 22 novembre 2026 (suite)
+
+**Heumas : la saisie assistée, comme dans ChessBase**
+- Un **clic sur une pièce** qui a plusieurs coups joue son meilleur coup ; un
+  **clic sur une case** où plusieurs pièces peuvent aller joue le meilleur coup vers
+  cette case. C'est un petit moteur intégré qui choisit, sans rien à installer.
+- Pas le bon coup ? **Clic droit** pour le reprendre, puis **recliquez au même
+  endroit** : Heumas propose le 2ᵉ meilleur, puis le 3ᵉ… avant de revenir au premier.
+- **Analyse assistée** : tenez une pièce enfoncée un instant, ses cases d'arrivée se
+  colorent du vert (meilleur coup) au rouge (mauvais coup). Relâchez sans bouger
+  pour ne rien jouer, ou glissez la pièce vers la case choisie.
+- Glisser une pièce reste une saisie manuelle.
+- Bouton dans la barre d'outils de la fenêtre Partie, case dans le menu Partie ;
+  dans Paramètres › Échiquier : Heumas, sa profondeur de calcul (1 à 8) et
+  l'analyse assistée.
+
+**Menace du moteur**
+- Touche **x**, ou la cible à droite du nom du moteur : le moteur montre ce que
+  l'adversaire jouerait s'il pouvait rejouer tout de suite (le camp au trait passe
+  son tour). La cible et la flèche passent au rouge ; x à nouveau pour revenir à
+  l'analyse normale. Impossible quand le roi est en échec.
+
+**Listes de parties**
+- Les parties **rapides** et **blitz** sont colorées sur toute la ligne (vert-bleu
+  et orange), avec une petite légende en bas de la liste.
+- Le bilan de l'analyse est mieux séparé de la notation.
+
 ## 22 novembre 2026 (après-midi)
 
 **Import depuis Internet**

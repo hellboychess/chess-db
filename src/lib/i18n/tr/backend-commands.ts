@@ -115,4 +115,14 @@ export const backend_commands = {
   "backend.cmd.reportBadName": "Geçersiz rapor adı.",
   "backend.cmd.reportWriteFailed": "“{path}” raporu yazılamadı: {error}",
   "backend.cmd.reportOpenFailed": "“{path}” raporu kaydedildi ancak tarayıcı açamadı: {error}",
+  "backend.cmd.onlineBusy":
+    "Bu veritabanında zaten bir İnternet'ten içe aktarma sürüyor.",
+  "backend.cmd.onlineCancelled": "İçe aktarma iptal edildi.",
+  "backend.cmd.onlineNotFound": "{url} adresinde bir şey yok (sayfa bulunamadı).",
+  "backend.cmd.onlineTooManyRequests":
+    "Site, birkaç dakika beklemeden sonra da isteği reddediyor ({url}). Daha sonra yeniden deneyin.",
+  "backend.cmd.onlineStatus": "Site {status} hatasıyla yanıt verdi ({url}).",
+  "backend.cmd.onlineTooLarge": "Yanıt çok büyük ({url}).",
+  "backend.cmd.onlineNetwork":
+    "Siteye ulaşılamadı ({url}): {error}",
 } as const satisfies Translation<typeof fr>;

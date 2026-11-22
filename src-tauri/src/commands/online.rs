@@ -1,0 +1,305 @@
+//! Import en ligne, partie commune : un travail par base (TWIC, joueur Lichess ou
+//! Chess.com), annulable, qui télécharge puis importe des lots l'un après l'autre.
+//!
+//! Le téléchargement se fait SANS tenir la base : on peut consulter ses parties
+//! pendant ce temps. Seul l'import d'un lot (quelques dixièmes de seconde) la prend,
+//! comme un import de fichier PGN.
+
+use std::io::Cursor;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use super::{
+    AppState, BASE_CHANGED_EVENT, CmdResult, IMPORT_BUSY, Importing, LIBRARY_CHANGED_EVENT, OpenBase, base,
+    ensure_position_index, lock, lock_db,
+};
+use crate::online::{Cancel, FetchError, Http};
+use crate::storage::ImportReport;
+
+pub const ONLINE_PROGRESS_EVENT: &str = "online-progress";
+pub const ONLINE_BUSY: &str = crate::msg!("backend.cmd.onlineBusy");
+
+/// Étape en cours d'un import en ligne (barre de progression).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OnlineStage {
+    /// Recherche de ce qu'il y a à télécharger (numéros parus, mois d'archives…).
+    Listing,
+    Downloading,
+    /// Le site a demandé d'attendre (refus 429) : `wait_seconds`.
+    Waiting,
+    Importing,
+    /// Index des positions des nouvelles parties.
+    Indexing,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnlineProgress {
+    pub base: String,
+    pub stage: OnlineStage,
+    /// Lot en cours (à partir de 1) et nombre de lots prévus (0 = inconnu).
+    pub current: u64,
+    pub total: u64,
+    /// Ce qui est téléchargé (« TWIC 1671 », « 2026-11 »…).
+    pub label: String,
+    /// Parties déjà importées par ce travail.
+    pub games: u64,
+    /// Octets du lot en cours, et sa taille quand le site la donne.
+    pub bytes: u64,
+    pub bytes_total: Option<u64>,
+    pub wait_seconds: u64,
+}
+
+/// Bilan d'un import en ligne. Un travail arrêté en route (annulation, réseau)
+/// garde les lots déjà importés : `cancelled` ou `error` le dit.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnlineReport {
+    /// Lots importés (numéros, mois, paquets de parties).
+    pub lots: u64,
+    pub games: u64,
+    pub games_with_errors: u64,
+    /// Parties déjà présentes dans la base, laissées de côté.
+    pub skipped: u64,
+    pub cancelled: bool,
+    /// Erreur qui a arrêté le travail après au moins un lot importé.
+    pub error: Option<String>,
+    pub elapsed_ms: u64,
+}
+
+/// Un import en ligne en cours dans une base. Enregistré dans `AppState::online`
+/// (pour « Annuler ») de sa création à sa destruction.
+pub struct OnlineJob {
+    app: AppHandle,
+    open: Arc<OpenBase>,
+    base: String,
+    http: Http,
+    report: OnlineReport,
+    start: Instant,
+    progress: Progress,
+}
+
+/// Envoi des évènements de progression ; à part du reste du travail pour être
+/// modifié pendant un téléchargement (qui emprunte le client HTTP).
+struct Progress {
+    app: AppHandle,
+    /// Dernier état envoyé, repris par les évènements suivants.
+    last: OnlineProgress,
+    last_emit: Instant,
+}
+
+impl Progress {
+    fn emit(&mut self, force: bool) {
+        if !force && self.last_emit.elapsed() < Duration::from_millis(100) {
+            return;
+        }
+        self.last_emit = Instant::now();
+        let _ = self.app.emit(ONLINE_PROGRESS_EVENT, self.last.clone());
+    }
+
+    fn bytes(&mut self, bytes: u64, total: Option<u64>) {
+        self.last.bytes = bytes;
+        self.last.bytes_total = total;
+        self.emit(false);
+    }
+
+    /// Attente demandée par le site ; l'étape d'avant reprend ensuite.
+    fn waiting(&mut self, wait: Duration) {
+        let resume = self.last.stage;
+        self.last.stage = OnlineStage::Waiting;
+        self.last.wait_seconds = wait.as_secs().max(1);
+        self.emit(true);
+        self.last.stage = resume;
+        self.last.wait_seconds = 0;
+    }
+}
+
+impl OnlineJob {
+    /// Commence un travail dans `base` ; refusé si un autre y est déjà en cours.
+    pub fn start(app: &AppHandle, state: &AppState, base_path: &str) -> CmdResult<Self> {
+        let open = base(state, base_path)?;
+        let cancel = Cancel::new();
+        {
+            let mut jobs = lock(&state.online);
+            if jobs.contains_key(base_path) {
+                return Err(ONLINE_BUSY.to_owned());
+            }
+            jobs.insert(base_path.to_owned(), cancel.clone());
+        }
+        let last = OnlineProgress {
+            base: base_path.to_owned(),
+            stage: OnlineStage::Listing,
+            current: 0,
+            total: 0,
+            label: String::new(),
+            games: 0,
+            bytes: 0,
+            bytes_total: None,
+            wait_seconds: 0,
+        };
+        Ok(Self {
+            app: app.clone(),
+            open,
+            base: base_path.to_owned(),
+            http: Http::new(cancel),
+            report: OnlineReport::default(),
+            start: Instant::now(),
+            progress: Progress { app: app.clone(), last, last_emit: Instant::now() - Duration::from_secs(1) },
+        })
+    }
+
+    pub fn http(&self) -> &Http {
+        &self.http
+    }
+
+    pub fn open(&self) -> &OpenBase {
+        &self.open
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.http.cancel().is_cancelled()
+    }
+
+    /// Valeur notée dans la base par un import précédent (voir `Database::import_pgn_marked`).
+    pub fn source(&self, key: &str) -> CmdResult<Option<String>> {
+        lock_db(&self.open)?.import_source(key).map_err(|e| e.to_string())
+    }
+
+    /// Change d'étape et envoie l'évènement de progression.
+    pub fn stage(&mut self, stage: OnlineStage, current: u64, total: u64, label: &str) {
+        let last = &mut self.progress.last;
+        last.stage = stage;
+        last.current = current;
+        last.total = total;
+        last.label = label.to_owned();
+        last.bytes = 0;
+        last.bytes_total = None;
+        last.wait_seconds = 0;
+        last.games = self.report.games;
+        self.progress.emit(true);
+    }
+
+    /// Télécharge `url` en mémoire en tenant la barre de progression à jour.
+    pub fn download(&mut self, url: &str, accept: Option<&str>, limit: u64) -> Result<Vec<u8>, FetchError> {
+        let progress = std::cell::RefCell::new(&mut self.progress);
+        self.http.get_bytes(
+            url,
+            accept,
+            limit,
+            &mut |n, total| progress.borrow_mut().bytes(n, total),
+            &mut |wait| progress.borrow_mut().waiting(wait),
+        )
+    }
+
+    /// JSON de `url`, avec l'attente après un refus 429 affichée.
+    pub fn json<T: serde::de::DeserializeOwned>(&mut self, url: &str) -> Result<T, FetchError> {
+        let progress = &mut self.progress;
+        self.http.get_json(url, &mut |wait| progress.waiting(wait))
+    }
+
+    /// Note des parties déjà présentes, laissées de côté.
+    pub fn skipped(&mut self, n: u64) {
+        self.report.skipped += n;
+    }
+
+    /// Importe un lot de texte PGN d'un bloc, et note `marks` dans la base dans la même
+    /// transaction. Un lot sans partie note quand même `marks` (numéro vide, par exemple).
+    pub fn import_lot(&mut self, pgn: &[u8], marks: &[(&str, &str)]) -> CmdResult<ImportReport> {
+        let (current, total, label) =
+            (self.progress.last.current, self.progress.last.total, self.progress.last.label.clone());
+        self.stage(OnlineStage::Importing, current, total, &label);
+        let open = self.open.clone();
+        let report = {
+            if open.importing.swap(true, Ordering::AcqRel) {
+                return Err(IMPORT_BUSY.to_owned());
+            }
+            let _importing = Importing(&open.importing);
+            // Une construction d'index lit les fichiers que l'import agrandit : attendre sa fin.
+            let _indexing = lock(&open.indexing);
+            let mut db = lock(&open.db);
+            db.import_pgn_marked(Cursor::new(pgn), |_| {}, marks).map_err(|e| e.to_string())?
+        };
+        if let Some(fatal) = &report.fatal {
+            // Texte lu en mémoire : n'arrive que pour un flux vraiment illisible.
+            return Err(fatal.clone());
+        }
+        self.report.lots += 1;
+        self.report.games += report.games;
+        self.report.games_with_errors += report.games_with_errors;
+        if report.games > 0 {
+            let _ = self.app.emit(BASE_CHANGED_EVENT, self.base.clone());
+        }
+        self.progress.last.games = self.report.games;
+        self.progress.emit(true);
+        Ok(report)
+    }
+
+    /// Termine le travail : index des positions des nouvelles parties (si `index`),
+    /// puis bilan. `outcome` est le résultat du travail lui-même : une annulation ou une
+    /// erreur après au moins un lot importé devient un bilan partiel, pas une erreur.
+    pub fn finish(mut self, outcome: Result<(), String>, index: bool) -> CmdResult<OnlineReport> {
+        match outcome {
+            Ok(()) => {}
+            Err(e) if crate::i18n::is_msg(&e, "backend.cmd.onlineCancelled") => self.report.cancelled = true,
+            Err(e) if self.report.lots == 0 => return Err(e),
+            Err(e) => self.report.error = Some(e),
+        }
+        if self.report.games > 0 {
+            if index {
+                self.stage(OnlineStage::Indexing, 0, 0, "");
+                ensure_position_index(&self.app, &self.open, &self.base, false)?;
+            }
+            let _ = self.app.emit(BASE_CHANGED_EVENT, self.base.clone());
+            let _ = self.app.emit(LIBRARY_CHANGED_EVENT, ());
+        }
+        self.report.elapsed_ms = self.start.elapsed().as_millis() as u64;
+        Ok(self.report.clone())
+    }
+}
+
+impl Drop for OnlineJob {
+    fn drop(&mut self) {
+        let state = self.app.state::<AppState>();
+        lock(&state.online).remove(&self.base);
+    }
+}
+
+/// Convertit une erreur de téléchargement en message pour l'utilisateur.
+pub fn fetch_error(url: &str) -> impl FnOnce(FetchError) -> String + '_ {
+    move |e| e.message(url)
+}
+
+/// Arrête l'import en ligne en cours dans `base` : le lot en cours de téléchargement
+/// est abandonné, les lots déjà importés restent.
+#[tauri::command]
+pub fn cancel_online_import(state: State<'_, AppState>, base: String) {
+    if let Some(cancel) = lock(&state.online).get(&base) {
+        cancel.cancel();
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ImportSource {
+    pub key: String,
+    pub value: String,
+}
+
+/// Ce que les imports en ligne précédents ont noté dans la base (dernier numéro de
+/// TWIC, dernière partie de chaque joueur…).
+#[tauri::command]
+pub async fn get_import_sources(state: State<'_, AppState>, base: String) -> CmdResult<Vec<ImportSource>> {
+    let open = self::base(&state, &base)?;
+    let rows = lock_db(&open)?.import_sources().map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(|(key, value)| ImportSource { key, value }).collect())
+}
+
+/// Le travail tourne-t-il encore dans `base` ? (fenêtre rouverte pendant un import).
+#[tauri::command]
+pub fn online_import_running(state: State<'_, AppState>, base: String) -> bool {
+    lock(&state.online).contains_key(&base)
+}

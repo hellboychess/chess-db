@@ -90,6 +90,8 @@ use crate::parser::ParsedGame;
 use crate::storage::{Database, DbError, FLAG_DELETED, Game, GameHeader, ImportProgress, ImportReport};
 use crate::windows::{self, Windows};
 
+pub mod online;
+
 pub const IMPORT_PROGRESS_EVENT: &str = "import-progress";
 pub const LIBRARY_CHANGED_EVENT: &str = "library-changed";
 pub const BASE_CHANGED_EVENT: &str = "base-changed";
@@ -135,6 +137,8 @@ pub struct AppState {
     pub reviews: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// Analyses de parties pas encore enregistrées (partie hors base ou modifiée), par fenêtre.
     pub review_pending: Mutex<HashMap<String, PendingReview>>,
+    /// Imports en ligne en cours, par base : de quoi les annuler (voir `online`).
+    pub online: Mutex<HashMap<String, crate::online::Cancel>>,
 }
 
 /// Erreur renvoyée au JS : la promesse `invoke` est rejetée avec ce message.

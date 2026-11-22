@@ -88,6 +88,10 @@ CREATE TABLE IF NOT EXISTS deletions (version INTEGER PRIMARY KEY, games INTEGER
 -- (format de review::encode) et bilan (JSON).
 CREATE TABLE IF NOT EXISTS analyses (game_id INTEGER PRIMARY KEY, fingerprint INTEGER NOT NULL, engine TEXT NOT NULL,
     settings TEXT NOT NULL, date INTEGER NOT NULL, data BLOB NOT NULL, report TEXT NOT NULL);
+-- Import en ligne : ce qui a déjà été importé dans la base (dernier numéro de TWIC,
+-- dernière partie d'un joueur Lichess ou Chess.com…), écrit dans la MÊME transaction
+-- que les parties (voir Database::import_pgn_marked).
+CREATE TABLE IF NOT EXISTS import_sources (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
 
 /// Au-delà de ce nombre de parties rejouées en mémoire, des parties ajoutées par lot
@@ -471,7 +475,20 @@ impl Database {
         src: R,
         on_progress: impl FnMut(&ImportProgress),
     ) -> Result<ImportReport> {
-        let result = self.import_inner(src, on_progress);
+        self.import_pgn_marked(src, on_progress, &[])
+    }
+
+    /// Comme [`Self::import_pgn`], et note `marks` (clé, valeur) dans la table
+    /// `import_sources` dans la même transaction que les parties : après une coupure,
+    /// ce qui est noté correspond exactement aux parties présentes. Rien n'est noté
+    /// si la lecture du flux a échoué en route (`ImportReport::fatal`).
+    pub fn import_pgn_marked<R: Read>(
+        &mut self,
+        src: R,
+        on_progress: impl FnMut(&ImportProgress),
+        marks: &[(&str, &str)],
+    ) -> Result<ImportReport> {
+        let result = self.import_inner(src, on_progress, marks);
         if result.is_err() {
             // Annule l'état en mémoire ; les octets écrits seront tronqués.
             let _ = self.reload();
@@ -483,6 +500,7 @@ impl Database {
         &mut self,
         src: R,
         mut on_progress: impl FnMut(&ImportProgress),
+        marks: &[(&str, &str)],
     ) -> Result<ImportReport> {
         let start = Instant::now();
         // Libère les projections mémoire avant d'agrandir les fichiers (requis sous Windows).
@@ -577,6 +595,14 @@ impl Database {
         set_meta(&tx, "content_version", version)?;
         set_meta(&tx, "games_len", self.games_len)?;
         set_meta(&tx, "extras_len", self.extras_len)?;
+        if fatal.is_none() {
+            let mut mark_stmt = tx.prepare(
+                "INSERT INTO import_sources(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            )?;
+            for (key, value) in marks {
+                mark_stmt.execute(params![key, value])?;
+            }
+        }
         tx.commit()?;
         self.content_version = version;
         self.mark_names_persisted();
@@ -604,6 +630,18 @@ impl Database {
             elapsed_ms,
             fatal,
         })
+    }
+
+    /// Ce qui a été noté par l'import en ligne (voir [`Self::import_pgn_marked`]), trié par clé.
+    pub fn import_sources(&self) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare("SELECT key, value FROM import_sources ORDER BY key")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Valeur notée sous `key` par l'import en ligne.
+    pub fn import_source(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT value FROM import_sources WHERE key = ?1", [key], |r| r.get(0)).optional()?)
     }
 
     /// Force la version enregistrée (tests de migration uniquement).
@@ -2141,5 +2179,45 @@ mod tests {
         assert!(g.tags.iter().any(|(k, v)| k == "Annotator" && v == "Pierre"));
         let etude = Game::from_parsed(&games[1]).unwrap();
         assert_eq!(etude.start_fen, "8/8/8/8/8/5k2/4p3/4K3 w - - 0 1");
+    }
+
+    /// Lecteur qui échoue : un flux coupé en route.
+    struct Broken;
+
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("coupure"))
+        }
+    }
+
+    #[test]
+    fn import_note_les_sources_dans_la_meme_transaction() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let mut db = Database::open(dir.path()).unwrap();
+            assert_eq!(db.import_sources().unwrap(), vec![]);
+            db.import_pgn_marked(PGN_A, |_| {}, &[("twic.last", "1670")]).unwrap();
+            db.import_pgn_marked(PGN_B, |_| {}, &[("twic.last", "1671"), ("lichess:abc", "17")]).unwrap();
+            // Un lot vide note quand même (numéro sans partie).
+            db.import_pgn_marked(&b""[..], |_| {}, &[("chesscom:abc", "2026-11")]).unwrap();
+            // Flux illisible : rien n'est noté.
+            let report = db.import_pgn_marked(Broken, |_| {}, &[("twic.last", "9999")]).unwrap();
+            assert!(report.fatal.is_some());
+        }
+        let mut db = Database::open(dir.path()).unwrap();
+        assert_eq!(db.len(), 4);
+        assert_eq!(db.import_source("twic.last").unwrap().as_deref(), Some("1671"));
+        assert_eq!(db.import_source("inconnue").unwrap(), None);
+        let expected = vec![
+            ("chesscom:abc".to_owned(), "2026-11".to_owned()),
+            ("lichess:abc".to_owned(), "17".to_owned()),
+            ("twic.last".to_owned(), "1671".to_owned()),
+        ];
+        assert_eq!(db.import_sources().unwrap(), expected);
+        // Le compactage (nouvelle version de meta.sqlite) garde ce qui a été noté.
+        db.set_deleted(&[0], true).unwrap();
+        db.compact(2, &|_, _, _| {}).unwrap();
+        assert_eq!(db.len(), 3);
+        assert_eq!(db.import_sources().unwrap(), expected);
     }
 }

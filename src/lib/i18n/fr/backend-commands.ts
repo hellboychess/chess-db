@@ -114,4 +114,14 @@ export const backend_commands = {
   "backend.cmd.reportBadName": "Nom de rapport invalide.",
   "backend.cmd.reportWriteFailed": "Impossible d'écrire le rapport « {path} » : {error}",
   "backend.cmd.reportOpenFailed": "Le rapport « {path} » est enregistré, mais le navigateur n'a pas pu l'ouvrir : {error}",
+  "backend.cmd.onlineBusy":
+    "Un import depuis Internet est déjà en cours dans cette base.",
+  "backend.cmd.onlineCancelled": "Import annulé.",
+  "backend.cmd.onlineNotFound": "Rien à l'adresse {url} (page introuvable).",
+  "backend.cmd.onlineTooManyRequests":
+    "Le site refuse encore la demande après plusieurs minutes d'attente ({url}). Réessayez plus tard.",
+  "backend.cmd.onlineStatus": "Le site a répondu par une erreur {status} ({url}).",
+  "backend.cmd.onlineTooLarge": "Réponse trop grande ({url}).",
+  "backend.cmd.onlineNetwork":
+    "Impossible de joindre le site ({url}) : {error}",
 } as const satisfies Section<"backend.cmd">;

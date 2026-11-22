@@ -115,4 +115,14 @@ export const backend_commands = {
   "backend.cmd.reportBadName": "Invalid report name.",
   "backend.cmd.reportWriteFailed": "Unable to write the report “{path}”: {error}",
   "backend.cmd.reportOpenFailed": "The report “{path}” has been saved, but the browser could not open it: {error}",
+  "backend.cmd.onlineBusy":
+    "An Internet import is already running in this database.",
+  "backend.cmd.onlineCancelled": "Import cancelled.",
+  "backend.cmd.onlineNotFound": "Nothing at {url} (page not found).",
+  "backend.cmd.onlineTooManyRequests":
+    "The site still refuses the request after several minutes of waiting ({url}). Try again later.",
+  "backend.cmd.onlineStatus": "The site replied with error {status} ({url}).",
+  "backend.cmd.onlineTooLarge": "Response too large ({url}).",
+  "backend.cmd.onlineNetwork":
+    "Unable to reach the site ({url}): {error}",
 } as const satisfies Translation<typeof fr>;

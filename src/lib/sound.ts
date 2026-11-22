@@ -1,16 +1,18 @@
 // Sons des pièces : un son de coup et un son de prise, joués quand on avance
 // d'un coup (coup joué ou navigation). Chacun est le son intégré
-// (static/sounds/, fabriqués par scripts/make-move-sound.py) ou un fichier
-// choisi par l'utilisateur (Paramètres).
+// (static/sounds/*.mp3 : « Wooden piece - sharp hit », © 2000 Sounddogs.com, ceux de
+// lichess) ou un fichier choisi par l'utilisateur (Paramètres).
 // Web Audio plutôt qu'un élément <audio> : latence plus faible, et un coup
 // rapide (molette) recommence le son au lieu d'attendre la fin du précédent.
 
 import { readSoundFile } from "$lib/api";
 import { settings, type SoundKind } from "$lib/settings.svelte";
+import { t, type PlainKey } from "$lib/i18n/index.svelte";
 
 export const soundKinds: readonly SoundKind[] = ["move", "capture"];
-export const soundNames: Record<SoundKind, string> = { move: "Coup", capture: "Prise" };
-const BUILT_IN: Record<SoundKind, string> = { move: "/sounds/move.wav", capture: "/sounds/capture.wav" };
+/** Noms des sons (clés de traduction). */
+export const soundNames: Record<SoundKind, PlainKey> = { move: "settings.sound.move", capture: "settings.sound.capture" };
+const BUILT_IN: Record<SoundKind, string> = { move: "/sounds/move.mp3", capture: "/sounds/capture.mp3" };
 
 let ctx: AudioContext | null = null;
 /** Sons décodés, par sorte, avec le fichier dont ils viennent ("" : son intégré). */
@@ -27,12 +29,12 @@ function context(): AudioContext | null {
 /** Décode le son `file` ("" : le son intégré de `kind`). Lève une erreur si le fichier est illisible. */
 export async function decodeSound(kind: SoundKind, file: string): Promise<AudioBuffer> {
   const ac = context();
-  if (!ac) throw new Error("Le son n'est pas disponible dans cette fenêtre.");
+  if (!ac) throw new Error(t("settings.sound.unavailable"));
   const bytes = file ? await readSoundFile(file) : await (await fetch(BUILT_IN[kind])).arrayBuffer();
   try {
     return await ac.decodeAudioData(bytes);
   } catch {
-    throw new Error("Ce fichier n'est pas un son lisible (formats acceptés : WAV, MP3, OGG, FLAC).");
+    throw new Error(t("settings.sound.unreadable"));
   }
 }
 

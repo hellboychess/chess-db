@@ -8,6 +8,7 @@
   import ToolButton from "$lib/components/ui/ToolButton.svelte";
   import { MOVE_NAG_CODES, nagSign, OTHER_NAG_CODES, POSITION_NAG_CODES, type FigurineStyle } from "$lib/chess/notation";
   import type { GameSession } from "$lib/game/session.svelte";
+  import { t } from "$lib/i18n/index.svelte";
 
   type Props = {
     session: GameSession;
@@ -25,7 +26,7 @@
 
   const sign = (code: number) => {
     const s = nagSign(code, style);
-    return { code, text: s.text, title: s.title ?? `Annotation ${code}`, cb: !!s.cb, cls: s.kind ? `nag-${s.kind}` : "" };
+    return { code, text: s.text, title: s.title ?? t("notation.nag.unknown", { n: code }), cb: !!s.cb, cls: s.kind ? `nag-${s.kind}` : "" };
   };
   const moveSigns = $derived(MOVE_NAG_CODES.map(sign));
   const positionSigns = $derived(POSITION_NAG_CODES.map(sign));
@@ -41,10 +42,10 @@
         return { text: s.text, title: s.title, cb: s.cb, cls: s.cls || undefined, active: has(code), run: () => session.toggleNag(n, code) };
       });
     return [
-      { palette: palette(OTHER_NAG_CODES.slice(0, 6)), label: "Autres signes", keepOpen: true },
-      { palette: palette(OTHER_NAG_CODES.slice(6)), label: "Autres signes (suite)", keepOpen: true },
+      { palette: palette(OTHER_NAG_CODES.slice(0, 6)), label: t("notation.signs.other"), keepOpen: true },
+      { palette: palette(OTHER_NAG_CODES.slice(6)), label: t("notation.signs.otherSuite"), keepOpen: true },
       "separator",
-      { label: "Retirer les signes du coup", run: () => session.clearNags(n), disabled: !nags.length },
+      { label: t("notation.signs.clear"), run: () => session.clearNags(n), disabled: !nags.length },
     ];
   });
   function openMenu(e: MouseEvent) {
@@ -56,8 +57,8 @@
   const hasNext = $derived(!!session.nodes[n]?.children.length);
 </script>
 
-<div class="toolbar annotation-bar" role="toolbar" aria-label="Signes d'annotation">
-  <span class="group" role="group" aria-label="Appréciation du coup">
+<div class="toolbar annotation-bar" role="toolbar" aria-label={t("notation.signs.label")}>
+  <span class="group" role="group" aria-label={t("notation.signs.move")}>
     {#each moveSigns as s (s.code)}
       <button
         type="button"
@@ -66,13 +67,13 @@
         disabled={noMove}
         aria-pressed={has(s.code)}
         aria-label={s.title}
-        title={`${s.title} (${s.text})`}
+        title={t("notation.sign.withSymbol", { title: s.title, sign: s.text })}
         onclick={() => session.toggleNag(n, s.code)}>{s.text}</button
       >
     {/each}
   </span>
   <span class="tool-sep" aria-hidden="true"></span>
-  <span class="group" role="group" aria-label="Évaluation de la position">
+  <span class="group" role="group" aria-label={t("notation.signs.position")}>
     {#each positionSigns as s (s.code)}
       <button
         type="button"
@@ -93,42 +94,42 @@
     aria-pressed={otherActive}
     aria-haspopup="menu"
     aria-expanded={!!menu}
-    title="Autres signes : seul coup, meilleur est, avec l'idée, nouveauté, initiative, attaque…"
+    title={t("notation.signs.otherTitle")}
     onclick={openMenu}
   >
-    Autres<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" /></svg>
+    {t("notation.signs.more")}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" /></svg>
   </button>
   <span class="tool-sep" aria-hidden="true"></span>
   <ToolButton
     icon="comment"
-    label={n > 0 ? "Commentaire après le coup…" : "Commentaire avant le premier coup…"}
-    short="Commentaire"
+    label={n > 0 ? t("notation.comment.after") : t("notation.comment.before")}
+    short={t("notation.comment.short")}
     text="wide"
-    shortcut="Ctrl+A"
+    shortcut={t("notation.shortcut.comment")}
     disabled={!session.game}
     onclick={oncomment}
   />
-  <ToolButton icon="clearSigns" label="Retirer les signes du coup" disabled={noMove || !nags.length} onclick={() => session.clearNags(n)} />
+  <ToolButton icon="clearSigns" label={t("notation.signs.clear")} disabled={noMove || !nags.length} onclick={() => session.clearNags(n)} />
   <span class="tool-sep" aria-hidden="true"></span>
   <ToolButton
     icon="promote"
-    label="Promouvoir la variante"
-    title="Promouvoir la variante : elle prend la place de la ligne dont elle part"
+    label={t("notation.variation.promote")}
+    title={t("notation.variation.promoteTitle")}
     disabled={start === null}
     onclick={session.promoteVariation}
   />
-  <ToolButton icon="cutVariation" label="Supprimer la variante" disabled={start === null} onclick={session.deleteVariation} />
+  <ToolButton icon="cutVariation" label={t("notation.variation.delete")} disabled={start === null} onclick={session.deleteVariation} />
   <ToolButton
     icon="cutRest"
-    label="Supprimer les coups suivants"
-    title="Supprimer les coups qui suivent le coup affiché"
+    label={t("notation.remaining.delete")}
+    title={t("notation.remaining.deleteTitle")}
     disabled={!hasNext}
     onclick={session.deleteRemaining}
   />
 </div>
 
 {#if menu}
-  <ContextMenu entries={menuEntries} x={menu.x} y={menu.y} label="Autres signes" onclose={() => (menu = null)} />
+  <ContextMenu entries={menuEntries} x={menu.x} y={menu.y} label={t("notation.signs.other")} onclose={() => (menu = null)} />
 {/if}
 
 <style>

@@ -11,6 +11,7 @@
   import type { Game } from "$lib/chess/types";
   import { openingTitle } from "$lib/chess/opening";
   import OpeningLabel from "$lib/components/games/OpeningLabel.svelte";
+  import { t } from "$lib/i18n/index.svelte";
 
   type Props = {
     game: Game | null;
@@ -60,14 +61,14 @@
       const san = figurine(m.san);
       return m.white ? `${m.number}.${san}` : i === 0 ? `${m.number}…${san}` : san;
     });
-    position = { fen: node.fen, label: moves.length ? moves.join(" ") : "position de départ" };
+    position = { fen: node.fen, label: moves.length ? moves.join(" ") : t("lists.preview.startPosition") };
   });
 
   const label = $derived(
-    !node || ply === 0 ? "Départ" : `${node.number}${node.white ? "." : "…"} ${figurine(node.san)}`,
+    !node || ply === 0 ? t("lists.preview.start") : `${node.number}${node.white ? "." : "…"} ${figurine(node.san)}`,
   );
   const labelParts = $derived(
-    !node || ply === 0 ? [{ text: "Départ" }] : moveParts(node.number, node.white, node.san, figurineStyle()),
+    !node || ply === 0 ? [{ text: t("lists.preview.start") }] : moveParts(node.number, node.white, node.san, figurineStyle()),
   );
   // Coups de la ligne principale sous l'échiquier : le coup affiché reste visible.
   const style = $derived(figurineStyle());
@@ -83,7 +84,7 @@
   const result = (r: string) => (r === "*" ? "" : r.replace("1/2-1/2", "½-½"));
 </script>
 
-<section class="preview" aria-label="Aperçu de la partie">
+<section class="preview" aria-label={t("lists.preview.label")}>
   <div class="board" bind:this={wrap}>
     <Board
       fen={node?.fen ?? STARTING_FEN}
@@ -92,22 +93,22 @@
       coordinates={settings.coordinates}
       animate={settings.pieceDuration > 0}
       drawable={false}
-      label="Aperçu, {label}"
+      label={t("lists.preview.board", { label })}
     />
   </div>
 
-  <div class="nav" role="toolbar" aria-label="Parcourir l'aperçu">
-    <button onclick={() => go(0)} disabled={ply === 0} aria-label="Début" title="Début">
+  <div class="nav" role="toolbar" aria-label={t("lists.preview.toolbar")}>
+    <button onclick={() => go(0)} disabled={ply === 0} aria-label={t("lists.preview.first")} title={t("lists.preview.first")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3v10M12.5 3.5 6.5 8l6 4.5z" /></svg>
     </button>
-    <button onclick={() => go(ply - 1)} disabled={ply === 0} aria-label="Coup précédent" title="Coup précédent (molette vers le haut)">
+    <button onclick={() => go(ply - 1)} disabled={ply === 0} aria-label={t("lists.preview.previous")} title={t("lists.preview.previous.title")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5 4.5 8l6 4.5z" /></svg>
     </button>
     <span class="ply tabular" aria-live="polite"><Signs parts={labelParts} /></span>
-    <button onclick={() => go(ply + 1)} disabled={ply >= line.length - 1} aria-label="Coup suivant" title="Coup suivant (molette vers le bas)">
+    <button onclick={() => go(ply + 1)} disabled={ply >= line.length - 1} aria-label={t("lists.preview.next")} title={t("lists.preview.next.title")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 11.5 8l-6 4.5z" /></svg>
     </button>
-    <button onclick={() => go(line.length - 1)} disabled={ply >= line.length - 1} aria-label="Fin" title="Fin">
+    <button onclick={() => go(line.length - 1)} disabled={ply >= line.length - 1} aria-label={t("lists.preview.last")} title={t("lists.preview.last")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 3v10M3.5 3.5 9.5 8l-6 4.5z" /></svg>
     </button>
   </div>
@@ -117,10 +118,10 @@
   {:else if game}
     {@const h = game.header}
     <dl class="header">
-      <dt><span class="swatch white" aria-hidden="true"></span><span class="visually-hidden">Blancs</span></dt>
-      <dd>{known(h.white) || "Inconnu"}<span class="muted tabular">{elo(h.whiteElo)}</span></dd>
-      <dt><span class="swatch black" aria-hidden="true"></span><span class="visually-hidden">Noirs</span></dt>
-      <dd>{known(h.black) || "Inconnu"}<span class="muted tabular">{elo(h.blackElo)}</span></dd>
+      <dt><span class="swatch white" aria-hidden="true"></span><span class="visually-hidden">{t("common.white")}</span></dt>
+      <dd>{known(h.white) || t("lists.preview.unknown")}<span class="muted tabular">{elo(h.whiteElo)}</span></dd>
+      <dt><span class="swatch black" aria-hidden="true"></span><span class="visually-hidden">{t("common.black")}</span></dt>
+      <dd>{known(h.black) || t("lists.preview.unknown")}<span class="muted tabular">{elo(h.blackElo)}</span></dd>
     </dl>
     <p class="event muted">
       {[result(h.result), known(h.event), known(h.date.replace(/\.\?\?/g, ""))].filter(Boolean).join(" · ")}
@@ -129,7 +130,7 @@
       <p class="event muted" title={openingTitle(h)}><OpeningLabel {h} /></p>
     {/if}
     {#if line.length > 1}
-      <div class="moves" bind:this={movesEl} role="group" aria-label="Coups de la partie">
+      <div class="moves" bind:this={movesEl} role="group" aria-label={t("lists.preview.moves")}>
         {#each line as n, i (n)}
           {#if i > 0}
             {@const m = game.nodes[n]}
@@ -143,7 +144,7 @@
         {/each}
       </div>
     {/if}
-    <button class="open" onclick={onopen}>Ouvrir la partie <kbd>Entrée</kbd></button>
+    <button class="open" onclick={onopen}>{t("lists.preview.open")} <kbd>{t("lists.preview.enter")}</kbd></button>
   {/if}
 </section>
 

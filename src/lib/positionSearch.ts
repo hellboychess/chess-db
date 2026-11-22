@@ -6,6 +6,7 @@
 import { openBaseWindow } from "$lib/api";
 import { figurine } from "$lib/chess/notation";
 import type { MoveNode } from "$lib/chess/types";
+import { t } from "$lib/i18n/index.svelte";
 
 const KEY = "chessdb.positionSearch";
 /** Une demande plus ancienne est ignorée (fenêtre ouverte bien plus tard). */
@@ -17,7 +18,7 @@ export type PositionRequest = { base: string; fen: string; label: string; at: nu
 export function movesLabel(nodes: MoveNode[], n: number): string {
   const path: MoveNode[] = [];
   for (let i: number | null = n; i !== null && i > 0; i = nodes[i]?.parent ?? null) path.unshift(nodes[i]);
-  if (!path.length) return "position de départ";
+  if (!path.length) return t("search.position.start");
   return path
     .map((m, i) => (m.white ? `${m.number}.${figurine(m.san)}` : i === 0 ? `${m.number}…${figurine(m.san)}` : figurine(m.san)))
     .join(" ");

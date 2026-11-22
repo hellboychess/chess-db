@@ -7,6 +7,7 @@
   import ScoreBar from "./ScoreBar.svelte";
   import { sanParts } from "$lib/chess/notation";
   import { figurineStyle } from "$lib/settings.svelte";
+  import { fmt, t, tParts } from "$lib/i18n/index.svelte";
   import type { LegalMove, PositionTree, ResultScore } from "$lib/chess/types";
 
   type Props = {
@@ -24,7 +25,6 @@
   let { tree, white, ply, message = "", loading = false, onplay }: Props = $props();
 
   const style = $derived(figurineStyle());
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
 
   /** Score du camp qui joue le coup, en %, sur les parties qui ont un résultat. */
   function moverScore(s: ResultScore): string {
@@ -41,27 +41,34 @@
     <p class="message">{message}</p>
   {:else if tree}
     <div class="summary">
-      <span class="tabular"><strong>{fmt(tree.games)}</strong> partie{tree.games > 1 ? "s" : ""}</span>
+      <span class="tabular"
+        >{#each tParts("engine.gamesCount", { count: tree.games }) as part, k (k)}{#if typeof part === "string"}{part}{:else}<strong>{fmt(tree.games)}</strong>{/if}{/each}</span
+      >
       {#if tree.games}
         <span class="bar"><ScoreBar score={tree.score} /></span>
       {/if}
     </div>
     {#if tree.moves.length}
-      <div class="table" role="group" aria-label="Coups joués dans cette position">
+      <div class="table" role="group" aria-label={t("engine.tree.movesAria")}>
         <div class="row head" aria-hidden="true">
-          <span>Coup</span>
-          <span class="end">Parties</span>
-          <span class="end" title="Part des parties de la position">%</span>
-          <span title="Résultats : Blancs, nulles, Noirs">Résultats</span>
-          <span class="end" title="Score du camp qui joue le coup">Score</span>
-          <span class="end" title="Elo moyen des joueurs qui ont joué le coup">Elo</span>
-          <span class="end" title="Dernière année où le coup a été joué">Année</span>
+          <span>{t("engine.tree.move")}</span>
+          <span class="end">{t("engine.tree.games")}</span>
+          <span class="end" title={t("engine.tree.share")}>%</span>
+          <span title={t("engine.tree.resultsTitle")}>{t("engine.tree.results")}</span>
+          <span class="end" title={t("engine.tree.scoreTitle")}>{t("engine.tree.score")}</span>
+          <span class="end" title={t("engine.tree.eloTitle")}>{t("engine.tree.elo")}</span>
+          <span class="end" title={t("engine.tree.yearTitle")}>{t("engine.tree.year")}</span>
         </div>
         {#each tree.moves as m (m.move.uci)}
           <button
             class="row move"
-            aria-label="{m.move.san} : {fmt(m.games)} parties, score {moverScore(m.score)}, Elo moyen {m.averageElo || 'inconnu'}"
-            title="Jouer ce coup"
+            aria-label={t("engine.tree.moveLabel", {
+              san: m.move.san,
+              games: fmt(m.games),
+              score: moverScore(m.score),
+              elo: m.averageElo || t("engine.eloUnknown"),
+            })}
+            title={t("engine.tree.play")}
             onclick={() => onplay(m.move)}
           >
             <span class="san"><Signs parts={sanParts(m.move.san, style)} /></span>
@@ -69,7 +76,7 @@
             <span class="end tabular muted">{share(m.games)}</span>
             <span class="bar"><ScoreBar score={m.score} label={false} /></span>
             <span class="end tabular">{moverScore(m.score)}</span>
-            <span class="end tabular muted" title={m.ratedGames ? `Sur ${fmt(m.ratedGames)} parties avec Elo` : "Elo inconnu"}>{m.averageElo || "–"}</span>
+            <span class="end tabular muted" title={m.ratedGames ? t("engine.tree.ratedGames", { games: fmt(m.ratedGames) }) : t("engine.tree.eloUnknown")}>{m.averageElo || "–"}</span>
             <span class="end tabular muted">{m.lastYear || "–"}</span>
           </button>
         {/each}
@@ -77,14 +84,13 @@
     {/if}
     <p class="foot muted">
       {#if tree.games === 0}
-        Aucune partie de la base n'atteint cette position{#if ply > tree.depth}
-          : l'index ne couvre que les {tree.depth} premiers demi-coups des parties{/if}.
+        {#if ply > tree.depth}{t("engine.tree.noneDepth", { depth: tree.depth })}{:else}{t("engine.tree.none")}{/if}
       {:else if tree.ended}
-        {fmt(tree.ended)} partie{tree.ended > 1 ? "s s'arrêtent" : " s'arrête"} dans cette position.
+        {t("engine.tree.ended", { count: tree.ended })}
       {/if}
     </p>
   {:else}
-    <p class="message">Calcul de l'arbre…</p>
+    <p class="message">{t("engine.tree.computing")}</p>
   {/if}
 </div>
 

@@ -67,7 +67,7 @@ pub fn movetext(start: Chess, main: &[u8], annotations: &[u8], result: &str) -> 
     let play = |line: &mut Line, code: u8, out: &mut Out, need_number: &mut bool| -> Result<(), String> {
         let (turn, number) = (line.pos.turn(), line.pos.fullmoves());
         let mut next = line.pos.clone();
-        let (san, _) = play_code(&mut next, code).ok_or("code de coup invalide")?;
+        let (san, _) = play_code(&mut next, code).ok_or(crate::msg!("backend.pgn.badCode"))?;
         if turn == Color::White {
             out.push(&format!("{number}."));
         } else if *need_number {
@@ -83,30 +83,30 @@ pub fn movetext(start: Chess, main: &[u8], annotations: &[u8], result: &str) -> 
         match tok? {
             Token::Main(n) => {
                 if lines.len() != 1 {
-                    return Err("MAIN dans une variante".into());
+                    return Err(crate::msg!("backend.pgn.mainInVariation").into());
                 }
                 for _ in 0..n {
-                    let code = *main.get(next_main).ok_or("MAIN au-delà de la ligne principale")?;
+                    let code = *main.get(next_main).ok_or(crate::msg!("backend.pgn.mainBeyond"))?;
                     next_main += 1;
                     play(&mut lines[0], code, &mut out, &mut need_number)?;
                 }
             }
             Token::Move(code) => {
                 if lines.len() < 2 {
-                    return Err("MOVE hors variante".into());
+                    return Err(crate::msg!("backend.pgn.moveOutsideVariation").into());
                 }
                 let line = lines.last_mut().expect("variante");
                 play(line, code, &mut out, &mut need_number)?;
             }
             Token::VarStart => {
-                let from = lines.last().and_then(|l| l.prev.clone()).ok_or("variante sans coup à remplacer")?;
+                let from = lines.last().and_then(|l| l.prev.clone()).ok_or(crate::msg!("backend.pgn.noMoveToReplace"))?;
                 lines.push(Line { pos: from, prev: None });
                 out.open_paren();
                 need_number = true;
             }
             Token::VarEnd => {
                 if lines.len() < 2 {
-                    return Err("fin de variante sans début".into());
+                    return Err(crate::msg!("backend.pgn.endWithoutStart").into());
                 }
                 lines.pop();
                 out.close_paren();
@@ -120,7 +120,7 @@ pub fn movetext(start: Chess, main: &[u8], annotations: &[u8], result: &str) -> 
         }
     }
     if lines.len() != 1 {
-        return Err("variante non refermée".into());
+        return Err(crate::msg!("backend.pgn.notClosed").into());
     }
     while let Some(&code) = main.get(next_main) {
         next_main += 1;

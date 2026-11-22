@@ -7,6 +7,7 @@
 
 import { focusWindow, listWindows, onWindowsChanged, showHome, type WindowInfo } from "$lib/api";
 import type { Menu, MenuItem } from "$lib/components/shell/MenuBar.svelte";
+import { t } from "$lib/i18n/index.svelte";
 
 let open = $state<WindowInfo[]>([]);
 let started = false;
@@ -47,10 +48,13 @@ function start() {
 }
 
 const MAX_TITLE = 70;
-const short = (t: string) => (t.length > MAX_TITLE ? `${t.slice(0, MAX_TITLE - 1)}…` : t);
+const short = (s: string) => (s.length > MAX_TITLE ? `${s.slice(0, MAX_TITLE - 1)}…` : s);
 
 function entry(w: WindowInfo): MenuItem {
-  const title = w.kind === "main" ? "Accueil" : short(w.title || (w.kind === "base" ? "Base" : "Partie"));
+  const title =
+    w.kind === "main"
+      ? t("menus.window.home")
+      : short(w.title || t(w.kind === "base" ? "menus.window.untitledBase" : "menus.window.untitledGame"));
   return {
     label: title,
     checked: w.current,
@@ -63,8 +67,8 @@ export function windowMenu(): Menu {
   start();
   const several = open.length > 1;
   const items: MenuItem[] = [
-    { label: "Fenêtre suivante", shortcut: "Ctrl+Tab", run: () => cycleWindow(1), disabled: !several },
-    { label: "Fenêtre précédente", shortcut: "Ctrl+Maj+Tab", run: () => cycleWindow(-1), disabled: !several },
+    { label: t("menus.window.next"), shortcut: "Ctrl+Tab", run: () => cycleWindow(1), disabled: !several },
+    { label: t("menus.window.previous"), shortcut: t("menus.window.previousShortcut"), run: () => cycleWindow(-1), disabled: !several },
     "separator",
   ];
   for (const kind of ["main", "base", "game"] as const) {
@@ -74,7 +78,7 @@ export function windowMenu(): Menu {
     items.push(...group.map(entry));
   }
   if (!open.some((w) => w.kind === "main")) {
-    items.splice(3, 0, { label: "Accueil", run: showHome }, "separator");
+    items.splice(3, 0, { label: t("menus.window.home"), run: showHome }, "separator");
   }
-  return { label: "Fenêtre", items, onopen: refreshWindows };
+  return { label: t("menus.window.label"), items, onopen: refreshWindows };
 }

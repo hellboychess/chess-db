@@ -148,7 +148,7 @@ fn main() {
 
     // Une partie : rejeu et ouverture reconnue (ce que fait l'affichage de la liste).
     let h = db.header(0).unwrap();
-    println!("\nPartie 0 : ECO {} ({}), « {} » / « {} »", h.eco, if h.eco_deduced { "déduit" } else { "tag" }, h.opening, h.opening_detail);
+    println!("\nPartie 0 : ECO {} ({}), « {} »", h.eco, if h.eco_deduced { "déduit" } else { "tag" }, h.opening);
     let _ = parser::position_from_fen; // (outil de mesure)
 }
 

@@ -93,30 +93,30 @@ fn check_game(id: u64, f: &Files, input: &VerifyInput) -> Option<String> {
     let rec = f.record(id);
     let useful = f.games.get(..input.index.games_len as usize).unwrap_or(f.games);
     let Some(moves) = useful.get(rec.offset as usize..rec.moves_end() as usize) else {
-        return Some("coups au-delà de la fin de games.bin".into());
+        return Some(crate::msg!("backend.db.verify.movesBeyond").into());
     };
     let mut p = rec.extras as usize;
     let entry = read_varint(f.extras, &mut p).and_then(|len| f.extras.get(p..p + len as usize));
     let Some(entry) = entry else {
-        return Some("tags et annotations tronqués dans extras.bin".into());
+        return Some(crate::msg!("backend.db.verify.extrasTruncated").into());
     };
     let mut q = 0;
     let tags_ok = read_varint(entry, &mut q).is_some_and(|n| (0..n * 2).all(|_| read_varint(entry, &mut q).is_some()));
     if !tags_ok {
-        return Some("tags supplémentaires illisibles".into());
+        return Some(crate::msg!("backend.db.verify.extraTagsUnreadable").into());
     }
     let [players, events, sites] = input.names;
     if rec.white_id > players || rec.black_id > players || rec.event_id > events || rec.site_id > sites {
-        return Some("nom de joueur, de tournoi ou de lieu inconnu".into());
+        return Some(crate::msg!("backend.db.verify.unknownName").into());
     }
     if rec.result > 3 || rec.eco > 500 {
-        return Some("résultat ou code ECO invalide".into());
+        return Some(crate::msg!("backend.db.verify.badResultOrEco").into());
     }
     let mut pos = if rec.flags & FLAG_HAS_FEN != 0 {
         match input.index.fens.get(&(id as u32)).map(|fen| parser::position_from_fen(fen)) {
             Some(Ok(p)) => p,
-            Some(Err(e)) => return Some(format!("FEN de départ illisible : {e}")),
-            None => return Some("FEN de départ absente".into()),
+            Some(Err(e)) => return Some(crate::msg!("backend.db.verify.fenUnreadable", error = e.to_string())),
+            None => return Some(crate::msg!("backend.db.verify.fenMissing").into()),
         }
     } else {
         Chess::default()
@@ -133,7 +133,7 @@ fn check_game(id: u64, f: &Files, input: &VerifyInput) -> Option<String> {
         };
         match next {
             Some(p) => pos = p,
-            None => return Some(format!("coup illisible au demi-coup {}", i + 1)),
+            None => return Some(crate::msg!("backend.db.verify.moveUnreadable", ply = i + 1)),
         }
     }
     None
@@ -147,7 +147,7 @@ pub fn verify(input: &VerifyInput, threads: usize, progress: &(dyn Fn(u64, u64) 
     let index_map = map_all(&dir.join("index.bin"))?;
     let index: &[u8] = index_map.as_deref().unwrap_or(&[]);
     if (index.len() as u64) < games * RECORD_SIZE as u64 {
-        return Err(DbError::Corrupt(format!("index.bin trop court pour {games} parties")));
+        return Err(DbError::Corrupt(crate::msg!("backend.db.detail.indexShort", games = games)));
     }
     let games_map = map_all(&dir.join("games.bin"))?;
     let extras_map = map_all(&dir.join("extras.bin"))?;
@@ -191,27 +191,27 @@ pub fn verify(input: &VerifyInput, threads: usize, progress: &(dyn Fn(u64, u64) 
         samples.extend(s);
     }
     samples.sort_by_key(|(id, _)| *id);
-    report.samples = samples.into_iter().take(MAX_SAMPLES).map(|(id, m)| format!("Partie {} : {m}", id + 1)).collect();
+    report.samples = samples.into_iter().take(MAX_SAMPLES).map(|(id, m)| crate::msg!("backend.db.verify.sample", game = id + 1, problem = m)).collect();
 
     // 2. Index des positions, sur un échantillon de parties saines.
     report.index_note = if !input.index_ready {
-        "Index des positions absent ou périmé : non contrôlé (il sera reconstruit).".into()
+        crate::msg!("backend.db.verify.indexSkipped").into()
     } else {
         let idx = PositionIndex::open_any(dir);
         let ops = idx.as_ref().and_then(|i| OpeningsIndex::open(dir, i.games()));
         match (idx, ops) {
             (Some(idx), Some(ops)) => {
                 check_index(&idx, &ops, &files, input, &mut report);
-                format!(
-                    "Index des positions contrôlé sur {} parties réparties dans la base : {}.",
-                    report.index_checked,
-                    match report.index_problems {
-                        0 => "aucune anomalie".to_owned(),
-                        n => format!("{n} partie(s) non conformes, reconstruisez l'index"),
+                crate::msg!(
+                    "backend.db.verify.indexChecked",
+                    checked = report.index_checked,
+                    result = match report.index_problems {
+                        0 => crate::msg!("backend.db.verify.noAnomaly").to_owned(),
+                        n => crate::msg!("backend.db.verify.problems", count = n),
                     }
                 )
             }
-            _ => "Index des positions illisible : reconstruisez-le.".into(),
+            _ => crate::msg!("backend.db.verify.indexUnreadable").into(),
         }
     };
     report.elapsed_ms = start.elapsed().as_millis() as u64;
@@ -292,11 +292,13 @@ mod tests {
         db.import_pgn(PGN.as_bytes(), |_| {}).unwrap();
         let r = run(&db);
         assert_eq!((r.games, r.games_with_problems), (3, 0), "{:?}", r.samples);
-        assert!(r.index_note.contains("non contrôlé"));
+        assert!(crate::i18n::is_msg(&r.index_note, "backend.db.verify.indexSkipped"));
         db.build_position_index(positions::DEFAULT_DEPTH, 2, &|_, _| {}).unwrap();
         let r = run(&db);
         assert_eq!((r.index_checked, r.index_problems), (3, 0), "{}", r.index_note);
-        assert!(r.index_note.contains("aucune anomalie"));
+        assert!(crate::i18n::is_msg(&r.index_note, "backend.db.verify.indexChecked"));
+        let note: serde_json::Value = serde_json::from_str(&r.index_note).unwrap();
+        assert!(crate::i18n::is_msg(note["result"].as_str().unwrap(), "backend.db.verify.noAnomaly"));
     }
 
     #[test]
@@ -314,6 +316,11 @@ mod tests {
         let db = Database::open(dir.path()).unwrap();
         let r = run(&db);
         assert_eq!(r.games_with_problems, 1);
-        assert_eq!(r.samples, ["Partie 1 : coup illisible au demi-coup 3"]);
+        assert_eq!(r.samples.len(), 1);
+        let sample: serde_json::Value = serde_json::from_str(&r.samples[0]).unwrap();
+        assert_eq!(sample["$msg"], "backend.db.verify.sample");
+        assert_eq!(sample["game"], 1);
+        let problem: serde_json::Value = serde_json::from_str(sample["problem"].as_str().unwrap()).unwrap();
+        assert_eq!((problem["$msg"].as_str(), problem["ply"].as_u64()), (Some("backend.db.verify.moveUnreadable"), Some(3)));
     }
 }

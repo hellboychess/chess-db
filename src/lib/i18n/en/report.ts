@@ -1,0 +1,48 @@
+// Section du catalogue anglais : rapport HTML sur un joueur, voir ../README.md (traduction de ../fr/report.ts).
+
+import type { Translation } from "../types";
+import type { report as fr } from "../fr/report";
+
+export const report = {
+  "report.folder": "Reports",
+  "report.file": "Report - {name}",
+  "report.title": "Report on {name}",
+  "report.base": "Database: {name}",
+  "report.maxElo": "Highest Elo {elo}",
+  "report.generated": "Generated on {date}",
+  "report.gamesByColor": "{white} with White, {black} with Black",
+  "report.percent": "{percent}%",
+  "report.results": "+ = −",
+  "report.score": "Score",
+  "report.opponentElo": "Average opponent Elo",
+  "report.cadences": "Time controls",
+  "report.cadence.classical": { one: "{count} classical", other: "{count} classical" },
+  "report.cadence.rapid": { one: "{count} rapid", other: "{count} rapid" },
+  "report.cadence.blitz": { one: "{count} blitz", other: "{count} blitz" },
+  "report.fast.one": "including {a}",
+  "report.fast.two": "including {a} and {b}",
+  "report.section.openingsWhite": "Favourite openings with White",
+  "report.section.openingsBlack": "Favourite openings with Black",
+  "report.section.opponentsWhite": "Most frequent opponents with White",
+  "report.section.opponentsBlack": "Most frequent opponents with Black",
+  "report.section.strongestWhite": "Strongest opposition with White",
+  "report.section.strongestBlack": "Strongest opposition with Black",
+  "report.col.eco": "ECO",
+  "report.col.opening": "Opening",
+  "report.col.games": "Games",
+  "report.col.opponent": "Opponent",
+  "report.col.maxElo": "Highest Elo",
+  "report.col.date": "Date",
+  "report.col.elo": "Elo",
+  "report.col.result": "Result",
+  "report.col.event": "Tournament",
+  "report.open": "Open",
+  "report.openTitle": "Open the game in Chess DB",
+  "report.listTitle": "Show these games in Chess DB",
+  "report.empty.openings": "No game with an ECO code.",
+  "report.empty.opponents": "No known opponent.",
+  "report.empty.strongest": "No game against a rated opponent.",
+  "report.noIndex": "Opening names are missing: the position index of this database has not been built yet.",
+  "report.footer":
+    "The links open Chess DB on the matching game or list of games (program installed with its installer, chessdb:// links).",
+} as const satisfies Translation<typeof fr>;

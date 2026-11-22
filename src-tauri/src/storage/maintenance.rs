@@ -152,7 +152,7 @@ pub fn swap_in(dir: &Path) -> io::Result<()> {
     let new = staging_dir(dir);
     let old = old_dir(dir);
     if !new.join(COMPLETE_MARK).exists() {
-        return Err(io::Error::other("la nouvelle version de la base est incomplète"));
+        return Err(io::Error::other(crate::msg!("backend.db.swapIncomplete")));
     }
     remove_dir_retry(&old)?;
     let had_old = dir.exists();
@@ -239,10 +239,10 @@ impl Database {
     fn extras_entry_len(&self, offset: u64) -> Result<usize> {
         let map = self.extras_map.as_deref().unwrap_or(&[]);
         let mut pos = offset as usize;
-        let len = read_varint(map, &mut pos).ok_or_else(|| corrupt(format!("entrée extras invalide à l'offset {offset}")))?;
+        let len = read_varint(map, &mut pos).ok_or_else(|| corrupt(crate::msg!("backend.db.detail.extrasInvalid", offset = offset)))?;
         let end = pos.saturating_add(len as usize);
         if end > map.len() {
-            return Err(corrupt(format!("entrée extras tronquée à l'offset {offset}")));
+            return Err(corrupt(crate::msg!("backend.db.detail.extrasTruncated", offset = offset)));
         }
         Ok(end - offset as usize)
     }
@@ -382,7 +382,7 @@ impl Compactor {
 
     fn check_unchanged(&self, db: &Database) -> Result<()> {
         if db.content_version != self.version || db.count != self.games_before {
-            return Err(DbError::Invalid("la base a été modifiée pendant le compactage".into()));
+            return Err(DbError::Invalid(crate::msg!("backend.db.compactChanged").into()));
         }
         Ok(())
     }
@@ -413,14 +413,14 @@ impl Compactor {
     pub fn finish(mut self, db: &Database) -> Result<CompactReport> {
         self.check_unchanged(db)?;
         if self.done != self.live.len() {
-            return Err(DbError::Invalid("compactage inachevé".into()));
+            return Err(DbError::Invalid(crate::msg!("backend.db.compactIncomplete").into()));
         }
         for w in [&mut self.index_w, &mut self.games_w, &mut self.extras_w] {
             w.flush()?;
             w.get_ref().sync_all()?;
         }
         let meta = self.staging.join("meta.sqlite");
-        let path = meta.to_str().ok_or_else(|| DbError::Invalid("chemin de la base illisible".into()))?;
+        let path = meta.to_str().ok_or_else(|| DbError::Invalid(crate::msg!("backend.db.basePathUnreadable").into()))?;
         db.conn.execute("VACUUM INTO ?1", [path])?;
         {
             let mut conn = Connection::open(&meta)?;
@@ -561,7 +561,7 @@ impl Database {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
             _ => {}
         }
-        let path = meta_copy.to_str().ok_or_else(|| DbError::Invalid("chemin de la copie illisible".into()))?;
+        let path = meta_copy.to_str().ok_or_else(|| DbError::Invalid(crate::msg!("backend.db.copyPathUnreadable").into()))?;
         self.conn.execute("VACUUM INTO ?1", [path])?;
         let mut src = BackupSource {
             dir: self.dir.clone(),
@@ -617,7 +617,7 @@ pub fn write_backup(src: &BackupSource, path: &Path, progress: &dyn Fn(u64, u64)
             while left > 0 {
                 let n = r.read(&mut buf)?;
                 if n == 0 {
-                    return Err(corrupt(format!("{} plus court que prévu", f.name)));
+                    return Err(corrupt(crate::msg!("backend.db.detail.fileShort", file = f.name.clone())));
                 }
                 crc.update(&buf[..n]);
                 w.write_all(&buf[..n])?;
@@ -646,7 +646,7 @@ pub fn write_backup(src: &BackupSource, path: &Path, progress: &dyn Fn(u64, u64)
 }
 
 fn invalid_backup() -> DbError {
-    DbError::Invalid("ce fichier n'est pas une copie de sauvegarde de Chess DB, ou il est incomplet".into())
+    DbError::Invalid(crate::msg!("backend.db.notBackup").into())
 }
 
 /// Lit l'en-tête d'une copie de sauvegarde et vérifie sa taille.
@@ -727,16 +727,13 @@ pub fn restore_backup(path: &Path, dir: &Path, name: Option<&str>, progress: &dy
             let mut stored = [0u8; 4];
             r.read_exact(&mut stored).map_err(|_| invalid_backup())?;
             if u32::from_le_bytes(stored) != crc {
-                return Err(DbError::Invalid(format!(
-                    "la copie de sauvegarde est abîmée ({} ne correspond pas à sa somme de contrôle)",
-                    file.name
-                )));
+                return Err(DbError::Invalid(crate::msg!("backend.db.backupDamaged", file = file.name.clone())));
             }
         }
         {
             let db = Database::open(&staging)?;
             if db.len() != info.games {
-                return Err(corrupt(format!("{} parties lues, {} attendues", db.len(), info.games)));
+                return Err(corrupt(crate::msg!("backend.db.detail.gamesRead", read = db.len(), expected = info.games)));
             }
             if let Some(n) = name {
                 db.set_name(n)?;
@@ -901,7 +898,7 @@ mod tests {
         bytes[n - 20] ^= 0xFF;
         let bad = root.path().join("abîmée.cdbak");
         fs::write(&bad, &bytes).unwrap();
-        assert!(restore_backup(&bad, &dir, None, &|_, _| {}).unwrap_err().to_string().contains("abîmée"));
+        assert!(crate::i18n::is_msg(&restore_backup(&bad, &dir, None, &|_, _| {}).unwrap_err().to_string(), "backend.db.backupDamaged"));
         assert!(!staging_dir(&dir).exists());
         fs::write(&bad, b"rien").unwrap();
         assert!(read_backup_info(&bad).is_err());

@@ -5,6 +5,7 @@
   import { untrack } from "svelte";
   import { getTournaments } from "$lib/api";
   import type { TournamentQuery, TournamentRow, TournamentSortKey } from "$lib/chess/types";
+  import { fmt, t, type PlainKey } from "$lib/i18n/index.svelte";
 
   type Props = {
     base: string;
@@ -27,14 +28,21 @@
   const MAX_BLOCKS = 40;
   const DEBOUNCE_MS = 180;
 
-  type Column = { key?: TournamentSortKey; label: string; title?: string; end?: boolean; descFirst?: boolean };
+  /** `label` et `title` sont des clés de catalogue, traduites à l'affichage. */
+  type Column = { key?: TournamentSortKey; label: PlainKey; title?: PlainKey; end?: boolean; descFirst?: boolean };
   const columns: Column[] = [
-    { key: "name", label: "Tournoi", title: "Trier par nom" },
-    { key: "year", label: "Année", title: "Trier par année", descFirst: true },
-    { key: "site", label: "Lieu", title: "Trier par lieu" },
-    { key: "games", label: "Parties", title: "Trier par nombre de parties", end: true, descFirst: true },
-    { key: "averageElo", label: "Elo moy.", title: "Elo moyen des joueurs : trier par Elo moyen", end: true, descFirst: true },
-    { label: "Dates" },
+    { key: "name", label: "lists.tournaments.column.name", title: "lists.tournaments.column.name.title" },
+    { key: "year", label: "lists.tournaments.column.year", title: "lists.tournaments.column.year.title", descFirst: true },
+    { key: "site", label: "lists.tournaments.column.site", title: "lists.tournaments.column.site.title" },
+    { key: "games", label: "lists.tournaments.column.games", title: "lists.tournaments.column.games.title", end: true, descFirst: true },
+    {
+      key: "averageElo",
+      label: "lists.tournaments.column.averageElo",
+      title: "lists.tournaments.column.averageElo.title",
+      end: true,
+      descFirst: true,
+    },
+    { label: "lists.tournaments.column.dates" },
   ];
 
   let query = $state<TournamentQuery>({ name: "", sort: "year", descending: true });
@@ -216,7 +224,6 @@
   }
   const ariaSort = (c: Column) => (c.key && query.sort === c.key ? (query.descending ? "descending" : "ascending") : undefined);
 
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
   const elo = (n: number) => (n > 0 ? String(Math.round(n)) : "");
   /** `AAAA.MM.JJ` vers `JJ.MM.AAAA` ; les parties inconnues (`??`) sont omises. */
   function dateText(s: string): string {
@@ -240,29 +247,29 @@
   }
 </script>
 
-<section class="tournaments" style:--row-h="{rowHeight}px" aria-label="Tournois">
+<section class="tournaments" style:--row-h="{rowHeight}px" aria-label={t("lists.tournaments.label")}>
   <div class="filterbar">
     <label class="searchbox">
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
       <input
         bind:this={filterInput}
         type="search"
-        placeholder="Filtrer les tournois (nom ou lieu)"
-        aria-label="Filtrer les tournois"
+        placeholder={t("lists.tournaments.filter.placeholder")}
+        aria-label={t("lists.tournaments.filter.label")}
         bind:value={query.name}
         onkeydown={onFilterKeydown}
         spellcheck="false"
         autocomplete="off"
       />
     </label>
-    <span class="count tabular muted" aria-live="polite">{total === null ? "" : `${fmt(total)} tournoi${total > 1 ? "s" : ""}`}</span>
+    <span class="count tabular muted" aria-live="polite">{total === null ? "" : t("lists.tournaments.count", { count: total })}</span>
   </div>
 
   <div
     bind:this={grid}
     class="grid"
     role="grid"
-    aria-label="Tournois"
+    aria-label={t("lists.tournaments.label")}
     aria-rowcount={count + 1}
     aria-colcount={columns.length}
     aria-activedescendant={selectedRow ? `${uid}-t${selected}` : undefined}
@@ -273,12 +280,12 @@
       {#each columns as c, ci (ci)}
         <div role="columnheader" aria-sort={ariaSort(c)} class="cell" class:end={c.end}>
           {#if c.key}
-            <button class="sort" class:active={ariaSort(c) !== undefined} title={c.title} onclick={() => sortBy(c)}>
-              <span>{c.label}</span>
+            <button class="sort" class:active={ariaSort(c) !== undefined} title={c.title ? t(c.title) : undefined} onclick={() => sortBy(c)}>
+              <span>{t(c.label)}</span>
               <svg viewBox="0 0 10 10" aria-hidden="true" class:desc={query.descending}><path d="M2 6.5 5 3.5l3 3" /></svg>
             </button>
           {:else}
-            <span class="static">{c.label}</span>
+            <span class="static">{t(c.label)}</span>
           {/if}
         </div>
       {/each}
@@ -309,7 +316,7 @@
               <div role="gridcell" class="cell tabular secondary">{r.year}</div>
               <div role="gridcell" class="cell secondary" title={r.site}>{r.site}</div>
               <div role="gridcell" class="cell end tabular">{fmt(r.games)}</div>
-              <div role="gridcell" class="cell end tabular muted" title={r.averageElo > 0 ? "Elo moyen des joueurs" : undefined}>{elo(r.averageElo)}</div>
+              <div role="gridcell" class="cell end tabular muted" title={r.averageElo > 0 ? t("lists.tournaments.averageEloTitle") : undefined}>{elo(r.averageElo)}</div>
               <div role="gridcell" class="cell tabular secondary">{dates(r)}</div>
             {:else}
               {#each columns as _, ci (ci)}
@@ -322,16 +329,16 @@
 
       {#if error}
         <div class="message">
-          <p>Impossible de charger les tournois : {error}</p>
-          <button class="link" onclick={refresh}>Réessayer</button>
+          <p>{t("lists.tournaments.error", { error })}</p>
+          <button class="link" onclick={refresh}>{t("lists.retry")}</button>
         </div>
       {:else if total === 0}
         <div class="message">
           {#if applied.name?.trim()}
-            <p>Aucun tournoi ne correspond à ce filtre.</p>
-            <button class="link" onclick={() => (query = { ...query, name: "" })}>Effacer le filtre</button>
+            <p>{t("lists.tournaments.noMatch")}</p>
+            <button class="link" onclick={() => (query = { ...query, name: "" })}>{t("lists.clearFilter")}</button>
           {:else}
-            <p>Aucun tournoi dans cette base.</p>
+            <p>{t("lists.tournaments.empty")}</p>
           {/if}
         </div>
       {/if}

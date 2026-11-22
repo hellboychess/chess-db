@@ -306,7 +306,7 @@ pub fn status(dir: &Path, games: u64, version: u64, ready: bool) -> IndexStatus 
     let path = dir.join(POSITIONS_FILE);
     let opening_size = fs::metadata(dir.join(OPENINGS_FILE)).map_or(0, |m| m.len());
     let Ok(meta) = fs::metadata(&path) else {
-        s.reason = (!ready).then(|| "L'index n'a pas encore été construit.".to_owned());
+        s.reason = (!ready).then(|| crate::msg!("backend.db.index.notBuilt").to_owned());
         return s;
     };
     s.present = true;
@@ -319,7 +319,7 @@ pub fn status(dir: &Path, games: u64, version: u64, ready: bool) -> IndexStatus 
     let mut head = [0u8; HEADER_SIZE];
     let header = File::open(&path).and_then(|mut f| f.read_exact(&mut head)).ok().and_then(|_| Header::from_bytes(&head));
     let Some(h) = header else {
-        s.reason = Some("Le fichier de l'index est illisible.".into());
+        s.reason = Some(crate::msg!("backend.db.index.unreadable").into());
         return s;
     };
     (s.games, s.depth, s.entries, s.groups) = (h.games, h.depth, h.entries, h.groups);
@@ -327,15 +327,15 @@ pub fn status(dir: &Path, games: u64, version: u64, ready: bool) -> IndexStatus 
         return s;
     }
     s.reason = Some(if !header_fits(&h, meta.len()) {
-        "Le fichier de l'index est incomplet ou abîmé.".into()
+        crate::msg!("backend.db.index.incomplete").into()
     } else if h.games != games {
-        format!("L'index couvre {} parties, la base en compte {} : des parties ont été ajoutées ou retirées.", h.games, games)
+        crate::msg!("backend.db.index.gamesMismatch", indexed = h.games, games = games).into()
     } else if h.version != version {
-        "La base a été modifiée depuis la construction de l'index.".into()
+        crate::msg!("backend.db.index.modified").into()
     } else if opening_size == 0 {
-        "Les ouvertures reconnues manquent.".into()
+        crate::msg!("backend.db.index.openingsMissing").into()
     } else {
-        "La table des ouvertures du programme a changé depuis la construction de l'index.".into()
+        crate::msg!("backend.db.index.openingsChanged").into()
     });
     s
 }
@@ -433,7 +433,7 @@ fn map_prefix(path: &Path, len: u64) -> Result<Option<Mmap>> {
     // SAFETY : lecture seule ; l'import attend la fin d'une construction (voir commands).
     let map = unsafe { Mmap::map(&file)? };
     if (map.len() as u64) < len {
-        return Err(corrupt(format!("{} plus court que prévu", path.display())));
+        return Err(corrupt(crate::msg!("backend.db.detail.fileShort", file = path.display().to_string())));
     }
     Ok(Some(map))
 }
@@ -665,7 +665,7 @@ fn build_inner(
             .collect();
         let mut all = Vec::new();
         for w in workers {
-            all.extend(w.join().map_err(|_| corrupt("construction de l'index interrompue"))??);
+            all.extend(w.join().map_err(|_| corrupt(crate::msg!("backend.db.detail.indexInterrupted")))??);
         }
         Ok(all)
     })?;
@@ -709,7 +709,7 @@ fn build_inner(
         let batch: Vec<usize> = (p..(p + threads).min(PARTITIONS)).collect();
         let encoded: Vec<Result<Encoded>> = std::thread::scope(|s| {
             let hs: Vec<_> = batch.iter().map(|&q| s.spawn(move || encode_partition(&work.join(format!("{q:03}.raw")), bits))).collect();
-            hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(corrupt("tri interrompu")))).collect()
+            hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(corrupt(crate::msg!("backend.db.detail.sortInterrupted"))))).collect()
         });
         for (q, enc) in batch.iter().zip(encoded) {
             let enc = enc?;
@@ -905,7 +905,7 @@ mod tests {
         assert_eq!(h.eco, "B90");
         assert!(h.eco_deduced);
         let najdorf = "Sicilian Defense: Najdorf Variation";
-        assert!(h.opening == najdorf || h.opening_detail == najdorf, "{} / {}", h.opening, h.opening_detail);
+        assert_eq!(h.opening, najdorf);
         let london = db.header(2).unwrap();
         // 1. d4 Cf6 2. Ff4 g6 3. Cf3 Ch5 : la dernière position connue de la table.
         assert!(!london.opening.is_empty());

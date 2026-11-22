@@ -22,7 +22,8 @@
   import type { BoardGlyph } from "$lib/chess/glyphs";
   import { legalMoves } from "$lib/api";
   import { playSound, preloadSounds, soundOf } from "$lib/sound";
-  import { commentShapes, givesCheck, moveParts } from "$lib/chess/notation";
+  import { commentShapes, endText, givesCheck, moveParts } from "$lib/chess/notation";
+  import { t } from "$lib/i18n/index.svelte";
   import { STARTING_FEN } from "$lib/chess/board";
   import type { EngineScore, GameHeader, PositionMoves } from "$lib/chess/types";
   import type { Color } from "$lib/chess/board";
@@ -78,7 +79,13 @@
     const m = session.nodes[n];
     return moveParts(m.number, m.white, m.san, figurineStyle());
   };
-  const ply = $derived(!node || session.current === 0 ? [{ text: "Départ" }] : moveLabel(session.current));
+  const ply = $derived(!node || session.current === 0 ? [{ text: t("notation.board.start") }] : moveLabel(session.current));
+  const boardLabel = $derived(
+    !node || session.current === 0
+      ? t("notation.board.atStart", { label: t("notation.board.label") })
+      : t("notation.board.afterMove", { label: t("notation.board.label"), san: node.san }),
+  );
+  const sideName = (c: Color) => t(c === "white" ? "common.white" : "common.black");
 
   // --- Coups légaux de la position affichée (calculés côté Rust, gardés en cache) ---
   let position = $state<PositionMoves | null>(null);
@@ -153,17 +160,20 @@
 </script>
 
 {#snippet playerBar(p: Player | null, where: "top" | "bottom")}
-  <div class="player {where}" aria-label={p ? `${p.color === "white" ? "Blancs" : "Noirs"} : ${p.name || "inconnu"}` : undefined}>
+  <div
+    class="player {where}"
+    aria-label={p ? t("notation.player.label", { side: sideName(p.color), name: p.name || t("notation.player.unknown") }) : undefined}
+  >
     {#if p}
       <span class="side {p.color}" aria-hidden="true"></span>
-      <span class="pname" class:unknown={!p.name} title={p.name}>{p.name || (p.color === "white" ? "Blancs" : "Noirs")}</span>
+      <span class="pname" class:unknown={!p.name} title={p.name}>{p.name || sideName(p.color)}</span>
       {#if p.points}
         <span
           class="points tabular"
           class:win={p.points === "1"}
           class:loss={p.points === "0"}
           class:draw={p.points === "½"}
-          title={p.points === "1" ? "Victoire" : p.points === "0" ? "Défaite" : "Nulle"}>{p.points}</span
+          title={p.points === "1" ? t("notation.result.win") : p.points === "0" ? t("notation.result.loss") : t("notation.result.draw")}>{p.points}</span
         >
       {/if}
       {#if p.elo}<span class="pelo tabular" title="Elo">{p.elo}</span>{/if}
@@ -171,7 +181,7 @@
   </div>
 {/snippet}
 
-<section class="board-panel" aria-label="Échiquier">
+<section class="board-panel" aria-label={t("notation.board.label")}>
   <div class="fit" style:--player-h="{PLAYER_H}px" style:--gauge-w="{GAUGE_W}px">
     <div class="stage">
       {@render playerBar(top, "top")}
@@ -198,12 +208,12 @@
           moves={session.game && position?.fen === fen ? position.moves : null}
           onmove={(m) => session.play(m)}
           onundo={session.undo}
-          label="Échiquier, {!node || session.current === 0 ? 'position de départ' : `après ${node.san}`}"
+          label={boardLabel}
         />
 
         {#if session.choice}
           {@const c = session.choice}
-          <div class="choice" role="listbox" aria-label="Variantes">
+          <div class="choice" role="listbox" aria-label={t("notation.variations")}>
             {#each c.options as n, i (n)}
               <!-- Clavier : ↑ ↓ Entrée gérés par la fenêtre (le focus reste où il est). -->
               <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -219,7 +229,7 @@
                 onpointerleave={() => hovered === i && (hovered = null)}
               >
                 <span class="san"><Signs parts={moveLabel(n)} /></span>
-                {#if i === 0}<span class="tag">suite</span>{/if}
+                {#if i === 0}<span class="tag">{t("notation.tag.mainLine")}</span>{/if}
               </div>
             {/each}
           </div>
@@ -229,20 +239,20 @@
     </div>
   </div>
 
-  <div class="controls" role="toolbar" aria-label="Navigation dans la partie">
-    <button class="nav" onclick={session.start} disabled={session.atStart} aria-label="Début" title="Début (Origine)">
+  <div class="controls" role="toolbar" aria-label={t("notation.nav.controls")}>
+    <button class="nav" onclick={session.start} disabled={session.atStart} aria-label={t("notation.nav.start")} title={t("notation.nav.startTitle")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3v10M12.5 3.5 6.5 8l6 4.5z" /></svg>
     </button>
-    <button class="nav" onclick={session.back} disabled={session.atStart} aria-label="Coup précédent" title="Coup précédent (←)">
+    <button class="nav" onclick={session.back} disabled={session.atStart} aria-label={t("notation.nav.previous")} title={t("notation.nav.previousTitle")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5 4.5 8l6 4.5z" /></svg>
     </button>
     <span class="ply tabular" aria-live="polite">
-      <Signs parts={ply} />{#if position?.end && position.fen === fen}<span class="end">{" · "}{position.end}</span>{/if}
+      <Signs parts={ply} />{#if position?.end && position.fen === fen}<span class="end">{" · "}{endText(position.end)}</span>{/if}
     </span>
-    <button class="nav" onclick={session.forward} disabled={session.atEnd} aria-label="Coup suivant" title="Coup suivant (→)">
+    <button class="nav" onclick={session.forward} disabled={session.atEnd} aria-label={t("notation.nav.next")} title={t("notation.nav.nextTitle")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 11.5 8l-6 4.5z" /></svg>
     </button>
-    <button class="nav" onclick={session.end} disabled={session.atEnd} aria-label="Fin de la ligne" title="Fin de la ligne (Fin)">
+    <button class="nav" onclick={session.end} disabled={session.atEnd} aria-label={t("notation.nav.end")} title={t("notation.nav.endTitle")}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 3v10M3.5 3.5 9.5 8l-6 4.5z" /></svg>
     </button>
     <!-- Bascule rapide : clic droit = dessiner (cercle, flèche) ou reprendre le coup. -->
@@ -251,10 +261,8 @@
       class:on={!settings.rightClickUndo}
       onclick={() => (settings.rightClickUndo = !settings.rightClickUndo)}
       aria-pressed={!settings.rightClickUndo}
-      aria-label="Clic droit pour dessiner"
-      title={settings.rightClickUndo
-        ? "Clic droit : reprend le coup. Cliquer pour dessiner au clic droit (cercles, flèches)"
-        : "Clic droit : dessine (cercle, flèche en glissant). Cliquer pour qu'il reprenne le coup"}
+      aria-label={t("notation.draw.label")}
+      title={settings.rightClickUndo ? t("notation.draw.onTitle") : t("notation.draw.offTitle")}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3 13 5.5 6 12.5 3 13l.5-3zM9 4.5 11.5 7" /></svg>
     </button>

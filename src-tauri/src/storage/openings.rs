@@ -3,8 +3,13 @@
 //! - `data/openings/lichess.tsv` : environ 3 900 lignes « ECO, nom, coups » du dépôt
 //!   lichess-org/chess-openings (domaine public). Chaque ligne est rejouée et la
 //!   position atteinte est indexée par son hash Zobrist.
-//! - `data/openings/lichess_fr.tsv` : traduction française des noms lichess
-//!   (« nom anglais, nom français ») ; un nom absent reste en anglais.
+//! - `data/openings/lichess_<langue>.tsv` : traductions des noms lichess (« nom anglais,
+//!   tabulation, nom traduit »), déclarées dans [`TRANSLATIONS`]. Un nom absent reste en
+//!   anglais. L'anglais n'a pas de fichier : ce sont les noms lichess d'origine.
+//!
+//! Le Rust n'envoie que le nom lichess d'origine. L'interface reçoit la table d'une
+//! langue par la commande `get_opening_names` ([`OpeningTable::names`]) et traduit
+//! les noms à l'affichage.
 //!
 //! L'ouverture d'une partie est la dernière position de sa ligne principale présente
 //! dans la table (calculée avec l'index des positions, voir [`super::positions`]).
@@ -14,15 +19,18 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use serde::Serialize;
 use shakmaty::san::San;
 use shakmaty::zobrist::Zobrist64;
 use shakmaty::{Chess, EnPassantMode, Position};
 
+use crate::i18n::Lang;
 use crate::parser::fields;
 
 const LICHESS: &str = include_str!("../../data/openings/lichess.tsv");
-const LICHESS_FR: &str = include_str!("../../data/openings/lichess_fr.tsv");
+
+/// Traductions disponibles, par langue. Ajouter une langue : un fichier
+/// `data/openings/lichess_<langue>.tsv` et une ligne ici.
+const TRANSLATIONS: &[(Lang, &str)] = &[(Lang::Fr, include_str!("../../data/openings/lichess_fr.tsv"))];
 
 /// Une ligne de la table lichess.
 #[derive(Debug)]
@@ -33,6 +41,8 @@ pub struct Opening {
     pub name: String,
     /// Nombre de demi-coups de la ligne.
     pub plies: u16,
+    /// Coups de la ligne en SAN anglaise, sans numéros : « e4 e5 Nf3 Nc6 Bb5 ».
+    pub moves: String,
 }
 
 /// Ouverture reconnue d'une partie : numéro de sa ligne dans la table (0 = aucune).
@@ -42,22 +52,12 @@ pub struct GameOpening {
     pub id: u16,
 }
 
-/// Ce que l'interface affiche : « nom (ECO) ».
-#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct OpeningInfo {
-    /// Nom traduit, sinon nom lichess anglais ; vide si aucune ligne reconnue.
-    pub name: String,
-    /// Nom lichess d'origine quand `name` est une traduction, sinon vide.
-    pub detail: String,
-}
-
 pub struct OpeningTable {
     /// `openings[id - 1]`.
     openings: Vec<Opening>,
     by_hash: HashMap<u64, u16>,
-    /// Nom anglais → nom français.
-    french: HashMap<String, String>,
+    /// Nom lichess anglais → nom traduit, pour chaque langue de [`TRANSLATIONS`].
+    translations: Vec<(Lang, HashMap<String, String>)>,
     /// Empreinte des coups de la table : un `openings.bin` construit avec d'autres
     /// lignes doit être recalculé (les numéros d'ouvertures ont changé).
     pub fingerprint: u64,
@@ -100,6 +100,17 @@ pub fn without_repeats(name: &str) -> String {
     parts.join(", ")
 }
 
+/// Lit un fichier de traductions : une ligne d'en-tête, puis « nom anglais, tabulation,
+/// nom traduit ». Une traduction vide est ignorée ; les répétitions sont retirées.
+fn parse_translations(tsv: &str) -> HashMap<String, String> {
+    tsv.lines()
+        .skip(1)
+        .filter_map(|l| l.split_once('\t'))
+        .filter(|(_, tr)| !tr.trim().is_empty())
+        .map(|(en, tr)| (en.to_owned(), without_repeats(tr.trim())))
+        .collect()
+}
+
 impl OpeningTable {
     fn load() -> OpeningTable {
         let mut openings = Vec::new();
@@ -112,6 +123,7 @@ impl OpeningTable {
             let mut pos = Chess::default();
             let mut plies = 0u16;
             let mut ok = true;
+            let mut line: Vec<&str> = Vec::new();
             for tok in moves.split_whitespace() {
                 if tok.ends_with('.') {
                     continue; // numéro de coup
@@ -120,6 +132,7 @@ impl OpeningTable {
                     Some(m) => {
                         pos.play_unchecked(m);
                         plies += 1;
+                        line.push(tok);
                     }
                     None => {
                         ok = false;
@@ -131,19 +144,13 @@ impl OpeningTable {
                 continue;
             }
             moves_fp = fnv1a(&[&moves_fp.to_le_bytes(), moves.as_bytes()]);
-            openings.push(Opening { eco: fields::parse_eco(eco), name: name.to_owned(), plies });
+            openings.push(Opening { eco: fields::parse_eco(eco), name: name.to_owned(), plies, moves: line.join(" ") });
             max_plies = max_plies.max(plies);
             // Deux lignes qui transposent : la première (la plus générale) garde la position.
             by_hash.entry(hash(&pos)).or_insert(openings.len() as u16);
         }
-        let french = LICHESS_FR
-            .lines()
-            .skip(1)
-            .filter_map(|l| l.split_once('\t'))
-            .filter(|(_, fr)| !fr.trim().is_empty())
-            .map(|(en, fr)| (en.to_owned(), without_repeats(fr.trim())))
-            .collect();
-        OpeningTable { openings, by_hash, french, fingerprint: moves_fp, max_plies }
+        let translations = TRANSLATIONS.iter().map(|(lang, tsv)| (*lang, parse_translations(tsv))).collect();
+        OpeningTable { openings, by_hash, translations, fingerprint: moves_fp, max_plies }
     }
 
     /// Ligne qui aboutit à cette position (hash de [`hash`]).
@@ -161,18 +168,15 @@ impl OpeningTable {
         self.get(o.id).map_or(0, |x| x.eco)
     }
 
-    /// Noms à afficher : la traduction si elle existe, sinon le nom lichess.
-    pub fn info(&self, o: GameOpening) -> OpeningInfo {
-        let Some(x) = self.get(o.id) else { return OpeningInfo::default() };
-        match self.french.get(&x.name) {
-            Some(fr) => OpeningInfo { name: fr.clone(), detail: x.name.clone() },
-            None => OpeningInfo { name: x.name.clone(), detail: String::new() },
-        }
+    /// Table « nom lichess anglais → nom traduit » d'une langue. `None` pour l'anglais
+    /// (les noms lichess d'origine) ou une langue sans fichier de traduction.
+    pub fn names(&self, lang: Lang) -> Option<&HashMap<String, String>> {
+        self.translations.iter().find(|(l, _)| *l == lang).map(|(_, names)| names)
     }
 
-    /// Lignes de la table, et noms traduits.
+    /// Lignes de la table, et noms traduits (toutes langues confondues).
     pub fn len(&self) -> (usize, usize) {
-        (self.openings.len(), self.french.len())
+        (self.openings.len(), self.translations.iter().map(|(_, names)| names.len()).sum())
     }
 }
 
@@ -248,14 +252,25 @@ mod tests {
     }
 
     #[test]
-    fn traduction_si_presente() {
-        let t = table();
-        let najdorf = recognize(line(&["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"]));
-        let info = t.info(najdorf);
-        match t.french.get("Sicilian Defense: Najdorf Variation") {
-            Some(fr) => assert_eq!(info, OpeningInfo { name: fr.clone(), detail: "Sicilian Defense: Najdorf Variation".into() }),
-            None => assert_eq!(info, OpeningInfo { name: "Sicilian Defense: Najdorf Variation".into(), detail: String::new() }),
-        }
-        assert_eq!(t.info(GameOpening::default()), OpeningInfo::default());
+    fn names_francais() {
+        let fr = table().names(Lang::Fr).expect("traductions françaises");
+        assert_eq!(fr.get("Sicilian Defense: Najdorf Variation").map(String::as_str), Some("Défense sicilienne: Variante Najdorf"));
+        assert!(fr.get("Nom absent de la table").is_none());
+    }
+
+    #[test]
+    fn anglais_sans_table() {
+        assert!(table().names(Lang::En).is_none());
+    }
+
+    #[test]
+    fn traduction_passee_par_without_repeats() {
+        let names = parse_translations(
+            "en\tfr\nGambit\tGambit dame refusé, gambit-dame refusé, variante classique\nVide\t  \nSans\tSans doublon\n",
+        );
+        assert_eq!(names.get("Gambit").map(String::as_str), Some("Gambit dame refusé, variante classique"));
+        assert!(!names.contains_key("Vide"), "une traduction vide est ignorée");
+        assert_eq!(names.get("Sans").map(String::as_str), Some("Sans doublon"));
+        assert!(!names.contains_key("en"), "la ligne d'en-tête est ignorée");
     }
 }

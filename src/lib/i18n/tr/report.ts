@@ -1,0 +1,48 @@
+// Section du catalogue turc : oyuncu raporu (HTML), voir ../README.md (traduction de ../fr/report.ts).
+
+import type { Translation } from "../types";
+import type { report as fr } from "../fr/report";
+
+export const report = {
+  "report.folder": "Raporlar",
+  "report.file": "Rapor - {name}",
+  "report.title": "Oyuncu raporu: {name}",
+  "report.base": "Veritabanı: {name}",
+  "report.maxElo": "En yüksek Elo {elo}",
+  "report.generated": "Oluşturulma tarihi: {date}",
+  "report.gamesByColor": "Beyazla {white}, Siyahla {black}",
+  "report.percent": "%{percent}",
+  "report.results": "+ = −",
+  "report.score": "Puan",
+  "report.opponentElo": "Rakiplerin ortalama Elo'su",
+  "report.cadences": "Zaman kontrolleri",
+  "report.cadence.classical": { one: "{count} klasik", other: "{count} klasik" },
+  "report.cadence.rapid": { one: "{count} hızlı", other: "{count} hızlı" },
+  "report.cadence.blitz": { one: "{count} blitz", other: "{count} blitz" },
+  "report.fast.one": "bunların {a} oyunu",
+  "report.fast.two": "bunların {a} ve {b} oyunu",
+  "report.section.openingsWhite": "Beyazla en sık oynanan açılışlar",
+  "report.section.openingsBlack": "Siyahla en sık oynanan açılışlar",
+  "report.section.opponentsWhite": "Beyazla en sık karşılaşılan rakipler",
+  "report.section.opponentsBlack": "Siyahla en sık karşılaşılan rakipler",
+  "report.section.strongestWhite": "Beyazla en güçlü rakipler",
+  "report.section.strongestBlack": "Siyahla en güçlü rakipler",
+  "report.col.eco": "ECO",
+  "report.col.opening": "Açılış",
+  "report.col.games": "Oyun",
+  "report.col.opponent": "Rakip",
+  "report.col.maxElo": "En yüksek Elo",
+  "report.col.date": "Tarih",
+  "report.col.elo": "Elo",
+  "report.col.result": "Sonuç",
+  "report.col.event": "Turnuva",
+  "report.open": "Aç",
+  "report.openTitle": "Oyunu Chess DB'de aç",
+  "report.listTitle": "Bu oyunları Chess DB'de göster",
+  "report.empty.openings": "ECO kodu olan oyun yok.",
+  "report.empty.opponents": "Bilinen rakip yok.",
+  "report.empty.strongest": "Elo'su olan bir rakibe karşı oyun yok.",
+  "report.noIndex": "Açılış adları eksik: bu veritabanının pozisyon dizini henüz oluşturulmadı.",
+  "report.footer":
+    "Bağlantılar Chess DB'yi ilgili oyunda veya oyun listesinde açar (kurulum programıyla kurulmuş program, chessdb:// bağlantıları).",
+} as const satisfies Translation<typeof fr>;

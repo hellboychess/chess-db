@@ -5,6 +5,7 @@
   // Le texte tapé reste une recherche par morceau de nom s'il n'est pas complété.
   import { suggestNames } from "$lib/api";
   import type { NameKind, NameSuggestion } from "$lib/chess/types";
+  import { fmt } from "$lib/i18n/index.svelte";
 
   type Props = {
     base: string;
@@ -21,8 +22,6 @@
   let open = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let request = 0;
-
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
 
   function lookup(text: string) {
     clearTimeout(timer);

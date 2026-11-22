@@ -119,7 +119,7 @@ fn play_san(pos: &Chess, san_plus: &SanPlus) -> Result<(u8, Chess), String> {
     if san_plus.san == San::Null {
         return movecode::play_null(pos)
             .map(|p| (NULL_MOVE, p))
-            .ok_or_else(|| "coup nul impossible : le roi est en échec".to_owned());
+            .ok_or_else(|| crate::msg!("backend.pgn.nullInCheck").to_owned());
     }
     let mv = san_plus.san.to_move(pos).map_err(|e| e.to_string())?;
     let code = movecode::encode_move(pos, &mv);
@@ -165,7 +165,7 @@ impl Visitor for GameVisitor {
                         }
                     }
                     Err(e) => {
-                        g.error.get_or_insert(format!("FEN invalide « {fen} » : {e}"));
+                        g.error.get_or_insert(crate::msg!("backend.pgn.badFen", fen = &fen, error = e));
                         t.skip_moves = true;
                     }
                 }
@@ -198,7 +198,7 @@ impl Visitor for GameVisitor {
                 return ControlFlow::Continue(());
             }
             if m.game.moves.len() >= MAX_PLIES {
-                m.game.error.get_or_insert("partie tronquée : trop de demi-coups".into());
+                m.game.error.get_or_insert(crate::msg!("backend.pgn.gameTruncated").into());
                 m.stopped = true;
                 return ControlFlow::Continue(());
             }
@@ -211,7 +211,7 @@ impl Visitor for GameVisitor {
                 }
                 Err(e) => {
                     let ply = m.game.moves.len() + 1;
-                    m.game.error.get_or_insert(format!("coup « {san_plus} » refusé au demi-coup {ply} : {e}"));
+                    m.game.error.get_or_insert(crate::msg!("backend.pgn.moveRefused", san = san_plus.to_string(), ply = ply, error = e));
                     m.stopped = true;
                 }
             }
@@ -227,7 +227,7 @@ impl Visitor for GameVisitor {
                 }
                 Err(e) => {
                     f.skipping = true;
-                    m.game.variation_error.get_or_insert(format!("variante abandonnée au coup « {san_plus} » : {e}"));
+                    m.game.variation_error.get_or_insert(crate::msg!("backend.pgn.variationAborted", san = san_plus.to_string(), error = e));
                 }
             }
         }
@@ -364,7 +364,7 @@ pub fn decode_line(fen: Option<&str>, moves: &[u8]) -> Result<(String, Vec<Decod
     let mut out = Vec::with_capacity(moves.len());
     for (i, &code) in moves.iter().enumerate() {
         let (san, uci) = play_code(&mut pos, code)
-            .ok_or_else(|| format!("code de coup invalide au demi-coup {}", i + 1))?;
+            .ok_or_else(|| crate::msg!("backend.pgn.badCodeAt", ply = i + 1))?;
         let fen = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
         out.push(DecodedMove { san, uci, fen });
     }
@@ -380,7 +380,7 @@ pub fn decode_san(fen: Option<&str>, moves: &[u8]) -> Result<Vec<String>, String
     let mut out = Vec::with_capacity(moves.len());
     for (i, &code) in moves.iter().enumerate() {
         let (san, _) = play_code(&mut pos, code)
-            .ok_or_else(|| format!("code de coup invalide au demi-coup {}", i + 1))?;
+            .ok_or_else(|| crate::msg!("backend.pgn.badCodeAt", ply = i + 1))?;
         out.push(san);
     }
     Ok(out)
@@ -513,7 +513,7 @@ mod tests {
         assert_eq!(rewrite(g), "1. e4 -- 2. d4 (2. Nf3 -- 3. d4) 2... -- 3. c4 *");
         // Coup nul en échec : refusé.
         let g = &parse_all(b"1. e4 f5 2. Qh5+ -- *").unwrap()[0];
-        assert!(g.error.as_deref().unwrap().contains("coup nul"));
+        assert!(g.error.as_deref().unwrap().contains("backend.pgn.nullInCheck"));
     }
 
     #[test]
@@ -586,7 +586,7 @@ mod tests {
         let games = parse_all(pgn).unwrap();
         assert_eq!(games.len(), 2);
         assert!(games[0].moves.is_empty());
-        assert!(games[0].error.as_deref().unwrap().starts_with("FEN invalide"));
+        assert!(crate::i18n::is_msg(games[0].error.as_deref().unwrap(), "backend.pgn.badFen"));
         assert_eq!(games[0].fen, None);
         assert_eq!(sans(&games[1]), ["c4"]);
     }

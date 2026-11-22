@@ -2,6 +2,7 @@
   // Séparateur déplaçable entre deux panneaux. Il règle la taille (en px) d'un des
   // deux panneaux : glisser à la souris, flèches au clavier (Maj : par 50 px),
   // double-clic ou Entrée : taille par défaut.
+  import { t } from "$lib/i18n/index.svelte";
   type Props = {
     /** `vertical` : barre verticale qui règle une largeur ; `horizontal` : une hauteur. */
     orientation: "vertical" | "horizontal";
@@ -73,7 +74,7 @@
   aria-valuemin={min}
   aria-valuemax={Math.max(min, max)}
   tabindex="0"
-  title="{label} : glisser pour redimensionner, double-clic pour la taille par défaut"
+  title={t("menus.splitter.hint", { label })}
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}

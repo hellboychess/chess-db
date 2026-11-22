@@ -73,30 +73,30 @@ impl<'a> Iterator for Tokens<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         let tag = *self.buf.get(self.pos)?;
         self.pos += 1;
-        let bad = |what: &str| Some(Err(format!("flux d'annotations invalide : {what}")));
+        let bad = |what: &str| Some(Err(crate::msg!("backend.pgn.annotInvalid", what = what)));
         let tok = match tag {
             VAR_START => Token::VarStart,
             VAR_END => Token::VarEnd,
             MAIN => match read_varint(self.buf, &mut self.pos) {
                 Some(n) => Token::Main(n),
-                None => return bad("MAIN tronqué"),
+                None => return bad(crate::msg!("backend.pgn.annotMainTruncated")),
             },
             MOVE | NAG => {
-                let Some(&b) = self.buf.get(self.pos) else { return bad("octet manquant") };
+                let Some(&b) = self.buf.get(self.pos) else { return bad(crate::msg!("backend.pgn.annotByteMissing")) };
                 self.pos += 1;
                 if tag == MOVE { Token::Move(b) } else { Token::Nag(b) }
             }
             COMMENT => {
-                let Some(len) = read_varint(self.buf, &mut self.pos) else { return bad("longueur tronquée") };
+                let Some(len) = read_varint(self.buf, &mut self.pos) else { return bad(crate::msg!("backend.pgn.annotLengthTruncated")) };
                 let end = self.pos.saturating_add(len as usize);
-                let Some(bytes) = self.buf.get(self.pos..end) else { return bad("commentaire tronqué") };
+                let Some(bytes) = self.buf.get(self.pos..end) else { return bad(crate::msg!("backend.pgn.annotCommentTruncated")) };
                 self.pos = end;
                 match std::str::from_utf8(bytes) {
                     Ok(s) => Token::Comment(s),
-                    Err(_) => return bad("commentaire non UTF-8"),
+                    Err(_) => return bad(crate::msg!("backend.pgn.annotNotUtf8")),
                 }
             }
-            other => return bad(&format!("jeton 0x{other:02X}")),
+            other => return bad(&crate::msg!("backend.pgn.annotToken", code = format!("0x{other:02X}"))),
         };
         Some(Ok(tok))
     }

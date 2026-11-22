@@ -1,0 +1,235 @@
+// Section du catalogue anglais : boîtes de dialogue partagées : Maintenance, Doublons, Installation, Import, Copier vers une base, En-tête (traduction de ../fr/dialogs.ts).
+
+import type { Translation } from "../types";
+import type { dialogs as fr } from "../fr/dialogs";
+
+export const dialogs = {
+  // --- Maintenance de la base (menu File › Maintenance) ---
+  "dialogs.maintenance.title": "Database maintenance",
+  "dialogs.maintenance.titleNamed": "Maintenance of “{name}”",
+  "dialogs.maintenance.work": "Work in progress",
+  "dialogs.maintenance.index.title": "Position index",
+  "dialogs.maintenance.index.hint":
+    "It is used for position search and opening names. It is rebuilt after each import (unless this is turned off in Settings).",
+  "dialogs.maintenance.index.upToDate": "Up to date.",
+  "dialogs.maintenance.index.stale": "Not up to date: {reason}",
+  "dialogs.maintenance.index.absent": "Missing: {reason}",
+  "dialogs.maintenance.index.covered": "Games covered",
+  "dialogs.maintenance.index.depth": "Depth",
+  "dialogs.maintenance.index.depthValue": "First {depth} half-moves",
+  "dialogs.maintenance.index.positions": "Positions indexed",
+  "dialogs.maintenance.index.positionsValue": "{entries} ({groups} distinct)",
+  "dialogs.maintenance.index.size": "Space used",
+  "dialogs.maintenance.index.builtAt": "Built on",
+  "dialogs.maintenance.index.building": "Building index",
+  "dialogs.maintenance.index.buildingPercent": "Building index: {percent}%",
+  "dialogs.maintenance.index.rebuild": "Rebuild index",
+  "dialogs.maintenance.index.build": "Build index",
+  "dialogs.maintenance.index.delete": "Delete index",
+  "dialogs.maintenance.index.confirmDelete": "Confirm deletion",
+  "dialogs.maintenance.index.deleteHint":
+    "The index will be rebuilt the next time the database is opened (if automatic building is turned on) or at the first position search.",
+  "dialogs.maintenance.verify.title": "Verification",
+  "dialogs.maintenance.verify.hint":
+    "Reads every game (files, names, starting position, each move), then checks the position index against a sample of games. About 5 seconds per million games; the list stays usable meanwhile.",
+  "dialogs.maintenance.verify.progressLabel": "Verification",
+  "dialogs.maintenance.verify.progress": "Verifying: {percent}%",
+  "dialogs.maintenance.verify.button": "Verify database",
+  "dialogs.maintenance.verify.ok": "No problems found in {games} games ({time}).",
+  "dialogs.maintenance.verify.problems": {
+    one: "{count} of {games} games has a problem ({time}). Re-import it from its PGN file if needed.",
+    other: "{count} of {games} games have problems ({time}). Re-import them from their PGN files if needed.",
+  },
+  "dialogs.maintenance.verify.onlyFirst": "Only the first {n} are listed.",
+  "dialogs.maintenance.compact.title": "Compaction",
+  "dialogs.maintenance.compact.hint":
+    "Rewrites the database without the deleted (struck-through) games or the old versions of saved games, then rebuilds the position index. Games after a deleted game change number.",
+  "dialogs.maintenance.compact.nothing": "Nothing to remove: the database is already compact.",
+  "dialogs.maintenance.compact.deleted": {
+    one: "{count} deleted game to remove out of {games}, about {size} to recover.",
+    other: "{count} deleted games to remove out of {games}, about {size} to recover.",
+  },
+  "dialogs.maintenance.compact.oldVersions":
+    "No deleted games; about {size} taken up by old versions of saved games.",
+  "dialogs.maintenance.compact.backupFirst":
+    "Make a backup copy first (in the Backups folder, next to My databases)",
+  "dialogs.maintenance.compact.definitive": "This is permanent: deleted games cannot be restored.",
+  "dialogs.maintenance.compact.noBackup": "No backup copy will be made.",
+  "dialogs.maintenance.compact.confirm": "Confirm compaction",
+  "dialogs.maintenance.compact.button": "Compact database…",
+  "dialogs.maintenance.compact.done":
+    "Database compacted in {time}: {gamesBefore} → {gamesAfter} games, {sizeBefore} → {sizeAfter} (position index included).",
+  "dialogs.maintenance.compact.backupBefore": "Backup copy made beforehand: {file}",
+  "dialogs.maintenance.backup.title": "Backup copy",
+  "dialogs.maintenance.backup.hint":
+    "A single dated file with all the games, their comments and variations. The position index is not included: it is rebuilt after a restore.",
+  "dialogs.maintenance.backup.make": "Make a backup copy…",
+  "dialogs.maintenance.backup.restore": "Restore a copy…",
+  "dialogs.maintenance.backup.restoreQuestion":
+    "Replace the contents of “{name}” ({games}) with the copy of “{backupName}” from {date} ({backupGames})?",
+  "dialogs.maintenance.backup.lost": "Anything done to the database since this copy was made will be lost.",
+  "dialogs.maintenance.backup.replace": "Replace with the copy",
+  "dialogs.maintenance.backup.saved": "Copy saved: {file} ({size}).",
+  "dialogs.maintenance.backup.restored": "Database restored from the copy of {date} ({games}).",
+  "dialogs.maintenance.step.backup": "Backup copy",
+  "dialogs.maintenance.step.copy": "Copying games",
+  "dialogs.maintenance.step.index": "Position index",
+  "dialogs.maintenance.step.restore": "Reading the copy",
+  "dialogs.maintenance.step.progress": "{step}: {percent}%",
+
+  // --- Recherche de doublons (menu File › Find duplicates) ---
+  "dialogs.duplicates.title": "Find duplicates",
+  "dialogs.duplicates.base": "Database: “{name}”",
+  "dialogs.duplicates.searching": "Searching…",
+  "dialogs.duplicates.progressLabel": "Searching for duplicates",
+  "dialogs.duplicates.progress": "Searching: {done} / {total} games",
+  "dialogs.duplicates.none": "No duplicates.",
+  "dialogs.duplicates.groups": { one: "{count} group", other: "{count} groups" },
+  "dialogs.duplicates.found": {
+    one: "{count} game is a duplicate in {groups} (out of {games} games checked, in {time}).",
+    other: "{count} games are duplicates in {groups} (out of {games} games checked, in {time}).",
+  },
+  "dialogs.duplicates.kept": {
+    one: "{count} group keeps several different annotated versions.",
+    other: "{count} groups keep several different annotated versions.",
+  },
+  "dialogs.duplicates.marked": {
+    one: "{count} game marked: it is struck through in the list and will be removed on compaction (File › Maintenance).",
+    other:
+      "{count} games marked: they are struck through in the list and will be removed on compaction (File › Maintenance).",
+  },
+  "dialogs.duplicates.explain":
+    "Duplicates: same main line, same players, same result and compatible dates (“2020” matches “2020.05.17”). In each group:",
+  "dialogs.duplicates.rule.annotated": "the annotated game is kept;",
+  "dialogs.duplicates.rule.identical":
+    "if several are annotated and identical, only one is kept; if they differ, all are kept;",
+  "dialogs.duplicates.rule.header": "without annotations, the most complete header is kept.",
+  "dialogs.duplicates.untouched":
+    "Nothing is changed until you mark games. Games already deleted and without moves are ignored.",
+  "dialogs.duplicates.cancelMark": "Cancel marking",
+  "dialogs.duplicates.mark": "Mark for deletion",
+  "dialogs.duplicates.again": "Search again",
+  "dialogs.duplicates.search": "Search",
+
+  // --- Saisie d'une position (Installation) ---
+  "dialogs.setup.title": "Set up a position",
+  "dialogs.setup.apply": "Show position",
+  "dialogs.setup.board": "Set-up board",
+  "dialogs.setup.palette": "Piece to place",
+  "dialogs.setup.erase": "Eraser",
+  "dialogs.setup.piece.wK": "white king",
+  "dialogs.setup.piece.wQ": "white queen",
+  "dialogs.setup.piece.wR": "white rook",
+  "dialogs.setup.piece.wB": "white bishop",
+  "dialogs.setup.piece.wN": "white knight",
+  "dialogs.setup.piece.wP": "white pawn",
+  "dialogs.setup.piece.bK": "black king",
+  "dialogs.setup.piece.bQ": "black queen",
+  "dialogs.setup.piece.bR": "black rook",
+  "dialogs.setup.piece.bB": "black bishop",
+  "dialogs.setup.piece.bN": "black knight",
+  "dialogs.setup.piece.bP": "black pawn",
+  "dialogs.setup.hint": "Click: place · right-click: remove · drag: move (off the board: remove)",
+  "dialogs.setup.startPosition": "Starting position",
+  "dialogs.setup.clear": "Clear",
+  "dialogs.setup.flip": "Flip",
+  "dialogs.setup.turn": "Turn",
+  "dialogs.setup.castling": "Castling available",
+  "dialogs.setup.castle.wShort": "White kingside castling",
+  "dialogs.setup.castle.wLong": "White queenside castling",
+  "dialogs.setup.castle.bShort": "Black kingside castling",
+  "dialogs.setup.castle.bLong": "Black queenside castling",
+  "dialogs.setup.moveNumber": "Move no.",
+  "dialogs.setup.pasteFen": "Paste a FEN, then press Enter",
+  "dialogs.setup.fenToLoad": "FEN to load",
+  "dialogs.setup.load": "Load",
+  "dialogs.setup.copied": "Copied",
+  "dialogs.setup.fenError": "Unreadable FEN: check the placement of the pieces.",
+
+  // --- Import d'un fichier PGN ---
+  "dialogs.import.running": "Importing {file}",
+  "dialogs.import.runningInto": "Importing {file} into {name}",
+  "dialogs.import.progressLabel": "Import progress",
+  "dialogs.import.gamesRead": "Games read",
+  "dialogs.import.newPlayers": "New players",
+  "dialogs.import.newEvents": "New tournaments",
+  "dialogs.import.plies": "Half-moves",
+  "dialogs.import.progress": "Progress",
+  "dialogs.import.speed": "Speed",
+  "dialogs.import.rate": "{rate} games/s",
+  "dialogs.import.remaining": "Time remaining",
+  "dialogs.import.remainingAbout": "about {time}",
+  "dialogs.import.estimating": "estimating…",
+  "dialogs.import.indexing": "Games saved. Building position index: {percent}%",
+  "dialogs.import.listUpdates": "The list is updated when the import ends.",
+  "dialogs.import.interrupted": "Import interrupted",
+  "dialogs.import.finished": "Import finished",
+  "dialogs.import.done": {
+    one: "{count} game imported from {file} in {time}.",
+    other: "{count} games imported from {file} in {time}.",
+  },
+  "dialogs.import.doneInto": {
+    one: "{count} game imported from {file} into {name} in {time}.",
+    other: "{count} games imported from {file} into {name} in {time}.",
+  },
+  "dialogs.import.fatal":
+    "Reading stopped because of an error: {error}. The games read before the error are in the database.",
+  "dialogs.import.illegal": {
+    one: "{count} game contains an illegal move or an invalid position. It is imported up to its last valid move and marked with {mark} in the list.",
+    other:
+      "{count} games contain an illegal move or an invalid position. They are imported up to their last valid move and marked with {mark} in the list.",
+  },
+  "dialogs.import.issue": "Game {n}: {message}",
+  "dialogs.import.variation": {
+    one: "{count} game has a variation containing an illegal move: the variation is kept up to that move.",
+    other: "{count} games have variations containing an illegal move: the variations are kept up to that move.",
+  },
+  "dialogs.import.failed": "Import failed",
+  "dialogs.import.notModified": "The database has not been changed.",
+  "dialogs.import.status.pending": "Importing {file}…",
+  "dialogs.import.status.progress": "Importing {file}: {percent}%",
+  "dialogs.import.status.indexing": "Position index: {percent}%",
+
+  // --- Copier vers une base ---
+  "dialogs.copy.title": "Copy to a database",
+  "dialogs.copy.what": "Copy {what} to the end of:",
+  "dialogs.copy.targets": "Database to copy to",
+  "dialogs.copy.empty": "empty",
+  "dialogs.copy.keepsAnnotations": "Games keep their variations, comments and symbols.",
+  "dialogs.copy.copying": "Copying…",
+  "dialogs.copy.percent": "Copying: {percent}%",
+
+  // --- En-tête de la partie ---
+  "dialogs.header.title": "Game header",
+  "dialogs.header.base": "Database",
+  "dialogs.header.name": "Name",
+  "dialogs.header.elo": "Elo",
+  "dialogs.header.eloWhite": "White's Elo",
+  "dialogs.header.eloBlack": "Black's Elo",
+  "dialogs.header.event": "Tournament",
+  "dialogs.header.round": "Round",
+  "dialogs.header.site": "Site",
+  "dialogs.header.date": "Date",
+  "dialogs.header.dateHint": "2025.06.01, 01/06/2025, 2025.06 or 2025",
+  "dialogs.header.result": "Result",
+  "dialogs.header.resultUnknown": "* (in progress or unknown)",
+  "dialogs.header.eco": "ECO",
+  "dialogs.header.ecoHint": "Empty: deduced from the moves",
+  "dialogs.header.saving": "Saving…",
+  "dialogs.header.errorElo": "Elo: a number from 0 to 3999.",
+  "dialogs.header.errorDate": "Date not understood: for example 2025, 2025.06 or 01/06/2025.",
+  "dialogs.header.errorEco": "ECO code: a letter from A to E and two digits (B90).",
+
+  // --- Nouvelle base (partagé par Copier vers une base et En-tête) ---
+  "dialogs.newBase.option": "New database…",
+  "dialogs.newBase.placeholder": "Name of the new database",
+  "dialogs.newBase.nameRequired": "Give the new database a name.",
+
+  // --- Textes communs aux dialogues ---
+  "dialogs.percent": "{percent}%",
+  "dialogs.size.go": "{n} GB",
+  "dialogs.size.ko": "{n} KB",
+  "dialogs.size.mo": "{n} MB",
+  "dialogs.duration.seconds": "{s} s",
+  "dialogs.duration.minutes": "{m} min {s} s",
+} as const satisfies Translation<typeof fr>;

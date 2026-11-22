@@ -6,7 +6,8 @@
   // de ce côté. Le menu ⋯ fait de même au clavier.
   import type { Snippet } from "svelte";
   import Splitter from "$lib/components/ui/Splitter.svelte";
-  import { MIN_GROUP, dockNames, docks, isColumn, zoneIds, zoneTitles, type Dock, type DropTarget, type ZoneId, type Zones } from "$lib/game/zones.svelte";
+  import { t } from "$lib/i18n/index.svelte";
+  import { MIN_GROUP, docks, isColumn, zoneIds, zoneTitles, type Dock, type DropTarget, type ZoneId, type Zones } from "$lib/game/zones.svelte";
 
   type Props = {
     zones: Zones;
@@ -108,19 +109,26 @@
   function menuItems(i: number): Item[] {
     const g = groups[i];
     const id = g.active;
-    const title = zoneTitles[id];
+    const title = t(zoneTitles[id]);
     const items: Item[] = [];
     for (const other of docks) {
-      if (other !== dock) items.push({ label: `Placer « ${title} » ${dockNames[other]}`, run: () => zones.place(id, other) });
+      if (other === dock) continue;
+      const label =
+        other === "left"
+          ? t("engine.zone.placeLeft", { zone: title })
+          : other === "right"
+            ? t("engine.zone.placeRight", { zone: title })
+            : t("engine.zone.placeBottom", { zone: title });
+      items.push({ label, run: () => zones.place(id, other) });
     }
-    if (g.zones.length > 1) items.push({ label: `Séparer « ${title} » des autres onglets`, run: () => zones.place(id, dock, i + 1) });
+    if (g.zones.length > 1) items.push({ label: t("engine.zone.separate", { zone: title }), run: () => zones.place(id, dock, i + 1) });
     for (const z of zoneIds) {
       if (g.zones.includes(z) || !zones.visible(z)) continue;
-      items.push({ label: `Mettre « ${title} » en onglet avec « ${zoneTitles[z]} »`, run: () => zones.join(id, z) });
+      items.push({ label: t("engine.zone.joinWith", { zone: title, other: t(zoneTitles[z]) }), run: () => zones.join(id, z) });
     }
-    if (i > 0) items.push({ label: vertical ? "Monter le groupe" : "Déplacer le groupe à gauche", run: () => moveGroup(i, -1) });
-    if (i < groups.length - 1) items.push({ label: vertical ? "Descendre le groupe" : "Déplacer le groupe à droite", run: () => moveGroup(i, 1) });
-    items.push({ label: `Fermer « ${title} »`, run: () => zones.close(id) });
+    if (i > 0) items.push({ label: vertical ? t("engine.zone.moveUp") : t("engine.zone.moveLeft"), run: () => moveGroup(i, -1) });
+    if (i < groups.length - 1) items.push({ label: vertical ? t("engine.zone.moveDown") : t("engine.zone.moveRight"), run: () => moveGroup(i, 1) });
+    items.push({ label: t("engine.zone.close", { zone: title }), run: () => zones.close(id) });
     return items;
   }
 
@@ -170,10 +178,10 @@
       class:fill={last}
       style:height={vertical && !last ? `${g.size}px` : null}
       style:width={!vertical && !last ? `${g.size}px` : null}
-      aria-label={zoneTitles[g.active]}
+      aria-label={t(zoneTitles[g.active])}
     >
       <div class="tabbar" data-drop="tabs" data-dock={dock} data-index={i} data-zone={g.active}>
-        <div class="tabs" role="tablist" aria-label="Zones">
+        <div class="tabs" role="tablist" aria-label={t("engine.zone.tablist")}>
           {#each g.zones as z (z)}
             <button
               role="tab"
@@ -181,28 +189,33 @@
               class:dragging={zones.drag?.id === z}
               aria-selected={z === g.active}
               tabindex={z === g.active ? 0 : -1}
-              title="{zoneTitles[z]} : glisser l'onglet pour déplacer la zone"
+              title={t("engine.zone.tabTitle", { zone: t(zoneTitles[z]) })}
               onpointerdown={(e) => tabDown(e, z)}
               onpointermove={tabMove}
               onpointerup={tabUp}
               onpointercancel={tabCancel}
               onclick={() => tabClick(z)}
-              onkeydown={(e) => tabKey(e, i, z)}>{zoneTitles[z]}</button
+              onkeydown={(e) => tabKey(e, i, z)}>{t(zoneTitles[z])}</button
             >
           {/each}
         </div>
         <button
           class="icon menu-button"
           bind:this={menuButtons[i]}
-          aria-label="Déplacer ou fermer la zone"
-          title="Déplacer ou fermer la zone"
+          aria-label={t("engine.zone.menuButton")}
+          title={t("engine.zone.menuButton")}
           aria-haspopup="menu"
           aria-expanded={menuFor === i}
           onclick={() => (menuFor = menuFor === i ? null : i)}
         >
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="12.5" cy="8" r="1.1" /></svg>
         </button>
-        <button class="icon" aria-label="Fermer « {zoneTitles[g.active]} »" title="Fermer « {zoneTitles[g.active]} » (menu Affichage pour la rouvrir)" onclick={() => zones.close(g.active)}>
+        <button
+          class="icon"
+          aria-label={t("engine.zone.close", { zone: t(zoneTitles[g.active]) })}
+          title={t("engine.zone.closeTitle", { zone: t(zoneTitles[g.active]) })}
+          onclick={() => zones.close(g.active)}
+        >
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
         </button>
         {#if menuFor === i}
@@ -232,7 +245,7 @@
         min={MIN_GROUP}
         max={maxSize(i)}
         defaultSize={300}
-        label="Taille de « {zoneTitles[g.active]} »"
+        label={t("engine.zone.size", { zone: t(zoneTitles[g.active]) })}
       />
     {/if}
   {/each}

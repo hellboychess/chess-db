@@ -3,6 +3,7 @@
 // (gardées dans le navigateur de l'app, communes à toutes les bases).
 
 import type { Cadence, EloMode, GameQuery, ResultFilter } from "$lib/chess/types";
+import { t, type PlainKey } from "$lib/i18n/index.svelte";
 
 // --- Codes ECO (1 = A00 … 500 = E99) ---
 
@@ -120,10 +121,10 @@ export type SearchCriteria = Pick<GameQuery, (typeof SEARCH_FIELDS)[number]>;
 
 /** Cadences dans l'ordre d'affichage. */
 export const CADENCES: Cadence[] = ["blitz", "rapid", "classical"];
-export const CADENCE_LABELS: Record<Cadence, string> = {
-  blitz: "Blitz",
-  rapid: "Rapide",
-  classical: "Longue",
+export const CADENCE_LABELS: Record<Cadence, PlainKey> = {
+  blitz: "search.cadence.blitz",
+  rapid: "search.cadence.rapid",
+  classical: "search.cadence.classical",
 };
 
 /** Critères vides : toutes les parties. */
@@ -169,18 +170,30 @@ export function hasCriteria(q: GameQuery): boolean {
   );
 }
 
-export const RESULT_LABELS: Record<ResultFilter, string> = {
+/** Résultats affichés par leur symbole (pas traduits) ; « décisives » est un texte. */
+const RESULT_SYMBOLS: Record<Exclude<ResultFilter, "decisive">, string> = {
   whiteWins: "1-0",
   draw: "½-½",
   blackWins: "0-1",
-  decisive: "Décisives (1-0 ou 0-1)",
 };
-export const ELO_MODE_LABELS: Record<EloMode, string> = {
-  both: "les deux joueurs",
-  either: "au moins un joueur",
-  average: "moyenne des deux",
+/** Libellé d'un résultat dans la liste déroulante de la fenêtre Rechercher. */
+export const resultLabel = (r: ResultFilter): string => (r === "decisive" ? t("search.result.decisive") : RESULT_SYMBOLS[r]);
+/** Ordre des résultats dans la liste déroulante. */
+export const RESULT_ORDER: ResultFilter[] = ["whiteWins", "draw", "blackWins", "decisive"];
+
+export const ELO_MODE_LABELS: Record<EloMode, PlainKey> = {
+  both: "search.eloMode.both",
+  either: "search.eloMode.either",
+  average: "search.eloMode.average",
+};
+/** Qui porte l'Elo, dans le résumé (forme courte). */
+const ELO_MODE_SHORT: Record<EloMode, PlainKey> = {
+  both: "search.describe.eloBoth",
+  either: "search.describe.eloEither",
+  average: "search.describe.eloAverage",
 };
 
+/** `unit` : mot placé après le nombre, avec son espace (« 20 coups »). */
 function range(min: string, max: string, unit = ""): string {
   if (min && max) return min === max ? `${min}${unit}` : `${min}–${max}${unit}`;
   if (min) return `≥ ${min}${unit}`;
@@ -195,35 +208,46 @@ export function describe(q: GameQuery, positionLabel = ""): string[] {
   const c = criteriaOf(q);
   const out: string[] = [];
   const [w, b] = [c.white.trim(), c.black.trim()];
-  if (c.ignoreColors && w && b) out.push(`${w} – ${b} (couleurs ignorées)`);
-  else if (c.ignoreColors && (w || b)) out.push(`Joueur : ${w || b} (Blancs ou Noirs)`);
+  if (c.ignoreColors && w && b) out.push(t("search.describe.playersIgnored", { white: w, black: b }));
+  else if (c.ignoreColors && (w || b)) out.push(t("search.describe.player", { name: w || b }));
   else {
-    if (w) out.push(`Blancs : ${w}`);
-    if (b) out.push(`Noirs : ${b}`);
+    if (w) out.push(t("search.describe.white", { name: w }));
+    if (b) out.push(t("search.describe.black", { name: b }));
   }
-  if (c.event.trim()) out.push(`Tournoi : ${c.event.trim()}`);
-  if (c.site.trim()) out.push(`Lieu : ${c.site.trim()}`);
-  if (c.result) out.push(c.result === "decisive" ? "Décisives" : c.result === "draw" ? "Nulles" : c.result === "whiteWins" ? "Gain des Blancs" : "Gain des Noirs");
+  if (c.event.trim()) out.push(t("search.describe.event", { name: c.event.trim() }));
+  if (c.site.trim()) out.push(t("search.describe.site", { name: c.site.trim() }));
+  if (c.result)
+    out.push(
+      t(
+        c.result === "decisive"
+          ? "search.describe.decisive"
+          : c.result === "draw"
+            ? "search.describe.draw"
+            : c.result === "whiteWins"
+              ? "search.describe.whiteWins"
+              : "search.describe.blackWins",
+      ),
+    );
   if (c.dateMin != null || c.dateMax != null) {
     const [a, z] = [formatDate(c.dateMin), formatDate(c.dateMax)];
-    out.push(a && z ? (a === z ? a : `${a}–${z}`) : a ? `Depuis ${a}` : `Jusqu'à ${z}`);
+    out.push(a && z ? (a === z ? a : `${a}–${z}`) : a ? t("search.describe.since", { date: a }) : t("search.describe.until", { date: z }));
   }
   if (c.eloMin != null || c.eloMax != null) {
-    const mode = c.eloMode === "both" ? "les deux" : c.eloMode === "either" ? "l'un des deux" : "moyenne";
-    out.push(`Elo ${range(c.eloMin == null ? "" : String(c.eloMin), c.eloMax == null ? "" : String(c.eloMax))} (${mode})`);
+    const range_ = range(c.eloMin == null ? "" : String(c.eloMin), c.eloMax == null ? "" : String(c.eloMax));
+    out.push(t("search.describe.elo", { range: range_, mode: t(ELO_MODE_SHORT[c.eloMode]) }));
   }
   if (c.ecoMin != null || c.ecoMax != null) out.push(`ECO ${formatEcoRange(c.ecoMin, c.ecoMax)}`);
   if (c.pliesMin != null || c.pliesMax != null) {
     const a = c.pliesMin == null ? "" : String(movesFromPliesMin(c.pliesMin));
     const z = c.pliesMax == null ? "" : String(movesFromPliesMax(c.pliesMax));
-    out.push(range(a, z, " coups"));
+    out.push(range(a, z, ` ${t("search.unit.moves")}`));
   }
   if (c.cadences.length > 0 && c.cadences.length < CADENCES.length) {
-    out.push(CADENCES.filter((k) => c.cadences.includes(k)).map((k) => CADENCE_LABELS[k]).join(", "));
+    out.push(CADENCES.filter((k) => c.cadences.includes(k)).map((k) => t(CADENCE_LABELS[k])).join(", "));
   }
-  if (c.annotated) out.push("Annotées");
-  if (c.position) out.push(`Position : ${positionLabel || "saisie"}`);
-  if (c.invert && hasCriteria(q)) out.push("(parties trouvées masquées)");
+  if (c.annotated) out.push(t("search.describe.annotated"));
+  if (c.position) out.push(t("search.describe.position", { label: positionLabel || t("search.position.typed") }));
+  if (c.invert && hasCriteria(q)) out.push(t("search.describe.invert"));
   return out;
 }
 

@@ -23,6 +23,7 @@
     inTauri,
     onBaseMoved,
     onLibraryChanged,
+    onLinkFailed,
     onMaintenanceProgress,
     onQuitBlocked,
     openBaseWindow,
@@ -44,8 +45,10 @@
   } from "$lib/api";
   import { settings } from "$lib/settings.svelte";
   import type { BackupInfo, BaseSummary, LibraryView } from "$lib/chess/types";
+  import { fmt, t, type PlainKey } from "$lib/i18n/index.svelte";
 
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
+  let linkError = $state("");
+  let linkErrorOpen = $state(false);
 
   // --- Bibliothèque ---
   let library = $state<LibraryView | null>(null);
@@ -64,14 +67,19 @@
     const stops = [
       onLibraryChanged(load),
       onQuitBlocked(() => void showQuit()),
+      // Lien chessdb:// d'un rapport qui ne peut pas s'ouvrir (base déplacée, partie absente).
+      onLinkFailed((message) => {
+        linkError = message;
+        linkErrorOpen = true;
+      }),
       // Base de référence (arbre, zone Référence) renommée ou supprimée : le réglage suit.
       onBaseMoved((ev) => {
         if (settings.referenceBase === ev.from) settings.referenceBase = ev.to ?? "";
       }),
       onMaintenanceProgress((p) => {
         if (!work || p.finished) return;
-        const label = p.step === "restore" ? "Restauration" : "Copie de sauvegarde";
-        work = `${label} : ${Math.floor((p.done * 100) / Math.max(1, p.total))} %`;
+        const label = p.step === "restore" ? t("home.work.restoreLabel") : t("home.work.backupLabel");
+        work = t("home.work.progress", { label, percent: Math.floor((p.done * 100) / Math.max(1, p.total)) });
       }),
     ];
     return () => stops.forEach((s) => void s.then((f) => f()));
@@ -96,7 +104,7 @@
   /** Chaque fenêtre enregistre sa partie ; une partie hors base demande d'abord son en-tête et sa base. */
   async function saveAllAndQuit() {
     savingAll = true;
-    quitNote = "Enregistrement des parties…";
+    quitNote = t("home.quit.saving");
     await requestSaves();
     for (let i = 0; i < 40 && quitOpen; i++) {
       await new Promise((r) => setTimeout(r, 250));
@@ -108,19 +116,19 @@
       unsaved = left;
     }
     savingAll = false;
-    quitNote =
-      "Ces parties ne sont pas encore enregistrées : terminez dans leur fenêtre (en-tête, choix de la base), puis fermez à nouveau l'accueil.";
+    quitNote = t("home.quit.notSaved");
   }
 
   type Group = "all" | "mine" | "added" | "recent";
   let group = $state<Group>("all");
   let filter = $state("");
-  const groups: { id: Group; label: string }[] = [
-    { id: "all", label: "Toutes les bases" },
-    { id: "mine", label: "Mes bases" },
-    { id: "added", label: "Bases ajoutées" },
-    { id: "recent", label: "Récentes" },
-  ];
+  const groups: Group[] = ["all", "mine", "added", "recent"];
+  const groupKeys: Record<Group, PlainKey> = {
+    all: "home.group.all",
+    mine: "home.group.mine",
+    added: "home.group.added",
+    recent: "home.group.recent",
+  };
   const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   function inGroup(g: Group): BaseSummary[] {
     if (!library) return [];
@@ -138,7 +146,7 @@
   async function open(b: BaseSummary | null) {
     if (!b) return;
     if (b.missing) {
-      message = `La base « ${b.name} » est introuvable : ${b.path}`;
+      message = t("home.open.missing", { name: b.name, path: b.path });
       return;
     }
     opening = b.path;
@@ -154,25 +162,25 @@
   async function remove(b: BaseSummary | null) {
     if (!b || (b.location === "mine" && group !== "recent")) return;
     await removeBase(b.path);
-    message = `« ${b.name} » est retirée de la liste ; ses fichiers restent sur le disque.`;
+    message = t("home.remove.done", { name: b.name });
     await load();
   }
 
   async function addExisting() {
-    const path = await pickFolder("Ajouter une base existante (dossier de la base)");
+    const path = await pickFolder(t("home.pick.addExisting"));
     if (!path) return;
     try {
       const b = await addBase(path);
       await load();
       selectedPath = b.path;
-      message = `« ${b.name} » est ajoutée à la liste.`;
+      message = t("home.add.done", { name: b.name });
     } catch (e) {
       message = String(e);
     }
   }
 
   async function changeMyBasesDir() {
-    const path = await pickFolder("Dossier « Mes bases »");
+    const path = await pickFolder(t("home.pick.myBases"));
     if (!path) return;
     library = await setMyBasesDir(path);
   }
@@ -235,7 +243,7 @@
       renameOpen = false;
       await load();
       selectedPath = r.path;
-      if (r.name !== b.name) message = `« ${b.name} » s'appelle maintenant « ${r.name} ».`;
+      if (r.name !== b.name) message = t("home.rename.done", { name: b.name, newName: r.name });
     } catch (err) {
       renameError = String(err).replace(/^Error: /, "");
     }
@@ -258,7 +266,7 @@
       deleteOpen = false;
       if (selectedPath === b.path) selectedPath = null;
       await load();
-      message = `« ${b.name} » est dans la corbeille de Windows : on peut encore l'y récupérer.`;
+      message = t("home.delete.done", { name: b.name });
     } catch (err) {
       deleteError = String(err).replace(/^Error: /, "");
     }
@@ -268,21 +276,21 @@
   let work = $state("");
   const size = (bytes: number) =>
     bytes >= 1e9
-      ? `${(bytes / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} Go`
-      : `${Math.max(1, Math.round(bytes / 1e6)).toLocaleString("fr-FR")} Mo`;
+      ? t("home.size.gb", { size: fmt(bytes / 1e9, { maximumFractionDigits: 2 }) })
+      : t("home.size.mb", { size: fmt(Math.max(1, Math.round(bytes / 1e6))) });
   const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
-  const when = (ms: number) => new Date(ms).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+  const when = (ms: number) => fmt(new Date(ms), { dateStyle: "long", timeStyle: "short" });
 
   async function backupSelected(b: BaseSummary | null) {
     if (!b || b.missing || work) return;
     const path = await pickBackupSaveFile(await suggestedBackupPath(b.name));
     if (!path) return;
-    work = "Copie de sauvegarde…";
+    work = t("home.work.backupBusy");
     try {
       const info = await backupBase(b.path, path);
-      message = `Copie de sauvegarde de « ${b.name} » enregistrée : ${fileName(path)} (${size(info.size)}).`;
+      message = t("home.backup.done", { name: b.name, file: fileName(path), size: size(info.size) });
     } catch (err) {
-      message = `Copie de sauvegarde impossible : ${String(err).replace(/^Error: /, "")}`;
+      message = t("home.backup.failed", { error: String(err).replace(/^Error: /, "") });
     } finally {
       work = "";
     }
@@ -309,17 +317,17 @@
   async function confirmRestore() {
     restoreOpen = false;
     const [file, into, header] = [restoreFile, restoreInto, restoreHeader];
-    work = "Restauration…";
+    work = t("home.work.restoreBusy");
     try {
       const b = await restoreBackup(file, into?.path ?? null);
       await load();
       if (!into) group = group === "added" || group === "recent" ? "all" : group;
       selectedPath = b.path;
       message = into
-        ? `« ${b.name} » a été remplacée par la copie du ${header ? when(header.createdMs) : ""}.`
-        : `Copie restaurée dans une nouvelle base : « ${b.name} ».`;
+        ? t("home.restore.replaced", { name: b.name, date: header ? when(header.createdMs) : "" })
+        : t("home.restore.created", { name: b.name });
     } catch (err) {
-      message = `Restauration impossible : ${String(err).replace(/^Error: /, "")}`;
+      message = t("home.restore.failed", { error: String(err).replace(/^Error: /, "") });
     } finally {
       work = "";
     }
@@ -392,47 +400,47 @@
   }
 
   const baseItems: MenuItem[] = $derived([
-    { label: "Ouvrir", shortcut: "Entrée", run: () => open(selected), disabled: !usable },
-    { label: "Importer un PGN dans cette base…", run: () => importInto(selected), disabled: !usable || !!task },
-    { label: "Afficher dans l'Explorateur", run: () => selected && revealFolder(selected.path), disabled: !selected || !inTauri },
+    { label: t("common.open"), shortcut: t("home.key.enter"), run: () => open(selected), disabled: !usable },
+    { label: t("home.base.importPgn"), run: () => importInto(selected), disabled: !usable || !!task },
+    { label: t("home.base.reveal"), run: () => selected && revealFolder(selected.path), disabled: !selected || !inTauri },
     {
-      label: "Base de référence",
+      label: t("home.base.reference"),
       run: () => toggleReference(selected),
       checked: !!selected && isReference(selected),
       disabled: !usable,
     },
     "separator",
-    { label: "Renommer…", shortcut: "F2", run: () => startRename(selected), disabled: !usable },
-    { label: "Copie de sauvegarde…", run: () => void backupSelected(selected), disabled: !usable || !!work },
-    { label: "Restaurer une copie dans cette base…", run: () => void startRestore(selected), disabled: !usable || !!work },
+    { label: t("home.base.rename"), shortcut: "F2", run: () => startRename(selected), disabled: !usable },
+    { label: t("home.base.backup"), run: () => void backupSelected(selected), disabled: !usable || !!work },
+    { label: t("home.base.restore"), run: () => void startRestore(selected), disabled: !usable || !!work },
     "separator",
-    { label: "Retirer de la liste", shortcut: "Suppr", run: () => remove(selected), disabled: !canRemove },
-    { label: "Supprimer la base…", shortcut: "Maj+Suppr", run: () => startDelete(selected), disabled: !usable },
+    { label: t("home.base.remove"), shortcut: t("home.key.delete"), run: () => remove(selected), disabled: !canRemove },
+    { label: t("home.base.delete"), shortcut: t("home.key.shiftDelete"), run: () => startDelete(selected), disabled: !usable },
   ]);
 
   const menus: Menu[] = $derived([
     {
-      label: "Fichier",
+      label: t("home.menu.file"),
       items: [
-        { label: "Nouvelle base…", shortcut: "Ctrl+N", run: () => startCreate() },
-        { label: "Ajouter une base existante…", shortcut: "Ctrl+O", run: addExisting },
-        { label: "Importer un PGN dans une nouvelle base…", shortcut: "Ctrl+I", run: () => startCreate(true), disabled: !!task },
-        { label: "Restaurer une copie de sauvegarde…", run: () => void startRestore(null), disabled: !!work },
+        { label: t("home.menu.newBase"), shortcut: "Ctrl+N", run: () => startCreate() },
+        { label: t("home.menu.addExisting"), shortcut: "Ctrl+O", run: addExisting },
+        { label: t("home.menu.importNew"), shortcut: "Ctrl+I", run: () => startCreate(true), disabled: !!task },
+        { label: t("home.menu.restore"), run: () => void startRestore(null), disabled: !!work },
         "separator",
-        { label: "Nouvelle partie", shortcut: "Ctrl+Maj+N", run: () => openGameWindow({}) },
+        { label: t("home.menu.newGame"), shortcut: t("home.key.ctrlShiftN"), run: () => openGameWindow({}) },
         "separator",
-        { label: "Changer le dossier Mes bases…", run: changeMyBasesDir },
-        { label: "Paramètres…", shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
+        { label: t("home.menu.changeDir"), run: changeMyBasesDir },
+        { label: t("home.menu.settings"), shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
       ],
     },
-    { label: "Base", items: baseItems },
+    { label: t("home.menu.base"), items: baseItems },
     {
-      label: "Affichage",
+      label: t("home.menu.view"),
       items: [
-        ...groups.map((g) => ({ label: g.label, run: () => (group = g.id), checked: group === g.id })),
+        ...groups.map((g) => ({ label: t(groupKeys[g]), run: () => (group = g), checked: group === g })),
         "separator" as const,
         {
-          label: "Thème clair",
+          label: t("home.view.lightTheme"),
           run: () => (settings.theme = settings.theme === "light" ? "dark" : "light"),
           checked: settings.theme === "light",
         },
@@ -440,20 +448,20 @@
     },
     windowMenu(),
     {
-      label: "Aide",
+      label: t("home.menu.help"),
       items: [
-        { label: "Raccourcis clavier", shortcut: "F1", run: () => (helpOpen = true) },
-        ...(import.meta.env.DEV ? [{ label: "Design system (développement)", run: () => goto("/design") }] : []),
+        { label: t("home.help.shortcuts"), shortcut: "F1", run: () => (helpOpen = true) },
+        ...(import.meta.env.DEV ? [{ label: t("home.help.design"), run: () => goto("/design") }] : []),
         "separator",
-        { label: "À propos de Chess DB", run: () => (aboutOpen = true) },
+        { label: t("home.help.about"), run: () => (aboutOpen = true) },
       ],
     },
   ]);
 
   function onKeydown(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
-    const t = e.target instanceof Element ? e.target : null;
-    if (t?.closest("dialog, [role='menubar']")) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest("dialog, [role='menubar']")) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const combo = (ctrl ? "Ctrl+" : "") + (e.shiftKey && ctrl ? "Shift+" : "") + e.key;
     const actions: Record<string, () => void> = {
@@ -501,34 +509,34 @@
 <div class="window">
   <header class="window-top">
     <MenuBar bind:this={menubar} {menus} />
-    <div class="toolbar" role="toolbar" aria-label="Outils">
-      <ToolButton icon="plus" label="Nouvelle base" shortcut="Ctrl+N" text="wide" title="Créer une base vide dans Mes bases" onclick={() => startCreate()} />
-      <ToolButton icon="folder" label="Ajouter une base existante" short="Ajouter" text="wide" shortcut="Ctrl+O" title="Ajouter à la liste une base située dans un autre dossier" onclick={addExisting} />
-      <ToolButton icon="import" label="Importer un PGN" text="wide" shortcut="Ctrl+I" title="Importer un fichier PGN dans une nouvelle base" disabled={!!task} onclick={() => startCreate(true)} />
+    <div class="toolbar" role="toolbar" aria-label={t("home.toolbar.label")}>
+      <ToolButton icon="plus" label={t("home.tool.newBase")} shortcut="Ctrl+N" text="wide" title={t("home.tool.newBaseTitle")} onclick={() => startCreate()} />
+      <ToolButton icon="folder" label={t("home.tool.addExisting")} short={t("home.tool.addExistingShort")} text="wide" shortcut="Ctrl+O" title={t("home.tool.addExistingTitle")} onclick={addExisting} />
+      <ToolButton icon="import" label={t("home.tool.importPgn")} text="wide" shortcut="Ctrl+I" title={t("home.tool.importPgnTitle")} disabled={!!task} onclick={() => startCreate(true)} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <ToolButton icon="open" label="Ouvrir la base" short="Ouvrir" text="wide" shortcut="Entrée" disabled={!usable} onclick={() => open(selected)} />
-      <ToolButton icon="import" label="Importer un PGN dans cette base" disabled={!usable || !!task} onclick={() => importInto(selected)} />
+      <ToolButton icon="open" label={t("home.tool.open")} short={t("common.open")} text="wide" shortcut={t("home.key.enter")} disabled={!usable} onclick={() => open(selected)} />
+      <ToolButton icon="import" label={t("home.tool.importBase")} disabled={!usable || !!task} onclick={() => importInto(selected)} />
       <ToolButton
         icon="star"
-        label="Base de référence"
-        title="Base de référence : l'arbre d'ouvertures et la zone Référence des fenêtres Partie la consultent"
+        label={t("home.tool.reference")}
+        title={t("home.tool.referenceTitle")}
         pressed={!!selected && isReference(selected)}
         disabled={!usable}
         onclick={() => toggleReference(selected)}
       />
-      <ToolButton icon="rename" label="Renommer la base" shortcut="F2" disabled={!usable} onclick={() => startRename(selected)} />
-      <ToolButton icon="backup" label="Copie de sauvegarde de la base" disabled={!usable || !!work} onclick={() => void backupSelected(selected)} />
-      <ToolButton icon="trash" label="Supprimer la base" shortcut="Maj+Suppr" disabled={!usable} onclick={() => startDelete(selected)} />
+      <ToolButton icon="rename" label={t("home.tool.rename")} shortcut="F2" disabled={!usable} onclick={() => startRename(selected)} />
+      <ToolButton icon="backup" label={t("home.tool.backup")} disabled={!usable || !!work} onclick={() => void backupSelected(selected)} />
+      <ToolButton icon="trash" label={t("home.tool.delete")} shortcut={t("home.key.shiftDelete")} disabled={!usable} onclick={() => startDelete(selected)} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <ToolButton icon="newGame" label="Nouvelle partie" text="wide" shortcut="Ctrl+Maj+N" title="Jouer une partie depuis la position initiale" onclick={() => openGameWindow({})} />
+      <ToolButton icon="newGame" label={t("home.tool.newGame")} text="wide" shortcut={t("home.key.ctrlShiftN")} title={t("home.tool.newGameTitle")} onclick={() => openGameWindow({})} />
 
       <label class="searchbox">
-        <span class="visually-hidden">Filtrer les bases</span>
+        <span class="visually-hidden">{t("home.filter.label")}</span>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
-        <input bind:this={search} type="search" placeholder="Filtrer les bases (Ctrl+F)" bind:value={filter} spellcheck="false" />
+        <input bind:this={search} type="search" placeholder={t("home.filter.placeholder")} bind:value={filter} spellcheck="false" />
       </label>
 
-      <button class="tool push" onclick={() => (settingsOpen = true)} aria-label="Paramètres" title="Paramètres (Ctrl+,)">
+      <button class="tool push" onclick={() => (settingsOpen = true)} aria-label={t("home.settings.label")} title={t("home.settings.title")}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" /></svg>
       </button>
     </div>
@@ -537,52 +545,52 @@
   {#if message}
     <p class="window-notice" role="status">
       {message}
-      <button class="dismiss" onclick={() => (message = "")} aria-label="Fermer le message">×</button>
+      <button class="dismiss" onclick={() => (message = "")} aria-label={t("home.notice.close")}>×</button>
     </p>
   {/if}
 
   <main class="window-body">
-    <nav class="groups" aria-label="Groupes de bases">
-      <h2 class="side-title">Bases</h2>
+    <nav class="groups" aria-label={t("home.groups.label")}>
+      <h2 class="side-title">{t("home.side.title")}</h2>
       <ul>
-        {#each groups as g (g.id)}
+        {#each groups as g (g)}
           <li>
-            <button class="group" class:active={group === g.id} aria-current={group === g.id} onclick={() => (group = g.id)}>
-              <span>{g.label}</span>
-              <span class="n tabular">{count(g.id)}</span>
+            <button class="group" class:active={group === g} aria-current={group === g} onclick={() => (group = g)}>
+              <span>{t(groupKeys[g])}</span>
+              <span class="n tabular">{count(g)}</span>
             </button>
           </li>
         {/each}
       </ul>
       {#if library}
         <div class="folder">
-          <p class="muted">Dossier Mes bases</p>
+          <p class="muted">{t("home.folder.label")}</p>
           <!-- Coupé au début plutôt qu'à la fin : la fin du chemin est la plus parlante. -->
           <p class="path" title={library.myBasesDir}><span dir="ltr">{library.myBasesDir}</span></p>
-          <button class="link" onclick={changeMyBasesDir}>Changer de dossier…</button>
+          <button class="link" onclick={changeMyBasesDir}>{t("home.folder.change")}</button>
         </div>
       {/if}
     </nav>
 
-    <section class="content" aria-label={groups.find((g) => g.id === group)?.label}>
+    <section class="content" aria-label={t(groupKeys[group])}>
       {#if loadError}
-        <p class="empty error">Impossible de lire la liste des bases : {loadError}</p>
+        <p class="empty error">{t("home.load.error", { error: loadError })}</p>
       {:else if !library}
-        <p class="empty muted">Chargement des bases…</p>
+        <p class="empty muted">{t("home.load.loading")}</p>
       {:else if shown.length === 0}
         <div class="empty">
           {#if filter.trim()}
-            <p>Aucune base ne correspond à « {filter.trim()} ».</p>
+            <p>{t("home.empty.filter", { filter: filter.trim() })}</p>
           {:else if group === "recent"}
-            <p>Aucune base ouverte récemment.</p>
+            <p>{t("home.empty.recent")}</p>
           {:else if group === "added"}
-            <p>Aucune base ajoutée depuis un autre dossier.</p>
-            <Button onclick={addExisting}>Ajouter une base existante…</Button>
+            <p>{t("home.empty.added")}</p>
+            <Button onclick={addExisting}>{t("home.menu.addExisting")}</Button>
           {:else}
-            <p>Aucune base pour l'instant.</p>
+            <p>{t("home.empty.none")}</p>
             <div class="empty-actions">
-              <Button variant="primary" onclick={() => startCreate(true)}>Importer un PGN dans une nouvelle base</Button>
-              <Button onclick={() => startCreate()}>Créer une base vide</Button>
+              <Button variant="primary" onclick={() => startCreate(true)}>{t("home.empty.importNew")}</Button>
+              <Button onclick={() => startCreate()}>{t("home.empty.create")}</Button>
             </div>
           {/if}
         </div>
@@ -591,7 +599,7 @@
         <div
           class="grid"
           role="listbox"
-          aria-label="Bases"
+          aria-label={t("home.grid.label")}
           tabindex="0"
           bind:this={grid}
           onkeydown={onGridKey}
@@ -609,7 +617,7 @@
               class:selected={b.path === selectedPath}
               class:missing={b.missing}
               class:opening={opening === b.path}
-              title={isReference(b) ? `${b.path}\nBase de référence : arbre d'ouvertures et zone Référence des parties` : b.path}
+              title={isReference(b) ? t("home.tile.referenceTitle", { path: b.path }) : b.path}
               onclick={() => ((selectedPath = b.path), grid?.focus())}
               ondblclick={() => open(b)}
               oncontextmenu={(e) => onTileMenu(e, b)}
@@ -617,10 +625,10 @@
               {@render baseIcon(b.missing, isReference(b))}
               <span class="name">{b.name}</span>
               <span class="meta tabular">
-                {#if b.missing}introuvable{:else if b.games === 0}vide{:else}{fmt(b.games)} partie{b.games > 1 ? "s" : ""}{/if}
+                {#if b.missing}{t("home.tile.missing")}{:else if b.games === 0}{t("home.tile.empty")}{:else}{t("common.games", { count: b.games })}{/if}
               </span>
-              {#if b.location === "added"}<span class="badge">ajoutée</span>{/if}
-              {#if isReference(b)}<span class="badge reference">référence</span>{/if}
+              {#if b.location === "added"}<span class="badge">{t("home.badge.added")}</span>{/if}
+              {#if isReference(b)}<span class="badge reference">{t("home.badge.reference")}</span>{/if}
             </div>
           {/each}
         </div>
@@ -628,11 +636,11 @@
     </section>
   </main>
 
-  <footer class="statusbar" aria-label="Barre d'état">
-    <span class="cell">{library ? `${library.bases.length} base${library.bases.length > 1 ? "s" : ""}` : ""}</span>
+  <footer class="statusbar" aria-label={t("home.status.label")}>
+    <span class="cell">{library ? t("home.status.bases", { count: library.bases.length }) : ""}</span>
     <span class="cell grow" title={selected?.path ?? ""}>{selected ? selected.path : ""}</span>
     <span class="cell" aria-live="polite">
-      {#if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if work}<span class="spinner" aria-hidden="true"></span>{work}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : bases fictives</span>{:else}<span class="muted">Prêt</span>{/if}
+      {#if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if work}<span class="spinner" aria-hidden="true"></span>{work}{:else if !inTauri}<span class="muted">{t("home.status.preview")}</span>{:else}<span class="muted">{t("home.status.ready")}</span>{/if}
     </span>
   </footer>
 </div>
@@ -640,123 +648,124 @@
 <ImportDialog bind:this={importer} bind:status={task} onimported={load} />
 <SettingsDialog bind:open={settingsOpen} />
 
-<Dialog title={importAfter ? "Importer un PGN dans une nouvelle base" : "Nouvelle base"} bind:open={createOpen} closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={importAfter ? t("home.create.importTitle") : t("home.create.title")} bind:open={createOpen} closeLabel={t("common.cancel")} closeVariant="secondary">
   <form class="create" id="create-base" onsubmit={confirmCreate}>
     <label>
-      <span>Nom de la base</span>
-      <input bind:this={nameInput} bind:value={newName} placeholder="Par exemple : Parties du club" spellcheck="false" maxlength="100" />
+      <span>{t("home.create.name")}</span>
+      <input bind:this={nameInput} bind:value={newName} placeholder={t("home.create.placeholder")} spellcheck="false" maxlength="100" />
     </label>
-    <p class="muted hint">Elle sera créée dans {library?.myBasesDir ?? "Mes bases"}.</p>
-    <label class="check"><input type="checkbox" bind:checked={importAfter} /> Choisir ensuite un fichier PGN à importer</label>
+    <p class="muted hint">{t("home.create.where", { dir: library?.myBasesDir ?? t("home.group.mine") })}</p>
+    <label class="check"><input type="checkbox" bind:checked={importAfter} /> {t("home.create.chooseAfter")}</label>
     {#if createError}<p class="error" role="alert">{createError}</p>{/if}
   </form>
   {#snippet actions()}
-    <Button variant="primary" type="submit" form="create-base" disabled={!newName.trim()}>Créer</Button>
+    <Button variant="primary" type="submit" form="create-base" disabled={!newName.trim()}>{t("common.create")}</Button>
   {/snippet}
 </Dialog>
 
-<Dialog title="Raccourcis clavier" bind:open={helpOpen} width="32rem">
+<Dialog title={t("home.link.failed")} bind:open={linkErrorOpen} width="32rem">
+  <p>{linkError}</p>
+</Dialog>
+
+<Dialog title={t("home.help.shortcuts")} bind:open={helpOpen} width="32rem">
   <dl class="shortcuts">
-    <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Choisir une base</dd>
-    <dt><kbd>Entrée</kbd> · double-clic</dt><dd>Ouvrir la base dans sa fenêtre</dd>
-    <dt><kbd>Suppr</kbd></dt><dd>Retirer de la liste une base ajoutée (ses fichiers restent)</dd>
-    <dt><kbd>F2</kbd></dt><dd>Renommer la base</dd>
-    <dt><kbd>Maj</kbd>+<kbd>Suppr</kbd></dt><dd>Supprimer la base (corbeille de Windows)</dd>
-    <dt>Clic droit · <kbd>Maj</kbd>+<kbd>F10</kbd></dt><dd>Commandes de la base</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>Nouvelle base</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>O</kbd></dt><dd>Ajouter une base existante</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>I</kbd></dt><dd>Importer un PGN dans une nouvelle base</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>N</kbd></dt><dd>Nouvelle partie</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>F</kbd></dt><dd>Filtrer les bases</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>,</kbd></dt><dd>Paramètres</dd>
-    <dt><kbd>F10</kbd> · <kbd>Alt</kbd>+lettre</dt><dd>Menus</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>{t("home.help.pick")}</dd>
+    <dt><kbd>{t("home.key.enter")}</kbd> · {t("home.help.doubleClick")}</dt><dd>{t("home.help.open")}</dd>
+    <dt><kbd>{t("home.key.delete")}</kbd></dt><dd>{t("home.help.remove")}</dd>
+    <dt><kbd>F2</kbd></dt><dd>{t("home.help.rename")}</dd>
+    <dt><kbd>{t("home.key.shift")}</kbd>+<kbd>{t("home.key.delete")}</kbd></dt><dd>{t("home.help.delete")}</dd>
+    <dt>{t("home.help.rightClick")} · <kbd>{t("home.key.shift")}</kbd>+<kbd>F10</kbd></dt><dd>{t("home.help.context")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>{t("home.help.newBase")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>O</kbd></dt><dd>{t("home.help.addExisting")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>I</kbd></dt><dd>{t("home.help.importNew")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>{t("home.key.shift")}</kbd>+<kbd>N</kbd></dt><dd>{t("home.help.newGame")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>F</kbd></dt><dd>{t("home.help.filter")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>,</kbd></dt><dd>{t("home.help.settings")}</dd>
+    <dt><kbd>F10</kbd> · <kbd>Alt</kbd>+{t("home.help.letter")}</dt><dd>{t("home.help.menus")}</dd>
   </dl>
 </Dialog>
 
-<Dialog title="Quitter Chess DB" bind:open={quitOpen} width="34rem" closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={t("home.quit.title")} bind:open={quitOpen} width="34rem" closeLabel={t("common.cancel")} closeVariant="secondary">
   <p class="quit-text">
-    {unsaved.length === 1
-      ? "Une partie modifiée n'est pas enregistrée :"
-      : `${unsaved.length} parties modifiées ne sont pas enregistrées :`}
+    {unsaved.length === 1 ? t("home.quit.one") : t("home.quit.many", { count: unsaved.length })}
   </p>
   <ul class="unsaved">
     {#each unsaved as w (w.label)}
       <li>
         <span class="unsaved-title">{w.title}</span>
-        <button class="link" onclick={() => showWindow(w.label)}>Afficher</button>
+        <button class="link" onclick={() => showWindow(w.label)}>{t("home.quit.show")}</button>
       </li>
     {/each}
   </ul>
-  <p class="muted hint">{quitNote || "Quitter sans enregistrer perdrait ces modifications."}</p>
+  <p class="muted hint">{quitNote || t("home.quit.hint")}</p>
   {#snippet actions()}
-    <Button variant="primary" onclick={saveAllAndQuit} disabled={savingAll}>Tout enregistrer et quitter</Button>
-    <Button variant="danger" onclick={() => void quitApp()}>Quitter sans enregistrer</Button>
+    <Button variant="primary" onclick={saveAllAndQuit} disabled={savingAll}>{t("home.quit.saveAll")}</Button>
+    <Button variant="danger" onclick={() => void quitApp()}>{t("home.quit.discard")}</Button>
   {/snippet}
 </Dialog>
 
-<Dialog title="Renommer la base" bind:open={renameOpen} closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={t("home.rename.title")} bind:open={renameOpen} closeLabel={t("common.cancel")} closeVariant="secondary">
   <form class="create" id="rename-base" onsubmit={confirmRename}>
     <label>
-      <span>Nouveau nom</span>
+      <span>{t("home.rename.label")}</span>
       <input bind:this={renameInput} bind:value={renameName} spellcheck="false" maxlength="100" />
     </label>
-    <p class="muted hint">Le dossier de la base est renommé aussi. Fermez d'abord la fenêtre de la base si elle est ouverte.</p>
+    <p class="muted hint">{t("home.rename.hint")}</p>
     {#if renameError}<p class="error" role="alert">{renameError}</p>{/if}
   </form>
   {#snippet actions()}
-    <Button variant="primary" type="submit" form="rename-base" disabled={!renameName.trim()}>Renommer</Button>
+    <Button variant="primary" type="submit" form="rename-base" disabled={!renameName.trim()}>{t("common.rename")}</Button>
   {/snippet}
 </Dialog>
 
-<Dialog title="Supprimer la base" bind:open={deleteOpen} closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={t("home.delete.title")} bind:open={deleteOpen} closeLabel={t("common.cancel")} closeVariant="secondary">
   {#if deleteTarget}
     <p>
-      Supprimer « {deleteTarget.name} » ({deleteTarget.games.toLocaleString("fr-FR")} partie{deleteTarget.games > 1 ? "s" : ""}) ?
+      {t("home.delete.confirm", { name: deleteTarget.name, count: deleteTarget.games })}
     </p>
     <p class="muted hint">
-      Son dossier part dans la corbeille de Windows, d'où on peut encore le récupérer. Pour seulement l'enlever de
-      la liste, utilisez « Retirer de la liste ».
+      {t("home.delete.hint")}
     </p>
     {#if deleteError}<p class="error" role="alert">{deleteError}</p>{/if}
   {/if}
   {#snippet actions()}
-    <Button variant="danger" onclick={confirmDelete}>Mettre à la corbeille</Button>
+    <Button variant="danger" onclick={confirmDelete}>{t("home.delete.button")}</Button>
   {/snippet}
 </Dialog>
 
-<Dialog title="Restaurer une copie de sauvegarde" bind:open={restoreOpen} width="34rem" closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={t("home.restore.title")} bind:open={restoreOpen} width="34rem" closeLabel={t("common.cancel")} closeVariant="secondary">
   {#if restoreHeader}
     <dl class="backup tabular">
-      <dt>Base</dt>
+      <dt>{t("home.backup.base")}</dt>
       <dd>{restoreHeader.name}</dd>
-      <dt>Copie du</dt>
+      <dt>{t("home.backup.date")}</dt>
       <dd>{when(restoreHeader.createdMs)}</dd>
-      <dt>Parties</dt>
-      <dd>{restoreHeader.games.toLocaleString("fr-FR")}</dd>
-      <dt>Fichier</dt>
+      <dt>{t("home.backup.games")}</dt>
+      <dd>{fmt(restoreHeader.games)}</dd>
+      <dt>{t("home.backup.file")}</dt>
       <dd class="path-cell" title={restoreFile}>{fileName(restoreFile)} ({size(restoreHeader.size)})</dd>
     </dl>
     {#if restoreInto}
-      <p>Remplacer le contenu de « {restoreInto.name} » ({restoreInto.games.toLocaleString("fr-FR")} parties) par cette copie ?</p>
-      <p class="error">Ce qui a été fait dans cette base depuis la copie sera perdu.</p>
+      <p>{t("home.restore.replace", { name: restoreInto.name, count: restoreInto.games })}</p>
+      <p class="error">{t("home.restore.replaceWarn")}</p>
     {:else}
-      <p>La copie devient une nouvelle base dans Mes bases ; aucune base existante n'est modifiée.</p>
+      <p>{t("home.restore.newInfo")}</p>
     {/if}
   {/if}
   {#snippet actions()}
     <Button variant={restoreInto ? "danger" : "primary"} onclick={confirmRestore}>
-      {restoreInto ? "Remplacer par la copie" : "Restaurer"}
+      {restoreInto ? t("home.restore.replaceButton") : t("home.restore.button")}
     </Button>
   {/snippet}
 </Dialog>
 
 {#if context}
-  <ContextMenu entries={baseItems} x={context.x} y={context.y} label="Base" onclose={() => (context = null)} />
+  <ContextMenu entries={baseItems} x={context.x} y={context.y} label={t("home.menu.base")} onclose={() => (context = null)} />
 {/if}
 
-<Dialog title="À propos de Chess DB" bind:open={aboutOpen}>
-  <p>Chess DB, version 0.1. Bases de parties d'échecs : import PGN, listes filtrables, notation complète, échiquier jouable.</p>
-  <p class="muted">Figurines Alpha et Merida, voir les licences dans le dossier des figurines.</p>
+<Dialog title={t("home.help.about")} bind:open={aboutOpen}>
+  <p>{t("home.about.text")}</p>
+  <p class="muted">{t("home.about.licenses")}</p>
 </Dialog>
 
 <style>

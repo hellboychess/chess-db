@@ -50,6 +50,7 @@
     getGame,
     inTauri,
     onBaseChanged,
+    onBaseSearch,
     onIndexProgress,
     onMaintenanceProgress,
     openGameWindow,
@@ -81,8 +82,9 @@
   import { onPositionSearch, takePositionSearch } from "$lib/positionSearch";
   import SearchDialog from "$lib/components/search/SearchDialog.svelte";
   import { describe, isFiltered, rememberSearch, withoutFilters, type SearchCriteria } from "$lib/search";
+  import { writePlayerReport } from "$lib/report";
+  import { fmt, t, tParts, type PlainKey } from "$lib/i18n/index.svelte";
 
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
   type Tab = "games" | "players" | "tournaments";
   const TABS: Tab[] = ["games", "players", "tournaments"];
   const defaults = {
@@ -98,6 +100,10 @@
   // --- Base affichée ---
   let base = $state("");
   let info = $state<DatabaseInfo | null>(null);
+  // Titre de la fenêtre : nom de la base et nombre de parties, dans la langue en vigueur.
+  $effect(() => {
+    if (info) setWindowTitle(`${info.name} — ${t("common.games", { count: info.games })}`);
+  });
   let infoError = $state("");
   let query = $state<GameQuery>({
     player: "",
@@ -123,19 +129,20 @@
     try {
       info = await getDatabaseInfo(base);
       infoError = "";
-      setWindowTitle(`${info.name} — ${fmt(info.games)} partie${info.games > 1 ? "s" : ""}`);
     } catch (e) {
       infoError = String(e);
     }
   }
 
   onMount(() => {
-    windowParams<{ base: string | null }>().then((p) => {
+    windowParams<{ base: string | null; search?: Partial<GameQuery> | null }>().then((p) => {
       if (!p?.base) {
-        infoError = "Aucune base indiquée pour cette fenêtre.";
+        infoError = t("base.error.noBase");
         return;
       }
       base = p.base;
+      // Fenêtre ouverte par un lien chessdb://games (rapport sur un joueur).
+      if (p.search) showGames(p.search);
       loadInfo().then(() => {
         // Index absent ou périmé : construction en arrière-plan (rattrapage), sauf si
         // l'utilisateur l'a désactivée dans les Paramètres.
@@ -144,18 +151,21 @@
         if (req) searchPosition(req.fen, req.label);
       });
     });
+    const stopLinks = onBaseSearch(showGames);
     const stopRequests = onPositionSearch(
       () => base,
       (req) => searchPosition(req.fen, req.label),
     );
     const stopProgress = onIndexProgress((p) => {
       if (p.base !== base) return;
-      indexStatus = p.finished ? "" : `Index des positions : ${Math.floor((p.done * 100) / Math.max(1, p.total))} %`;
+      indexStatus = p.finished ? "" : t("base.status.indexing", { percent: Math.floor((p.done * 100) / Math.max(1, p.total)) });
     });
     const stopMaintenance = onMaintenanceProgress((p) => {
       if (p.key !== base) return;
-      const label = MAINTENANCE_STEPS[p.step] ?? "Entretien de la base";
-      maintenanceStatus = p.finished ? "" : `${label} : ${Math.floor((p.done * 100) / Math.max(1, p.total))} %`;
+      const step = MAINTENANCE_STEPS[p.step] ?? "base.maintenance.title";
+      maintenanceStatus = p.finished
+        ? ""
+        : t("base.status.maintenance", { step: t(step), percent: Math.floor((p.done * 100) / Math.max(1, p.total)) });
     });
     const stop = onBaseChanged((changed) => {
       if (changed === base) {
@@ -172,20 +182,69 @@
       void stop.then((f) => f());
       void stopProgress.then((f) => f());
       void stopMaintenance.then((f) => f());
+      void stopLinks.then((f) => f());
       stopRequests();
     };
   });
 
   const clearFilters = () => (query = withoutFilters(query));
 
+  /**
+   * Onglet Parties filtré sur ces critères seulement (menu d'un joueur, lien d'un rapport) ;
+   * les noms entre guillemets sont exacts.
+   */
+  function showGames(criteria: Partial<GameQuery>) {
+    showTab("games");
+    query = { ...withoutFilters(query), position: null, ...criteria };
+    list?.focus();
+  }
+  /** Guillemets : nom exact (« Wang, Yu » ne prend pas « Wang, Yue »). */
+  const exactName = (name: string) => `"${name}"`;
+
+  // --- Rapport sur un joueur (HTML ouvert dans le navigateur) ---
+  async function playerReport(player: { id: number } | { name: string }, name: string) {
+    if (!base || busy) return;
+    task = t("base.status.report", { name });
+    try {
+      const path = await writePlayerReport(base, info?.name ?? "", player);
+      say(t("base.flash.reportSaved", { file: path.split(/[\\/]/).pop() ?? path }));
+    } catch (e) {
+      alert(t("base.alert.reportFailed"), e);
+    } finally {
+      task = "";
+    }
+  }
+  let playerMenu = $state<{ x: number; y: number; row: PlayerRow } | null>(null);
+  // Les menus se ferment AVANT d'exécuter l'entrée choisie (ContextMenu.choose) : les
+  // entrées gardent la ligne reçue en paramètre, jamais `playerMenu.row`, nul à ce moment
+  // (un {@const} relu après la fermeture échoue dans l'exe, pas dans l'aperçu).
+  const playerMenuEntries = (row: PlayerRow): MenuItem[] => [
+    { label: t("base.ctx.showWhite"), run: () => showGames({ white: exactName(row.name) }) },
+    { label: t("base.ctx.showBlack"), run: () => showGames({ black: exactName(row.name) }) },
+    "separator",
+    { label: t("base.ctx.report"), run: () => void playerReport({ id: row.id }, row.name), disabled: busy },
+  ];
+  const tournamentMenuEntries = (row: TournamentRow): MenuItem[] => [
+    {
+      label: t("base.ctx.clipTournamentRow", { name: tournamentLabel(row) }),
+      run: () => void sendToClipboard({ kind: "tournament", key: row.key }),
+      disabled: busy,
+    },
+  ];
+
   // --- Recherche multi-critères ---
   let searchOpen = $state(false);
-  const OUTCOME_LABELS = { win: "victoires", loss: "défaites", draw: "nulles" } as const;
+  const OUTCOME_LABELS = { win: "base.outcome.win", loss: "base.outcome.loss", draw: "base.outcome.draw" } as const;
   /** Résumé des filtres actifs (barre de recherche). */
   const summary = $derived.by(() => {
     const parts: string[] = [];
     const p = query.player?.trim();
-    if (p) parts.push(`Joueur : ${p}${query.outcome ? ` (${OUTCOME_LABELS[query.outcome]})` : ""}`);
+    if (p)
+      parts.push(
+        query.outcome
+          ? t("base.summary.playerOutcome", { name: p, outcome: t(OUTCOME_LABELS[query.outcome]) })
+          : t("base.summary.player", { name: p }),
+      );
     return [...parts, ...describe(query, positionLabel)];
   });
 
@@ -213,11 +272,11 @@
   let duplicatesOpen = $state(false);
   /** Compactage, copie de sauvegarde ou restauration en cours (barre d'état). */
   let maintenanceStatus = $state("");
-  const MAINTENANCE_STEPS: Record<string, string> = {
-    backup: "Copie de sauvegarde",
-    copy: "Compactage, recopie des parties",
-    index: "Compactage, index des positions",
-    restore: "Restauration",
+  const MAINTENANCE_STEPS: Record<string, PlainKey> = {
+    backup: "base.maintenance.backup",
+    copy: "base.maintenance.copy",
+    index: "base.maintenance.index",
+    restore: "base.maintenance.restore",
   };
 
   /** Fichier › Copie de sauvegarde : un fichier daté, dans le dossier Sauvegardes par défaut. */
@@ -225,12 +284,12 @@
     if (!base || busy) return;
     const path = await pickBackupSaveFile(await suggestedBackupPath(info?.name ?? "Base"));
     if (!path) return;
-    task = "Copie de sauvegarde…";
+    task = t("base.status.backingUp");
     try {
       await backupBase(base, path);
-      say(`Copie de sauvegarde enregistrée : ${path.split(/[\\/]/).pop()}`);
+      say(t("base.flash.backupSaved", { file: path.split(/[\\/]/).pop() ?? path }));
     } catch (e) {
-      alert("Copie de sauvegarde impossible", e);
+      alert(t("base.alert.backupFailed"), e);
     } finally {
       task = "";
     }
@@ -240,7 +299,7 @@
   function ensureIndex(): Promise<void> {
     indexing ??= (async () => {
       indexError = "";
-      if (!indexStatus) indexStatus = "Index des positions : 0 %";
+      if (!indexStatus) indexStatus = t("base.status.indexing", { percent: 0 });
       try {
         await buildPositionIndex(base);
         await loadInfo();
@@ -360,14 +419,14 @@
   /** Remplace le contenu du presse-papiers (tournoi, joueur) et ouvre sa fenêtre. */
   async function sendToClipboard(source: ClipboardSource) {
     if (!base || busy) return;
-    task = "Envoi dans le presse-papiers…";
+    task = t("base.status.sendingClipboard");
     try {
       const r = await fillClipboardBase(base, source);
       task = "";
-      if (r.path !== base) say(`${plural(r.games, "partie")} envoyée${r.games > 1 ? "s" : ""} dans le presse-papiers`);
+      if (r.path !== base) say(t("base.flash.sentToClipboard", { count: r.games }));
       await openBaseWindow(r.path);
     } catch (e) {
-      alert("Envoi dans le presse-papiers impossible", e);
+      alert(t("base.alert.clipboardFailed"), e);
     } finally {
       task = "";
     }
@@ -375,7 +434,7 @@
   /** Presse-papiers : toutes ses parties copiées dans une base choisie ou nouvelle. */
   function saveClipboardAs() {
     copyToSel = { query: { hideDeleted: true }, ranges: null };
-    copyToWhat = info ? `les ${plural(info.games, "partie")} du presse-papiers` : "les parties du presse-papiers";
+    copyToWhat = info ? t("base.what.clipboard", { count: info.games }) : t("base.what.clipboardAll");
     copyToOpen = true;
   }
 
@@ -424,12 +483,11 @@
       const n = await setSelectionDeleted(base, sel, deleted);
       list?.refresh();
       previewVersion++;
-      if (n > 1) say(`${fmt(n)} parties ${deleted ? "supprimées" : "rétablies"}`);
+      if (n > 1) say(deleted ? t("base.flash.deleted", { count: n }) : t("base.flash.restored", { count: n }));
     } catch (e) {
-      alert("Suppression impossible", e);
+      alert(t("base.alert.deleteFailed"), e);
     }
   }
-  const plural = (n: number, word: string) => `${fmt(n)} ${word}${n > 1 ? "s" : ""}`;
 
   // --- Copier, coller, exporter ---
   let flash = $state("");
@@ -456,16 +514,12 @@
     const sel = activeSelection();
     if (!base || !sel || busy) return;
     const n = countOf(sel);
-    task = n > 1 ? `Copie de ${plural(n, "partie")}…` : "Copie…";
+    task = n > 1 ? t("base.status.copyingGames", { count: n }) : t("base.status.copying");
     try {
       const r = await copyGames(base, sel);
-      say(
-        r.pgn
-          ? `${r.games > 1 ? `${plural(r.games, "partie")} copiées` : "Partie copiée"} (PGN)`
-          : `${plural(r.games, "partie")} copiées : à coller dans une base (trop pour le PGN du presse-papiers)`,
-      );
+      say(r.pgn ? t("base.flash.copiedPgn", { count: r.games }) : t("base.flash.copiedTooBig", { count: r.games }));
     } catch (e) {
-      alert("Copie impossible", e);
+      alert(t("base.alert.copyFailed"), e);
     } finally {
       task = "";
     }
@@ -474,15 +528,15 @@
   /** Ctrl+V : les parties du presse-papiers, ajoutées à la fin de la base. */
   async function paste() {
     if (!base || busy) return;
-    task = "Collage…";
+    task = t("base.status.pasting");
     try {
       const r = await pasteGames(
         base,
         (p) => {
           if (p.finished) {
             task = "";
-            say(`${p.done > 1 ? `${plural(p.done, "partie")} collées` : "Partie collée"} à la fin de la base`);
-          } else if (p.total > 2000) task = `Collage : ${pct(p)} %`;
+            say(t("base.flash.pasted", { count: p.done }));
+          } else if (p.total > 2000) task = t("base.status.pastingPercent", { percent: pct(p) });
         },
         settings.autoIndex,
       );
@@ -491,39 +545,40 @@
       list?.refresh();
       if (r.gamesWithErrors > 0)
         alert(
-          "Parties collées",
-          `${plural(r.games, "partie")} collée${r.games > 1 ? "s" : ""}, dont ${plural(r.gamesWithErrors, "partie")} tronquée${r.gamesWithErrors > 1 ? "s" : ""} sur un coup illégal (marquées d'un « ! » dans la liste).`,
+          t("base.alert.pastedErrorsTitle"),
+          t("base.alert.pastedErrors", { count: r.games, bad: t("base.alert.badGames", { count: r.gamesWithErrors }) }),
         );
     } catch (e) {
-      alert("Collage impossible", e);
+      alert(t("base.alert.pasteFailed"), e);
     } finally {
       task = "";
     }
   }
 
-  const fileName = (s: string) => `${s.replace(/[\\/:*?"<>|]+/g, " ").trim() || "parties"}.pgn`;
+  const fileName = (s: string) => `${s.replace(/[\\/:*?"<>|]+/g, " ").trim() || t("base.file.games")}.pgn`;
 
   /** Exporte en PGN la sélection, la liste affichée (`all`) ou toute la base (`base`). */
   async function exportPgn(what: "selection" | "list" | "base") {
     if (!base || busy) return;
     const sel = what === "selection" ? activeSelection() : what === "list" ? list?.getAll() : null;
     if (what !== "base" && !sel) return;
-    const name = info?.name ?? "parties";
-    const suggested = what === "base" ? name : what === "list" ? `${name} - recherche` : `${name} - sélection`;
+    const name = info?.name ?? t("base.file.games");
+    const suggested =
+      what === "base" ? name : what === "list" ? t("base.file.search", { name }) : t("base.file.selection", { name });
     const path = await pickSaveFile(
-      what === "base" ? "Exporter toute la base en PGN" : what === "list" ? "Exporter la liste en PGN" : "Exporter la sélection en PGN",
+      what === "base" ? t("base.export.base") : what === "list" ? t("base.export.list") : t("base.export.selection"),
       fileName(suggested),
     );
     if (!path) return;
-    task = "Export…";
+    task = t("base.status.exporting");
     try {
       const r = await exportGames(base, sel ?? null, path, (p) => {
-        if (!p.finished) task = `Export : ${pct(p)} %`;
+        if (!p.finished) task = t("base.status.exportingPercent", { percent: pct(p) });
       });
-      const file = path.split(/[\\/]/).pop();
-      say(`${r.games > 1 ? `${plural(r.games, "partie")} exportées` : "Partie exportée"} dans ${file}`);
+      const file = path.split(/[\\/]/).pop() ?? path;
+      say(t("base.flash.exported", { count: r.games, file }));
     } catch (e) {
-      alert("Export impossible", e);
+      alert(t("base.alert.exportFailed"), e);
     } finally {
       task = "";
     }
@@ -566,21 +621,21 @@
   });
   const previewMessage = $derived(
     previewError
-      ? `Impossible de lire la partie : ${previewError}`
+      ? t("base.preview.readError", { error: previewError })
       : playersTab || tournamentsTab
         ? !(playersTab ? player : tournament)
           ? playersTab
-            ? "Choisissez un joueur."
-            : "Choisissez un tournoi."
+            ? t("base.preview.chooseGame")
+            : t("base.preview.chooseTournament")
           : !preview
-            ? "Chargement…"
+            ? t("common.loading")
             : ""
         : total === 0
           ? filtered
-            ? "Aucune partie ne correspond aux filtres."
-            : "La base est vide."
+            ? t("base.preview.noMatch")
+            : t("base.preview.empty")
           : !preview
-            ? "Chargement…"
+            ? t("common.loading")
             : "",
   );
 
@@ -629,7 +684,7 @@
     const n = sel ? countOf(sel) : (info?.games ?? 0);
     if (sel && n === 0) return;
     reviewSel = sel;
-    reviewWhat = !sel ? "toute la base" : n > 1 ? `les ${plural(n, "partie")} sélectionnées` : "la partie sélectionnée";
+    reviewWhat = sel ? t("base.what.selectedGames", { count: n }) : t("base.what.wholeBase");
     reviewEstimate = null;
     reviewOpen = true;
     listEngines()
@@ -639,7 +694,7 @@
       reviewEstimate = await baseReviewEstimate(base, sel);
     } catch (e) {
       reviewOpen = false;
-      alert("Analyse impossible", e);
+      alert(t("base.alert.reviewFailed"), e);
     }
   }
 
@@ -651,7 +706,7 @@
       await startBaseReview(base, reviewSel, s, workers, redo);
     } catch (e) {
       reviewStarted = false;
-      alert("Analyse impossible", e);
+      alert(t("base.alert.reviewFailed"), e);
     }
   }
 
@@ -662,11 +717,14 @@
       reviewStarted = false;
       list?.refresh();
       previewVersion++;
-      const done = ev.done > 1 ? `${plural(ev.done, "partie")} analysées et annotées` : ev.done ? "1 partie analysée et annotée" : "aucune partie analysée";
-      const failed = ev.failed ? ` (${plural(ev.failed, "partie")} non analysée${ev.failed > 1 ? "s" : ""})` : "";
-      if (ev.error && !ev.cancelled) alert("Analyse interrompue", `${ev.error}\n${done}${failed}.`);
-      else if (ev.error && ev.failed) alert("Analyse des parties", `${done}${failed} : ${ev.error}`);
-      say(`${ev.cancelled ? "Analyse arrêtée : " : "Analyse terminée : "}${done}${failed}`);
+      const done = ev.done ? t("base.review.done", { count: ev.done }) : t("base.review.doneNone");
+      const result = ev.failed
+        ? t("base.review.withFailed", { done, failed: t("base.review.failed", { count: ev.failed }) })
+        : done;
+      if (ev.error && !ev.cancelled)
+        alert(t("base.alert.reviewInterruptedTitle"), t("base.alert.reviewInterrupted", { error: ev.error, result }));
+      else if (ev.error && ev.failed) alert(t("base.alert.reviewPartialTitle"), t("base.alert.reviewPartial", { result, error: ev.error }));
+      say(t(ev.cancelled ? "base.flash.reviewStopped" : "base.flash.reviewDone", { result }));
     });
     return () => void stop.then((f) => f());
   });
@@ -674,9 +732,12 @@
   const reviewStatus = $derived.by(() => {
     const ev = baseReview;
     if (!reviewRunning) return "";
-    if (!ev) return "Analyse : lancement des moteurs…";
+    if (!ev) return t("base.status.reviewStarting");
     const left = ev.pliesDone > 0 ? (ev.elapsedMs / ev.pliesDone) * (ev.plies - ev.pliesDone) : 0;
-    return `Analyse : ${fmt(ev.done)} / ${plural(ev.total, "partie")}${left > 0 ? ` · reste environ ${formatDuration(left)}` : ""}`;
+    const counts = { done: fmt(ev.done), total: t("common.games", { count: ev.total }) };
+    return left > 0
+      ? t("base.status.reviewLeft", { ...counts, left: formatDuration(left) })
+      : t("base.status.review", counts);
   });
 
   // Fermer la fenêtre pendant l'analyse : la question d'abord.
@@ -716,45 +777,47 @@
     if (!sel) return;
     const n = countOf(sel);
     copyToSel = sel;
-    copyToWhat = n > 1 ? `les ${plural(n, "partie")} sélectionnées` : "la partie sélectionnée";
+    copyToWhat = t("base.what.selectedGames", { count: n });
     copyToOpen = true;
   }
   const gameMenuEntries = $derived.by((): MenuItem[] => {
     const n = gameMenu ? countOf(activeSelection()) : 0;
-    const several = n > 1;
     const header = gamesTab ? selectedHeader : null;
     // Clic droit sur un nom : ses parties (joueur, avec les deux couleurs) ou celles du
     // tournoi, envoyées dans le presse-papiers. Touche Menu : les trois.
-    const t = gameMenu?.target;
+    const target = gameMenu?.target;
     const known = (s: string) => !!s && s !== "?";
     const clip: MenuItem[] = [];
-    if (t && known(t.header.event) && (t.column === "event" || t.column === null)) {
+    if (target && known(target.header.event) && (target.column === "event" || target.column === null)) {
       clip.push({
-        label: `Tournoi « ${t.header.event} » dans le presse-papiers`,
-        run: () => void sendToClipboard({ kind: "tournamentOf", game: t.header.id }),
+        label: t("base.ctx.clipTournament", { name: target.header.event }),
+        run: () => void sendToClipboard({ kind: "tournamentOf", game: target.header.id }),
         disabled: busy,
       });
     }
+    const reports: MenuItem[] = [];
     for (const white of [true, false]) {
-      const name = white ? t?.header.white : t?.header.black;
-      if (t && name && known(name) && (t.column === (white ? "white" : "black") || t.column === null)) {
+      const name = white ? target?.header.white : target?.header.black;
+      if (target && name && known(name) && (target.column === (white ? "white" : "black") || target.column === null)) {
         clip.push({
-          label: `Parties de « ${name} » dans le presse-papiers`,
-          run: () => void sendToClipboard({ kind: "playerOf", game: t.header.id, white }),
+          label: t("base.ctx.clipPlayer", { name }),
+          run: () => void sendToClipboard({ kind: "playerOf", game: target.header.id, white }),
           disabled: busy,
         });
+        reports.push({ label: t("base.ctx.reportOn", { name }), run: () => void playerReport({ name }, name), disabled: busy });
       }
     }
+    clip.push(...reports);
     return [
       ...(clip.length ? ([...clip, "separator"] as MenuItem[]) : []),
-      { label: "Ouvrir la partie", shortcut: "Entrée", run: () => selection && openGame(selection.id), disabled: !selection },
+      { label: t("base.game.open"), shortcut: t("base.key.enter"), run: () => selection && openGame(selection.id), disabled: !selection },
       "separator",
-      { label: several ? `Copier les ${fmt(n)} parties` : "Copier la partie", shortcut: gamesTab ? "Ctrl+C" : undefined, run: () => void copySelection(), disabled: busy || n === 0 },
-      ...(!gamesTab ? [] : [{ label: "Coller des parties", shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base }]),
-      { label: several ? `Copier les ${fmt(n)} parties vers une base…` : "Copier la partie vers une base…", run: openCopyTo, disabled: busy || n === 0 },
-      { label: several ? `Exporter les ${fmt(n)} parties en PGN…` : "Exporter la partie en PGN…", run: () => void exportPgn("selection"), disabled: busy || n === 0 },
+      { label: t("base.game.copy", { count: n }), shortcut: gamesTab ? "Ctrl+C" : undefined, run: () => void copySelection(), disabled: busy || n === 0 },
+      ...(!gamesTab ? [] : [{ label: t("base.game.paste"), shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base }]),
+      { label: t("base.game.copyTo", { count: n }), run: openCopyTo, disabled: busy || n === 0 },
+      { label: t("base.game.export", { count: n }), run: () => void exportPgn("selection"), disabled: busy || n === 0 },
       {
-        label: several ? `Analyser les ${fmt(n)} parties…` : "Analyser la partie…",
+        label: t("base.game.review", { count: n }),
         run: () => void openReview(activeSelection()),
         disabled: reviewRunning || n === 0,
       },
@@ -762,8 +825,8 @@
         ? ([
             "separator",
             {
-              label: `${header.deleted ? "Rétablir" : "Supprimer"} ${several ? `les ${fmt(n)} parties` : "la partie"}`,
-              shortcut: "Suppr",
+              label: t(header.deleted ? "base.game.restore" : "base.game.delete", { count: n }),
+              shortcut: t("base.key.delete"),
               run: () => list?.deleteSelection(),
               disabled: busy,
             },
@@ -774,114 +837,110 @@
 
   const menus: Menu[] = $derived([
     {
-      label: "Fichier",
+      label: t("base.menu.title.file"),
       items: [
-        { label: "Accueil", run: showHome },
-        { label: "Importer un PGN dans cette base…", shortcut: "Ctrl+I", run: () => importer.start(base, info?.name), disabled: !!task || !base },
+        { label: t("base.menu.file.home"), run: showHome },
+        { label: t("base.menu.file.import"), shortcut: "Ctrl+I", run: () => importer.start(base, info?.name), disabled: !!task || !base },
         "separator",
         {
-          label: selectedCount > 1 ? `Exporter les ${fmt(selectedCount)} parties sélectionnées en PGN…` : "Exporter la partie sélectionnée en PGN…",
+          label: t("base.menu.file.exportSelection", { count: selectedCount }),
           run: () => void exportPgn("selection"),
           disabled: busy || !base || !gamesTab || selectedCount === 0,
         },
-        { label: "Exporter la liste trouvée en PGN…", run: () => void exportPgn("list"), disabled: busy || !base || !gamesTab || !filtered || !total },
-        { label: "Exporter toute la base en PGN…", run: () => void exportPgn("base"), disabled: busy || !base || !info?.games },
+        { label: t("base.menu.file.exportList"), run: () => void exportPgn("list"), disabled: busy || !base || !gamesTab || !filtered || !total },
+        { label: t("base.menu.file.exportBase"), run: () => void exportPgn("base"), disabled: busy || !base || !info?.games },
         "separator",
-        { label: "Copie de sauvegarde de la base…", run: () => void backupNow(), disabled: busy || !base },
-        { label: "Maintenance (vérifier, compacter, restaurer)…", run: () => (maintenanceOpen = true), disabled: !base },
-        { label: "Rechercher les doublons…", run: () => (duplicatesOpen = true), disabled: busy || !base || !info?.games },
+        { label: t("base.menu.file.backup"), run: () => void backupNow(), disabled: busy || !base },
+        { label: t("base.menu.file.maintenance"), run: () => (maintenanceOpen = true), disabled: !base },
+        { label: t("base.menu.file.duplicates"), run: () => (duplicatesOpen = true), disabled: busy || !base || !info?.games },
         "separator",
-        { label: "Paramètres…", shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
+        { label: t("base.menu.file.settings"), shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
         "separator",
-        { label: "Fermer la fenêtre", shortcut: "Ctrl+W", run: closeWindow },
+        { label: t("base.menu.file.close"), shortcut: "Ctrl+W", run: closeWindow },
       ],
     },
     {
-      label: "Édition",
+      label: t("base.menu.title.edit"),
       items: [
         {
-          label: selectedCount > 1 ? `Copier les ${fmt(selectedCount)} parties` : "Copier la partie",
+          label: t("base.game.copy", { count: selectedCount }),
           shortcut: "Ctrl+C",
           run: () => void copySelection(),
           disabled: busy || !gamesTab || selectedCount === 0,
         },
-        { label: "Coller des parties", shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base },
-        { label: "Tout sélectionner", shortcut: "Ctrl+A", run: () => list?.selectAll(), disabled: !gamesTab || !total },
+        { label: t("base.game.paste"), shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base },
+        { label: t("base.menu.edit.selectAll"), shortcut: "Ctrl+A", run: () => list?.selectAll(), disabled: !gamesTab || !total },
         "separator",
-        { label: "Rechercher des parties…", shortcut: "F3", run: () => (searchOpen = true), disabled: !base },
-        { label: "Rechercher un joueur", shortcut: "Ctrl+F", run: focusSearch },
+        { label: t("base.menu.edit.search"), shortcut: "F3", run: () => (searchOpen = true), disabled: !base },
+        { label: t("base.menu.edit.searchPlayer"), shortcut: "Ctrl+F", run: focusSearch },
         "separator",
         {
-          label: "Rechercher la position de l'aperçu",
-          shortcut: "Ctrl+Maj+F",
+          label: t("base.menu.edit.searchPosition"),
+          shortcut: t("base.key.ctrlShiftF"),
           run: searchPreview,
           disabled: !previewPosition || !layout.value.showPreview,
         },
-        { label: "Saisir une position à rechercher…", shortcut: "Ctrl+E", run: () => (setupOpen = true) },
-        { label: "Retirer la recherche de position", run: clearPosition, disabled: !query.position },
+        { label: t("base.menu.edit.setupPosition"), shortcut: "Ctrl+E", run: () => (setupOpen = true) },
+        { label: t("base.menu.edit.clearPosition"), run: clearPosition, disabled: !query.position },
         "separator",
-        { label: "Effacer les filtres", run: clearFilters, disabled: !filtered || !gamesTab },
+        { label: t("base.menu.edit.clearFilters"), run: clearFilters, disabled: !filtered || !gamesTab },
       ],
     },
     {
-      label: "Partie",
+      label: t("base.menu.title.game"),
       items: [
-        { label: "Ouvrir la partie", shortcut: "Entrée", run: () => selection && openGame(selection.id), disabled: !selection },
-        { label: "Nouvelle partie", shortcut: "Ctrl+N", run: () => openGameWindow({}) },
+        { label: t("base.game.open"), shortcut: t("base.key.enter"), run: () => selection && openGame(selection.id), disabled: !selection },
+        { label: t("base.menu.game.newGame"), shortcut: "Ctrl+N", run: () => openGameWindow({}) },
         "separator",
         {
-          label: selectedCount > 1
-            ? `${selectedHeader?.deleted ? "Rétablir" : "Supprimer"} les ${fmt(selectedCount)} parties`
-            : selectedHeader?.deleted
-              ? "Rétablir la partie"
-              : "Supprimer la partie",
-          shortcut: "Suppr",
+          label: t(selectedHeader?.deleted ? "base.game.restore" : "base.game.delete", { count: selectedCount }),
+          shortcut: t("base.key.delete"),
           run: () => list?.deleteSelection(),
           disabled: !selectedHeader || !gamesTab,
         },
       ],
     },
     {
-      label: "Moteurs",
+      label: t("base.menu.title.engines"),
       items: [
         {
-          label: selectedCount > 1 ? `Analyser les ${fmt(selectedCount)} parties sélectionnées…` : "Analyser la partie sélectionnée…",
+          label: t("base.menu.engines.analyseSelection", { count: selectedCount }),
           run: () => void openReview(activeSelection()),
           disabled: reviewRunning || !base || selectedCount === 0,
         },
-        { label: "Analyser toute la base…", run: () => void openReview(null), disabled: reviewRunning || !base || !info?.games },
-        { label: "Arrêter l'analyse", run: () => void stopReview(), disabled: !reviewRunning },
+        { label: t("base.menu.engines.analyseBase"), run: () => void openReview(null), disabled: reviewRunning || !base || !info?.games },
+        { label: t("base.menu.engines.stop"), run: () => void stopReview(), disabled: !reviewRunning },
         "separator",
-        { label: "Gérer les moteurs…", run: () => (enginesOpen = true) },
+        { label: t("base.menu.engines.manage"), run: () => (enginesOpen = true) },
       ],
     },
     {
-      label: "Affichage",
+      label: t("base.menu.title.view"),
       items: [
-        { label: "Parties", shortcut: "Ctrl+1", run: () => showTab("games"), checked: gamesTab },
-        { label: "Joueurs", shortcut: "Ctrl+2", run: () => showTab("players"), checked: playersTab },
-        { label: "Tournois", shortcut: "Ctrl+3", run: () => showTab("tournaments"), checked: tournamentsTab },
+        { label: t("base.tab.games"), shortcut: "Ctrl+1", run: () => showTab("games"), checked: gamesTab },
+        { label: t("base.tab.players"), shortcut: "Ctrl+2", run: () => showTab("players"), checked: playersTab },
+        { label: t("base.tab.tournaments"), shortcut: "Ctrl+3", run: () => showTab("tournaments"), checked: tournamentsTab },
         "separator",
-        { label: "Aperçu de la partie", run: () => (layout.value.showPreview = !layout.value.showPreview), checked: layout.value.showPreview },
-        { label: "Masquer les parties supprimées", run: () => (settings.hideDeleted = !settings.hideDeleted), checked: settings.hideDeleted },
+        { label: t("base.menu.view.preview"), run: () => (layout.value.showPreview = !layout.value.showPreview), checked: layout.value.showPreview },
+        { label: t("base.menu.view.hideDeleted"), run: () => (settings.hideDeleted = !settings.hideDeleted), checked: settings.hideDeleted },
         {
-          label: "Liste aérée",
+          label: t("base.menu.view.comfortable"),
           run: () => (settings.listDensity = settings.listDensity === "compact" ? "comfortable" : "compact"),
           checked: settings.listDensity === "comfortable",
         },
         {
-          label: "Thème clair",
+          label: t("base.menu.view.lightTheme"),
           run: () => (settings.theme = settings.theme === "light" ? "dark" : "light"),
           checked: settings.theme === "light",
         },
         "separator",
-        { label: "Réinitialiser la disposition", run: layout.reset },
+        { label: t("base.menu.view.resetLayout"), run: layout.reset },
       ],
     },
     windowMenu(),
     {
-      label: "Aide",
-      items: [{ label: "Raccourcis clavier", shortcut: "F1", run: () => (helpOpen = true) }],
+      label: t("base.menu.title.help"),
+      items: [{ label: t("base.menu.help.shortcuts"), shortcut: "F1", run: () => (helpOpen = true) }],
     },
   ]);
 
@@ -948,12 +1007,12 @@
 <div class="window">
   <header class="window-top">
     <MenuBar bind:this={menubar} {menus} />
-    <div class="toolbar" role="toolbar" aria-label="Outils">
-      <ToolButton icon="home" label="Accueil" text="wide" title="Revenir à l'accueil (liste des bases)" onclick={showHome} />
+    <div class="toolbar" role="toolbar" aria-label={t("base.toolbar.label")}>
+      <ToolButton icon="home" label={t("base.menu.file.home")} text="wide" title={t("base.toolbar.homeTitle")} onclick={showHome} />
       <ToolButton
         icon="import"
-        label="Importer un PGN dans cette base"
-        short="Importer"
+        label={t("base.menu.file.import")}
+        short={t("base.toolbar.import")}
         text="wide"
         shortcut="Ctrl+I"
         disabled={!!task || !base}
@@ -962,97 +1021,97 @@
       <span class="tool-sep" aria-hidden="true"></span>
       <ToolButton
         icon="open"
-        label="Ouvrir la partie"
+        label={t("base.game.open")}
         text="wide"
-        shortcut="Entrée"
-        title="Ouvrir la partie dans une nouvelle fenêtre"
+        shortcut={t("base.key.enter")}
+        title={t("base.toolbar.openTitle")}
         disabled={!selection}
         onclick={() => selection && openGame(selection.id)}
       />
-      <ToolButton icon="newGame" label="Nouvelle partie" shortcut="Ctrl+N" title="Jouer une partie depuis la position initiale" onclick={() => openGameWindow({})} />
+      <ToolButton icon="newGame" label={t("base.menu.game.newGame")} shortcut="Ctrl+N" title={t("base.toolbar.newGameTitle")} onclick={() => openGameWindow({})} />
 
       {#if gamesTab}
         <span class="tool-sep" aria-hidden="true"></span>
         <ToolButton
           icon="copy"
-          label={selectedCount > 1 ? `Copier les ${fmt(selectedCount)} parties` : "Copier la partie"}
+          label={t("base.game.copy", { count: selectedCount })}
           shortcut="Ctrl+C"
           disabled={busy || selectedCount === 0}
           onclick={() => void copySelection()}
         />
-        <ToolButton icon="paste" label="Coller des parties" shortcut="Ctrl+V" disabled={busy || !base} onclick={() => void paste()} />
-        <ToolButton icon="copyTo" label="Copier vers une base…" disabled={busy || selectedCount === 0} onclick={openCopyTo} />
+        <ToolButton icon="paste" label={t("base.game.paste")} shortcut="Ctrl+V" disabled={busy || !base} onclick={() => void paste()} />
+        <ToolButton icon="copyTo" label={t("base.toolbar.copyTo")} disabled={busy || selectedCount === 0} onclick={openCopyTo} />
         <ToolButton
           icon="export"
-          label="Exporter la sélection en PGN…"
+          label={t("base.toolbar.exportSelection")}
           disabled={busy || selectedCount === 0}
           onclick={() => void exportPgn("selection")}
         />
         <ToolButton
           icon="review"
-          label={selectedCount > 1 ? `Analyser les ${fmt(selectedCount)} parties…` : "Analyser la partie…"}
+          label={t("base.game.review", { count: selectedCount })}
           disabled={reviewRunning || !base || selectedCount === 0}
           onclick={() => void openReview(activeSelection())}
         />
         <ToolButton
           icon="trash"
-          label={selectedHeader?.deleted ? "Rétablir la sélection" : "Supprimer la sélection"}
-          shortcut="Suppr"
+          label={t(selectedHeader?.deleted ? "base.toolbar.restoreSelection" : "base.toolbar.deleteSelection")}
+          shortcut={t("base.key.delete")}
           disabled={busy || !selectedHeader}
           onclick={() => list?.deleteSelection()}
         />
         <span class="tool-sep" aria-hidden="true"></span>
 
         <label class="searchbox">
-          <span class="visually-hidden">Rechercher un joueur</span>
+          <span class="visually-hidden">{t("base.menu.edit.searchPlayer")}</span>
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
-          <input bind:this={search} type="search" placeholder="Joueur, Blancs ou Noirs (Ctrl+F)" bind:value={query.player} spellcheck="false" autocomplete="off" />
+          <input bind:this={search} type="search" placeholder={t("base.toolbar.searchPlaceholder")} bind:value={query.player} spellcheck="false" autocomplete="off" />
         </label>
         <select
           class="outcome"
           bind:value={query.outcome}
           disabled={!query.player?.trim()}
-          aria-label="Résultat du joueur cherché"
-          title={query.player?.trim() ? "Résultat du joueur cherché" : "Tapez d'abord un nom de joueur"}
+          aria-label={t("base.toolbar.outcome")}
+          title={query.player?.trim() ? t("base.toolbar.outcome") : t("base.toolbar.outcomeFirst")}
         >
-          <option value={null}>Toutes les parties</option>
-          <option value="win">Victoires uniquement</option>
-          <option value="loss">Défaites uniquement</option>
-          <option value="draw">Parties nulles</option>
+          <option value={null}>{t("base.option.allGames")}</option>
+          <option value="win">{t("base.option.winsOnly")}</option>
+          <option value="loss">{t("base.option.lossesOnly")}</option>
+          <option value="draw">{t("base.option.drawsOnly")}</option>
         </select>
         <ToolButton
           icon="filter"
-          label="Rechercher…"
+          label={t("base.toolbar.search")}
           text="wide"
           shortcut="F3"
-          title="Recherche multi-critères : joueurs, tournoi, dates, Elo, ECO, position…"
+          title={t("base.toolbar.searchTitle")}
           disabled={!base}
           onclick={() => (searchOpen = true)}
         />
         <ToolButton
           icon="fen"
-          label="Position"
+          label={t("base.toolbar.position")}
           text="wide"
-          shortcut="Ctrl+Maj+F"
-          title="Parties qui atteignent la position affichée dans l'aperçu, transpositions comprises"
+          shortcut={t("base.key.ctrlShiftF")}
+          title={t("base.toolbar.positionTitle")}
           disabled={!previewPosition || !layout.value.showPreview}
           onclick={searchPreview}
         />
         <ToolButton
           icon="board"
-          label="Saisir une position à rechercher"
-          short="Saisir…"
+          label={t("base.toolbar.setup")}
+          short={t("base.toolbar.setupShort")}
           text="wide"
           shortcut="Ctrl+E"
           onclick={() => (setupOpen = true)}
         />
       {/if}
 
-      <button class="tool push" onclick={() => (settingsOpen = true)} aria-label="Paramètres" title="Paramètres (Ctrl+,)">
+      <button class="tool push" onclick={() => (settingsOpen = true)} aria-label={t("base.toolbar.settings")} title={t("base.toolbar.settingsTitle")}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2" /><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" /></svg>
       </button>
     </div>
-    <div class="tabs" role="tablist" aria-label="Contenu de la base">
+    <div class="tabs" role="tablist" aria-label={t("base.tab.label")}>
       <button
         role="tab"
         id="tab-games"
@@ -1062,9 +1121,9 @@
         class:active={gamesTab}
         onclick={() => showTab("games")}
         onkeydown={tabKey}
-        title="Liste des parties (Ctrl+1)"
+        title={t("base.tab.gamesTitle")}
       >
-        Parties{#if info}<span class="tab-count tabular">{fmt(info.games)}</span>{/if}
+        {t("base.tab.games")}{#if info}<span class="tab-count tabular">{fmt(info.games)}</span>{/if}
       </button>
       <button
         role="tab"
@@ -1075,9 +1134,9 @@
         class:active={playersTab}
         onclick={() => showTab("players")}
         onkeydown={tabKey}
-        title="Joueurs de la base, leurs tournois et leurs parties (Ctrl+2)"
+        title={t("base.tab.playersTitle")}
       >
-        Joueurs{#if info}<span class="tab-count tabular">{fmt(info.players)}</span>{/if}
+        {t("base.tab.players")}{#if info}<span class="tab-count tabular">{fmt(info.players)}</span>{/if}
       </button>
       <button
         role="tab"
@@ -1088,9 +1147,9 @@
         class:active={tournamentsTab}
         onclick={() => showTab("tournaments")}
         onkeydown={tabKey}
-        title="Tournois de la base (un tournoi par année) et leurs parties (Ctrl+3)"
+        title={t("base.tab.tournamentsTitle")}
       >
-        Tournois
+        {t("base.tab.tournaments")}
       </button>
     </div>
   </header>
@@ -1103,13 +1162,12 @@
   {/if}
   {#if isClipboard}
     <div class="clipboard-bar" role="status">
-      <span
-        ><strong>Presse-papiers</strong> — base temporaire : son contenu est remplacé au prochain envoi (clic droit sur un
-        tournoi ou un joueur).</span
-      >
+      <span>
+        {#each tParts("base.clipboard.text") as part, i (i)}{#if typeof part === "string"}{part}{:else}<strong>{t("base.clipboard.name")}</strong>{/if}{/each}
+      </span>
       <span class="push actions">
-        <button class="tool labelled" onclick={saveClipboardAs} disabled={busy || !info?.games} title="Copier toutes les parties du presse-papiers dans une base existante ou nouvelle">
-          Enregistrer comme base…
+        <button class="tool labelled" onclick={saveClipboardAs} disabled={busy || !info?.games} title={t("base.clipboard.saveAsTitle")}>
+          {t("base.clipboard.saveAs")}
         </button>
       </span>
     </div>
@@ -1120,20 +1178,20 @@
         {#each summary as part, i (i)}<span class="chip">{part}</span>{/each}
       </span>
       {#if total !== null}
-        <span class="tabular count">{fmt(total)} partie{total > 1 ? "s" : ""}</span>
+        <span class="tabular count">{t("common.games", { count: total })}</span>
       {/if}
       {#if score && total}
-        <span class="score tabular" title="Résultats des parties trouvées">
+        <span class="score tabular" title={t("base.status.resultsTitle")}>
           <span class="bar" aria-hidden="true">
             <span class="w" style:width="{share(score.whiteWins, score)}%"></span><span class="d" style:width="{share(score.draws, score)}%"></span><span class="b" style:width="{share(score.blackWins, score)}%"></span>
           </span>
           1-0 {share(score.whiteWins, score)} % · ½-½ {share(score.draws, score)} % · 0-1 {share(score.blackWins, score)} %
-          <span class="muted">— Blancs {whiteScore(score)} %</span>
+          <span class="muted">{t("base.status.whites", { percent: whiteScore(score) })}</span>
         </span>
       {/if}
       <span class="push actions">
-        <button class="tool labelled" onclick={() => (searchOpen = true)} title="Modifier la recherche (F3)">Modifier…</button>
-        <button class="tool labelled" onclick={clearFilters} title="Retirer tous les filtres">Tout retirer</button>
+        <button class="tool labelled" onclick={() => (searchOpen = true)} title={t("base.search.editTitle")}>{t("base.search.edit")}</button>
+        <button class="tool labelled" onclick={clearFilters} title={t("base.search.clearTitle")}>{t("base.search.clear")}</button>
       </span>
     </div>
   {/if}
@@ -1167,6 +1225,7 @@
             rowHeight={rowHeight(settings.listDensity)}
             onselect={onSelectPlayer}
             onopen={() => playerPanel?.focusGames()}
+            onmenu={(x, y, row) => (playerMenu = { x, y, row })}
           />
         </div>
         <Splitter
@@ -1175,7 +1234,7 @@
           min={260}
           max={playersMax}
           defaultSize={defaults.playersWidth}
-          label="Largeur de la liste des joueurs"
+          label={t("base.splitter.players")}
         />
         <div class="player-detail">
           <PlayerPanel
@@ -1217,28 +1276,28 @@
           min={320}
           max={tournamentsMax}
           defaultSize={defaults.tournamentsWidth}
-          label="Largeur de la liste des tournois"
+          label={t("base.splitter.tournaments")}
         />
         <div class="player-detail tournament-detail">
           {#if tournament}
-            {@const t = tournament}
+            {@const tour = tournament}
             <header class="tournament-head">
               <div class="tournament-title">
-                <strong>{t.name}</strong>{#if tournamentLabel(t) !== t.name}<span class="year">{t.year}</span>{/if}
+                <strong>{tour.name}</strong>{#if tournamentLabel(tour) !== tour.name}<span class="year">{tour.year}</span>{/if}
               </div>
               <div class="tournament-facts">
-                {#if t.site}<span>{t.site}</span>{/if}
-                {#if tournamentDates(t)}<span class="tabular">{tournamentDates(t)}</span>{/if}
-                <span class="tabular">{plural(t.games, "partie")}</span>
-                {#if t.averageElo}<span class="tabular">Elo moyen {t.averageElo}</span>{/if}
+                {#if tour.site}<span>{tour.site}</span>{/if}
+                {#if tournamentDates(tour)}<span class="tabular">{tournamentDates(tour)}</span>{/if}
+                <span class="tabular">{t("common.games", { count: tour.games })}</span>
+                {#if tour.averageElo}<span class="tabular">{t("base.tournament.averageElo", { elo: String(tour.averageElo) })}</span>{/if}
               </div>
               <button
                 class="tool labelled push"
-                onclick={() => void sendToClipboard({ kind: "tournament", key: t.key })}
+                onclick={() => void sendToClipboard({ kind: "tournament", key: tour.key })}
                 disabled={busy}
-                title="Envoyer les parties de ce tournoi dans la base temporaire Presse-papiers"
+                title={t("base.clipboard.sendTitle")}
               >
-                Presse-papiers
+                {t("base.clipboard.name")}
               </button>
             </header>
             <div class="tournament-games">
@@ -1253,7 +1312,7 @@
               />
             </div>
           {:else}
-            <p class="empty-detail">Choisissez un tournoi dans la liste.</p>
+            <p class="empty-detail">{t("base.empty.chooseTournament")}</p>
           {/if}
         </div>
       </div>
@@ -1266,7 +1325,7 @@
         max={previewMax}
         defaultSize={defaults.previewWidth}
         after
-        label="Largeur de l'aperçu"
+        label={t("base.splitter.preview")}
       />
       <aside class="side" style:width="{previewW}px">
         <PreviewPanel
@@ -1279,30 +1338,30 @@
     {/if}
   </main>
 
-  <footer class="statusbar" aria-label="Barre d'état">
+  <footer class="statusbar" aria-label={t("base.status.bar")}>
     <span class="cell" title={info?.path ?? ""}>
       {#if infoError}<span class="error">{infoError}</span>{:else if info}{info.name}{/if}
     </span>
     {#if playersTab}
-      <span class="cell tabular">{#if info}{fmt(info.players)} joueurs{/if}</span>
+      <span class="cell tabular">{#if info}{t("base.status.players", { count: fmt(info.players) })}{/if}</span>
       <span class="cell">{#if player}{player.name}{/if}</span>
     {:else if tournamentsTab}
       <span class="cell">{#if tournament}{tournamentLabel(tournament)}{/if}</span>
     {:else}
       <span class="cell tabular" aria-live="polite">
         {#if info && total !== null}
-          {#if filtered}{fmt(total)} sur {fmt(info.games)} parties (filtre){:else}{fmt(info.games)} parties{/if}
+          {#if filtered}{t("base.status.filtered", { total, count: info.games })}{:else}{t("base.status.games", { count: info.games })}{/if}
         {/if}
       </span>
       <span class="cell tabular">
-        {#if selectedCount > 1}{fmt(selectedCount)} parties sélectionnées{:else if selection && total}Partie {fmt(selection.index + 1)} sur {fmt(total)}{/if}
+        {#if selectedCount > 1}{t("base.status.selected", { count: selectedCount })}{:else if selection && total}{t("base.status.position", { index: fmt(selection.index + 1), total: fmt(total) })}{/if}
       </span>
     {/if}
     <span class="cell grow"></span>
     <span class="cell" aria-live="polite">
       {#if reviewStatus}<span class="spinner" aria-hidden="true"></span>{reviewStatus}
-        <button class="stop-review" onclick={() => void stopReview()} title="Arrêter l'analyse (les parties déjà faites restent enregistrées)">Arrêter</button
-        >{:else if maintenanceStatus}<span class="spinner" aria-hidden="true"></span>{maintenanceStatus}{:else if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if flash}{flash}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">Aperçu hors de l'app : base fictive</span>{:else}<span class="muted">Prêt</span>{/if}
+        <button class="stop-review" onclick={() => void stopReview()} title={t("base.review.stopTitle")}>{t("base.review.stop")}</button
+        >{:else if maintenanceStatus}<span class="spinner" aria-hidden="true"></span>{maintenanceStatus}{:else if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if flash}{flash}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">{t("base.status.preview")}</span>{:else}<span class="muted">{t("base.status.ready")}</span>{/if}
     </span>
   </footer>
 </div>
@@ -1343,9 +1402,9 @@
 <SetupDialog
   bind:open={setupOpen}
   initial={previewPosition?.fen}
-  title="Rechercher une position"
-  applyLabel="Rechercher"
-  onapply={(fen) => searchPosition(fen, "position saisie")}
+  title={t("base.setup.title")}
+  applyLabel={t("common.search")}
+  onapply={(fen) => searchPosition(fen, t("base.search.typedPosition"))}
 />
 
 <Dialog title={alertTitle} bind:open={alertOpen} width="30rem">
@@ -1366,34 +1425,33 @@
 />
 <EnginesDialog bind:open={enginesOpen} selected={settings.engine} onsaved={(list) => (engines = list)} />
 
-<Dialog title="Analyse en cours" bind:open={stopAskOpen} width="28rem" closeLabel="Continuer l'analyse" closeVariant="secondary">
-  <p>
-    L'analyse des parties de cette base est en cours. L'arrêter pour fermer la fenêtre ? Les parties déjà analysées restent
-    enregistrées ; une nouvelle analyse reprendra les autres.
-  </p>
+<Dialog title={t("base.dialog.reviewRunning")} bind:open={stopAskOpen} width="28rem" closeLabel={t("base.dialog.continueReview")} closeVariant="secondary">
+  <p>{t("base.dialog.stopText")}</p>
   {#snippet actions()}
-    <Button variant="primary" onclick={() => void stopAndClose()}>Arrêter et fermer</Button>
+    <Button variant="primary" onclick={() => void stopAndClose()}>{t("base.dialog.stopAndClose")}</Button>
   {/snippet}
 </Dialog>
 
 {#if tournamentMenu}
-  {@const row = tournamentMenu.row}
   <ContextMenu
     x={tournamentMenu.x}
     y={tournamentMenu.y}
-    entries={[
-      {
-        label: `Envoyer « ${tournamentLabel(row)} » dans le presse-papiers`,
-        run: () => void sendToClipboard({ kind: "tournament", key: row.key }),
-        disabled: busy,
-      },
-    ]}
-    label="Tournois"
+    entries={tournamentMenuEntries(tournamentMenu.row)}
+    label={t("base.tab.tournaments")}
     onclose={() => (tournamentMenu = null)}
   />
 {/if}
+{#if playerMenu}
+  <ContextMenu
+    x={playerMenu.x}
+    y={playerMenu.y}
+    entries={playerMenuEntries(playerMenu.row)}
+    label={t("base.tab.players")}
+    onclose={() => (playerMenu = null)}
+  />
+{/if}
 {#if gameMenu}
-  <ContextMenu x={gameMenu.x} y={gameMenu.y} entries={gameMenuEntries} label="Parties" onclose={() => (gameMenu = null)} />
+  <ContextMenu x={gameMenu.x} y={gameMenu.y} entries={gameMenuEntries} label={t("base.tab.games")} onclose={() => (gameMenu = null)} />
 {/if}
 {#if base}
   <CopyToBaseDialog
@@ -1401,33 +1459,33 @@
     source={base}
     selection={copyToSel}
     what={copyToWhat}
-    ondone={(r, name) => say(`${r.games > 1 ? `${plural(r.games, "partie")} copiées` : "Partie copiée"} à la fin de « ${name} »`)}
+    ondone={(r, name) => say(t("base.flash.copiedTo", { count: r.games, name }))}
   />
 {/if}
 
-<Dialog title="Raccourcis clavier" bind:open={helpOpen} width="34rem">
+<Dialog title={t("base.menu.help.shortcuts")} bind:open={helpOpen} width="34rem">
   <dl class="shortcuts">
-    <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>Parcourir la liste</dd>
-    <dt><kbd>Origine</kbd> <kbd>Fin</kbd></dt><dd>Première, dernière ligne</dd>
-    <dt><kbd>Entrée</kbd> · double-clic</dt><dd>Ouvrir la partie dans une nouvelle fenêtre</dd>
-    <dt><kbd>Maj</kbd>+clic · <kbd>Maj</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Sélectionner une suite de parties</dd>
-    <dt><kbd>Ctrl</kbd>+clic</dt><dd>Ajouter une partie à la sélection, ou l'en retirer</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>Sélectionner toute la liste</dd>
-    <dt><kbd>Suppr</kbd></dt><dd>Supprimer les parties sélectionnées (barrées jusqu'au compactage), ou les rétablir</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>C</kbd></dt><dd>Copier les parties sélectionnées (PGN dans le presse-papiers)</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>Coller à la fin de la base les parties copiées, ou un PGN copié ailleurs</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>1</kbd> · <kbd>Ctrl</kbd>+<kbd>2</kbd></dt><dd>Onglet Parties, onglet Joueurs</dd>
-    <dt>Onglet Joueurs</dt><dd><kbd>Entrée</kbd> sur un joueur : passer à ses parties ; un clic sur un tournoi n'en garde que les parties</dd>
-    <dt>Molette</dt><dd>Sur l'aperçu : avancer ou reculer dans la partie</dd>
-    <dt><kbd>F3</kbd></dt><dd>Rechercher des parties : joueurs, tournoi, lieu, résultat, dates, Elo, ECO, longueur, position</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>F</kbd></dt><dd>Rechercher un joueur ; dans l'onglet Joueurs, filtrer par nom (<kbd>Échap</kbd> revient à la liste)</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>F</kbd></dt><dd>Parties qui atteignent la position de l'aperçu (transpositions comprises)</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>Saisir une position à rechercher</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>I</kbd></dt><dd>Importer un PGN dans cette base</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>Nouvelle partie</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>W</kbd></dt><dd>Fermer la fenêtre</dd>
-    <dt><kbd>F10</kbd> · <kbd>Alt</kbd>+lettre</dt><dd>Menus</dd>
-    <dt><kbd>Ctrl</kbd>+<kbd>Tab</kbd> · <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>Tab</kbd></dt><dd>Fenêtre suivante, précédente du programme</dd>
+    <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Page↑</kbd> <kbd>Page↓</kbd></dt><dd>{t("base.help.navigate")}</dd>
+    <dt><kbd>{t("base.key.home")}</kbd> <kbd>{t("base.key.end")}</kbd></dt><dd>{t("base.help.firstLast")}</dd>
+    <dt><kbd>{t("base.key.enter")}</kbd> · {t("base.key.doubleClick")}</dt><dd>{t("base.help.open")}</dd>
+    <dt><kbd>{t("base.key.shift")}</kbd>+{t("base.key.click")} ·<kbd>{t("base.key.shift")}</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></dt><dd>{t("base.help.rangeSelect")}</dd>
+    <dt><kbd>Ctrl</kbd>+{t("base.key.click")}</dt><dd>{t("base.help.ctrlClick")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>{t("base.help.selectAll")}</dd>
+    <dt><kbd>{t("base.key.delete")}</kbd></dt><dd>{t("base.help.delete")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>C</kbd></dt><dd>{t("base.help.copy")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>{t("base.help.paste")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>1</kbd> · <kbd>Ctrl</kbd>+<kbd>2</kbd></dt><dd>{t("base.help.tabs")}</dd>
+    <dt>{t("base.help.playersTab")}</dt><dd>{#each tParts("base.help.playerEnter") as part, i (i)}{#if typeof part === "string"}{part}{:else}<kbd>{t("base.key.enter")}</kbd>{/if}{/each}</dd>
+    <dt>{t("base.key.wheel")}</dt><dd>{t("base.help.wheel")}</dd>
+    <dt><kbd>F3</kbd></dt><dd>{t("base.help.search")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>F</kbd></dt><dd>{#each tParts("base.help.searchPlayer") as part, i (i)}{#if typeof part === "string"}{part}{:else}<kbd>{t("base.key.escape")}</kbd>{/if}{/each}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>{t("base.key.shift")}</kbd>+<kbd>F</kbd></dt><dd>{t("base.help.searchPosition")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>E</kbd></dt><dd>{t("base.help.setup")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>I</kbd></dt><dd>{t("base.help.import")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>{t("base.help.newGame")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>W</kbd></dt><dd>{t("base.help.closeWindow")}</dd>
+    <dt><kbd>F10</kbd> · <kbd>Alt</kbd>+{t("base.key.letter")}</dt><dd>{t("base.help.menus")}</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>Tab</kbd> · <kbd>Ctrl</kbd>+<kbd>{t("base.key.shift")}</kbd>+<kbd>Tab</kbd></dt><dd>{t("base.help.windows")}</dd>
   </dl>
 </Dialog>
 

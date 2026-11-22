@@ -7,6 +7,7 @@
   import { listEngines, pickEngineFile, probeEngine, saveEngines } from "$lib/api";
   import { isCommonOption, optionHelp } from "$lib/engineOptions";
   import { PROFILE_HELP, PROFILE_LABELS, PROFILES } from "$lib/review";
+  import { t } from "$lib/i18n/index.svelte";
   import type { EngineConfig, EngineInfo, ReviewProfile, UciOption } from "$lib/chess/types";
 
   type Props = {
@@ -71,7 +72,7 @@
     const i = await probe(path, true);
     busy = false;
     if (!i) {
-      error = `${path} : ${infos[path]}`;
+      error = t("engine.dialog.pathError", { path, error: String(infos[path]) });
       return;
     }
     error = "";
@@ -137,10 +138,10 @@
 </script>
 
 {#snippet option(o: UciOption)}
-  <label class="row" class:modified={o.name in (engine?.options ?? {})} title={optionHelp(o.name)}>
+  <label class="row" class:modified={o.name in (engine?.options ?? {})} title={t(optionHelp(o.name))}>
     <span>
       {o.name}
-      <span class="help" role="button" tabindex="0" title={optionHelp(o.name)} aria-label={optionHelp(o.name)}>?</span>
+      <span class="help" role="button" tabindex="0" title={t(optionHelp(o.name))} aria-label={t(optionHelp(o.name))}>?</span>
     </span>
     {#if o.kind === "spin"}
       <input type="number" min={o.min} max={o.max} value={value(o)} onchange={(e) => setNumber(o, e.currentTarget.value)} />
@@ -159,79 +160,79 @@
   </label>
 {/snippet}
 
-<Dialog title="Moteurs" bind:open width="46rem" closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={t("engine.dialog.title")} bind:open width="46rem" closeLabel={t("common.cancel")} closeVariant="secondary">
   <div class="layout">
     <div class="side">
-      <ul class="list" role="listbox" aria-label="Moteurs">
+      <ul class="list" role="listbox" aria-label={t("engine.dialog.title")}>
         {#each draft as e, i (i)}
           <li>
-            <button role="option" aria-selected={i === index} class:on={i === index} onclick={() => (index = i)} title={e.path}>{e.name || "(sans nom)"}</button>
+            <button role="option" aria-selected={i === index} class:on={i === index} onclick={() => (index = i)} title={e.path}>{e.name || t("engine.dialog.unnamed")}</button>
           </li>
         {:else}
-          <li class="empty">Aucun moteur</li>
+          <li class="empty">{t("engine.noEngine")}</li>
         {/each}
       </ul>
       <div class="buttons">
-        <Button compact onclick={add} disabled={busy}>Ajouter…</Button>
-        <Button compact variant="ghost" onclick={remove} disabled={!engine || busy}>Retirer</Button>
+        <Button compact onclick={add} disabled={busy}>{t("engine.dialog.add")}</Button>
+        <Button compact variant="ghost" onclick={remove} disabled={!engine || busy}>{t("common.remove")}</Button>
       </div>
     </div>
 
     <div class="detail">
       {#if engine}
         <label class="row">
-          <span>Nom</span>
+          <span>{t("engine.dialog.name")}</span>
           <input type="text" bind:value={engine.name} spellcheck="false" />
         </label>
         <div class="row">
-          <span>Programme</span>
+          <span>{t("engine.dialog.program")}</span>
           <span class="path" title={engine.path}>{engine.path}</span>
-          <Button compact variant="ghost" onclick={changePath}>Changer…</Button>
+          <Button compact variant="ghost" onclick={changePath}>{t("engine.dialog.change")}</Button>
         </div>
         <div class="row profile-row">
-          <span>Profil d'analyse par défaut</span>
-          <div class="seg" role="radiogroup" aria-label="Profil d'analyse par défaut">
+          <span>{t("engine.dialog.profile")}</span>
+          <div class="seg" role="radiogroup" aria-label={t("engine.dialog.profile")}>
             {#each PROFILES as p (p)}
               <label class="seg-item" class:on={profile === p}>
                 <input type="radio" name="{uid}-profile" value={p} checked={profile === p} onchange={() => setProfile(p)} />
-                {PROFILE_LABELS[p]}
+                {t(PROFILE_LABELS[p])}
               </label>
             {/each}
           </div>
         </div>
-        <p class="advice" class:warning={profile === "deep"}>{PROFILE_HELP[profile]}</p>
+        <p class="advice" class:warning={profile === "deep"}>{t(PROFILE_HELP[profile])}</p>
         {#if typeof info === "object"}
           <p class="muted">{info.name}{#if info.author}&nbsp;· {info.author}{/if}</p>
           <div class="options-head">
-            <h3>Options</h3>
-            <Button compact variant="ghost" onclick={() => engine && (engine.options = {})} disabled={!changed}>Valeurs par défaut</Button>
+            <h3>{t("engine.dialog.options")}</h3>
+            <Button compact variant="ghost" onclick={() => engine && (engine.options = {})} disabled={!changed}>{t("engine.dialog.defaults")}</Button>
           </div>
           <div class="options">
             {#each common as o (o.name)}{@render option(o)}{/each}
           </div>
           {#if advanced.length}
             <details class="advanced" open={advancedChanged}>
-              <summary>Options avancées ({advanced.length})</summary>
-              <p class="hint muted">Réglages fins : laissez les valeurs par défaut si vous ne savez pas à quoi ils servent.</p>
+              <summary>{t("engine.dialog.advanced", { count: advanced.length })}</summary>
+              <p class="hint muted">{t("engine.dialog.advancedHint")}</p>
               <div class="options">
                 {#each advanced as o (o.name)}{@render option(o)}{/each}
               </div>
             </details>
           {/if}
-          <p class="hint muted">Le nombre de lignes se règle dans la zone Moteur.</p>
+          <p class="hint muted">{t("engine.dialog.linesHint")}</p>
         {:else if typeof info === "string"}
           <p class="warn">{info}</p>
         {:else}
-          <p class="muted">Lecture des options du moteur…</p>
+          <p class="muted">{t("engine.dialog.reading")}</p>
         {/if}
       {:else}
-        <p class="muted">Ajoutez un moteur UCI : choisissez son programme (par exemple stockfish.exe).</p>
+        <p class="muted">{t("engine.dialog.pickHint")}</p>
       {/if}
       {#if error}<p class="warn">{error}</p>{/if}
     </div>
   </div>
   {#snippet actions()}
-    <Button variant="primary" onclick={save} disabled={busy}>Enregistrer</Button>
+    <Button variant="primary" onclick={save} disabled={busy}>{t("common.save")}</Button>
   {/snippet}
 </Dialog>
 

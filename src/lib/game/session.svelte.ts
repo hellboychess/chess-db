@@ -11,12 +11,13 @@ import { commentCommands, nagGroup, shapesCommands, withoutShapes } from "$lib/c
 import type { Arrow, Circle } from "$lib/components/board/Board.svelte";
 import { STARTING_FEN, turnOf, type Color } from "$lib/chess/board";
 import type { Game, LegalMove, MoveNode } from "$lib/chess/types";
+import { t } from "$lib/i18n/index.svelte";
 
 /** Menu des variantes ouvert : les suites possibles et celle mise en avant. */
 export type VariationChoice = { options: number[]; index: number };
 
 /** Partie sans en-tête, depuis une position (nouvelle partie, position saisie). */
-export function blankGame(fen = STARTING_FEN, title = "Nouvelle partie"): Game {
+export function blankGame(fen = STARTING_FEN, title = t("game.newGame")): Game {
   const fullmove = Number(fen.trim().split(/\s+/)[5]) || 1;
   return {
     header: {
@@ -33,7 +34,6 @@ export function blankGame(fen = STARTING_FEN, title = "Nouvelle partie"): Game {
       eco: "",
       ecoDeduced: false,
       opening: "",
-      openingDetail: "",
       plycount: 0,
       hasError: false,
       annotations: 0,

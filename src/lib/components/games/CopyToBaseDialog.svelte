@@ -8,6 +8,7 @@
   import { copyGamesTo, createBase, getLibrary } from "$lib/api";
   import { settings } from "$lib/settings.svelte";
   import type { BaseSummary, GameSelection, PasteReport } from "$lib/chess/types";
+  import { fmt, t } from "$lib/i18n/index.svelte";
 
   type Props = {
     open?: boolean;
@@ -24,7 +25,6 @@
 
   const uid = $props.id();
   const NEW = "\u0000nouvelle";
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
 
   let bases = $state<BaseSummary[]>([]);
   let target = $state(NEW);
@@ -57,7 +57,7 @@
     if (!selection || copying) return;
     const creating = target === NEW;
     if (creating && !newName.trim()) {
-      error = "Donnez un nom à la nouvelle base.";
+      error = t("dialogs.newBase.nameRequired");
       nameInput?.focus();
       return;
     }
@@ -65,13 +65,14 @@
     error = "";
     try {
       const dest = creating ? await createBase(newName.trim()) : bases.find((b) => b.path === target)!;
-      progress = "Copie…";
+      progress = t("dialogs.copy.copying");
       const report = await copyGamesTo(
         source,
         selection,
         dest.path,
         (p) => {
-          if (!p.finished && p.total > 2000) progress = `Copie : ${Math.floor((p.done * 100) / Math.max(1, p.total))} %`;
+          if (!p.finished && p.total > 2000)
+            progress = t("dialogs.copy.percent", { percent: Math.floor((p.done * 100) / Math.max(1, p.total)) });
         },
         settings.autoIndex,
       );
@@ -87,20 +88,20 @@
   }
 </script>
 
-<Dialog title="Copier vers une base" bind:open width="30rem" closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={t("dialogs.copy.title")} bind:open width="30rem" closeLabel={t("common.cancel")} closeVariant="secondary">
   <form id="{uid}-form" class="form" onsubmit={copy}>
-    <p class="what">Copier {what} à la fin de :</p>
-    <div class="choices" role="radiogroup" aria-label="Base où copier">
+    <p class="what">{t("dialogs.copy.what", { what })}</p>
+    <div class="choices" role="radiogroup" aria-label={t("dialogs.copy.targets")}>
       {#each bases as b (b.path)}
         <label class="choice">
           <input type="radio" name="{uid}-target" value={b.path} bind:group={target} />
           <span class="name">{b.name}</span>
-          <span class="count tabular">{b.games ? `${fmt(b.games)} partie${b.games > 1 ? "s" : ""}` : "vide"}</span>
+          <span class="count tabular">{b.games ? t("common.games", { count: b.games }) : t("dialogs.copy.empty")}</span>
         </label>
       {/each}
       <label class="choice">
         <input type="radio" name="{uid}-target" value={NEW} bind:group={target} />
-        <span class="name">Nouvelle base…</span>
+        <span class="name">{t("dialogs.newBase.option")}</span>
       </label>
     </div>
     {#if target === NEW}
@@ -109,18 +110,18 @@
         type="text"
         bind:this={nameInput}
         bind:value={newName}
-        placeholder="Nom de la nouvelle base"
-        aria-label="Nom de la nouvelle base"
+        placeholder={t("dialogs.newBase.placeholder")}
+        aria-label={t("dialogs.newBase.placeholder")}
         spellcheck="false"
         maxlength="100"
       />
     {/if}
-    <p class="hint">Les parties gardent leurs variantes, commentaires et symboles.</p>
+    <p class="hint">{t("dialogs.copy.keepsAnnotations")}</p>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if progress}<p class="hint" aria-live="polite">{progress}</p>{/if}
   </form>
   {#snippet actions()}
-    <Button variant="primary" type="submit" form="{uid}-form" disabled={copying || !selection}>Copier</Button>
+    <Button variant="primary" type="submit" form="{uid}-form" disabled={copying || !selection}>{t("common.copy")}</Button>
   {/snippet}
 </Dialog>
 

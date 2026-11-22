@@ -37,6 +37,8 @@
 //! await invoke('copy_text', { text: pgn });
 //! await invoke('clipboard_game');
 //! await invoke('write_pgn_file', { path, pgn });
+//! await invoke('set_language', { ui: 'fr' });
+//! await invoke('get_opening_names', { lang: 'fr' }); // { "Sicilian Defense: …": "Défense sicilienne: …" }, {} pour 'en'
 //! ```
 //! Évènements : `import-progress` (voir [`ImportProgressEvent`]), `index-progress`
 //! (construction de l'index des positions, voir [`IndexProgressEvent`]), `verify-progress`
@@ -68,14 +70,17 @@ use std::io::Write;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::engine::{self, EngineConfig, EngineInfo, Engines};
+use crate::i18n;
 use crate::review::{self, MainLine, Note, RawPosition, Review, ReviewSettings, Runner};
 use crate::storage::analyses::StoredAnalysis;
 use crate::library::{self, BaseSummary, Library, LibraryView, Location};
 use crate::storage::explorer::PositionTree;
 use crate::storage::maintenance::{self, BackupInfo, CompactEstimate, CompactReport, Compactor};
 use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow};
+use crate::storage::report::{self, PlayerReport};
 use crate::storage::tournaments::{self, TournamentCache, TournamentKey, TournamentQuery, TournamentRow};
 use crate::storage::positions::{self, BuildReport, IndexStatus};
 use crate::storage::duplicates::DuplicateScan;
@@ -139,7 +144,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-pub const IMPORT_BUSY: &str = "Un import est en cours dans cette base, réessayez quand il sera terminé.";
+pub const IMPORT_BUSY: &str = crate::msg!("backend.cmd.importBusy");
 
 /// Accès à la base pour une lecture. Les commandes d'une fenêtre arrivent en même
 /// temps (informations, liste, aperçu…) : une lecture attend la fin d'une autre,
@@ -181,11 +186,7 @@ pub fn open_database(dir: &Path) -> Result<(Database, Option<String>), Box<dyn s
                 n += 1;
             }
             std::fs::rename(dir, &backup)?;
-            let notice = format!(
-                "Cette base était dans un ancien format (version {version}). Elle a été mise de côté dans « {} » ; \
-                 réimportez vos fichiers PGN pour retrouver vos parties avec leurs commentaires et variantes.",
-                backup.display()
-            );
+            let notice = crate::msg!("backend.cmd.oldFormat", version = version.as_str(), path = backup.display().to_string());
             Ok((Database::open(dir)?, Some(notice)))
         }
         Err(e) => Err(e.into()),
@@ -202,9 +203,9 @@ fn base(state: &AppState, path: &str) -> CmdResult<Arc<OpenBase>> {
     // Compactage ou restauration interrompus : terminés ou annulés avant d'ouvrir.
     let _ = maintenance::recover(&dir);
     if !library::is_base(&dir) {
-        return Err(format!("La base « {} » est introuvable.", dir.display()));
+        return Err(crate::msg!("backend.cmd.baseNotFound", path = dir.display().to_string()));
     }
-    let (db, notice) = open_database(&dir).map_err(|e| format!("Impossible d'ouvrir « {} » : {e}", dir.display()))?;
+    let (db, notice) = open_database(&dir).map_err(|e| crate::msg!("backend.cmd.openFailed", path = dir.display().to_string(), error = e.to_string()))?;
     let open = Arc::new(OpenBase {
         db: Mutex::new(db),
         query_cache: Mutex::default(),
@@ -220,7 +221,7 @@ fn base(state: &AppState, path: &str) -> CmdResult<Arc<OpenBase>> {
 }
 
 fn save_library(state: &AppState, lib: &Library) -> CmdResult<()> {
-    lib.save(&state.library_file).map_err(|e| format!("Impossible d'enregistrer la liste des bases : {e}"))
+    lib.save(&state.library_file).map_err(|e| crate::msg!("backend.cmd.libraryWriteFailed", error = e.to_string()))
 }
 
 // --- Bibliothèque ---
@@ -283,22 +284,37 @@ pub async fn window_params(window: Window, state: State<'_, AppState>) -> CmdRes
 /// Ouvre la fenêtre d'une base (ou la ramène devant) et la note dans les récentes.
 #[tauri::command]
 pub async fn open_base_window(app: AppHandle, state: State<'_, AppState>, path: String) -> CmdResult<()> {
-    let dir = PathBuf::from(&path);
-    let _ = maintenance::recover(&dir);
-    if !library::is_base(&dir) {
-        return Err(format!("La base « {path} » est introuvable."));
+    open_base_dir(&app, &state, Path::new(&path), None)
+}
+
+/// Ouvre la fenêtre de la base `dir` et la note dans les récentes ; `search` : recherche
+/// à appliquer à son onglet Parties (lien `chessdb://games`, voir [`crate::links`]).
+pub fn open_base_dir(app: &AppHandle, state: &AppState, dir: &Path, search: Option<serde_json::Value>) -> CmdResult<()> {
+    let _ = maintenance::recover(dir);
+    if !library::is_base(dir) {
+        return Err(crate::msg!("backend.cmd.baseNotFound", path = dir.display().to_string()));
     }
     let title = {
         let mut lib = lock(&state.library);
         // Le presse-papiers n'entre pas dans les bases récentes.
-        if dir != clipboard_dir(&state) {
-            lib.touch(&dir);
-            save_library(&state, &lib)?;
+        if dir != clipboard_dir(state) {
+            lib.touch(dir);
+            save_library(state, &lib)?;
         }
-        library::summary(&dir, Location::Added).name
+        library::summary(dir, Location::Added).name
     };
     let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
-    windows::open_base(&app, &mut lock(&state.windows), &dir, &title).map_err(|e| e.to_string())
+    windows::open_base(app, &mut lock(&state.windows), dir, &title, search).map_err(|e| e.to_string())
+}
+
+/// Ouvre la partie `id` de la base `dir` dans une fenêtre Partie (lien `chessdb://game`).
+pub fn open_game_link(app: &AppHandle, state: &AppState, dir: &Path, id: u64) -> CmdResult<()> {
+    let open = base(state, &dir.display().to_string())?;
+    let count = lock_db(&open)?.len();
+    if id >= count {
+        return Err(crate::msg!("backend.cmd.linkGameNotFound", id = id + 1, path = dir.display().to_string()));
+    }
+    windows::open_game(app, &mut lock(&state.windows), Some(&dir.display().to_string()), Some(id), None).map_err(|e| e.to_string())
 }
 
 /// Ouvre une nouvelle fenêtre de partie : la partie `id` de `base`, ou une
@@ -318,6 +334,21 @@ pub async fn open_game_window(
 #[tauri::command]
 pub async fn list_windows(app: AppHandle, window: Window) -> CmdResult<Vec<windows::WindowInfo>> {
     Ok(windows::list(&app, window.label()))
+}
+
+/// Langue choisie dans l'interface pour les messages (voir [`crate::i18n`]).
+#[tauri::command]
+pub async fn set_language(ui: i18n::Lang) -> CmdResult<()> {
+    i18n::set(ui);
+    Ok(())
+}
+
+/// Noms d'ouvertures traduits dans une langue : nom lichess anglais → nom traduit (voir
+/// [`crate::storage::openings`]). Table vide pour l'anglais ou une langue sans traduction ;
+/// l'interface garde le nom anglais quand il n'y figure pas.
+#[tauri::command]
+pub async fn get_opening_names(lang: i18n::Lang) -> CmdResult<HashMap<String, String>> {
+    Ok(crate::storage::openings::table().names(lang).cloned().unwrap_or_default())
 }
 
 /// La fenêtre a (ou n'a plus) une partie modifiée non enregistrée.
@@ -346,7 +377,7 @@ pub async fn focus_window(app: AppHandle, label: String) -> CmdResult<()> {
     if windows::focus(&app, &label) {
         Ok(())
     } else {
-        Err("Cette fenêtre a été fermée.".into())
+        Err(crate::msg!("backend.cmd.windowClosed").into())
     }
 }
 
@@ -406,7 +437,7 @@ pub async fn import_pgn(
     index: Option<bool>,
 ) -> CmdResult<ImportReport> {
     let open = self::base(&state, &base)?;
-    let file = File::open(&path).map_err(|e| format!("Impossible d'ouvrir « {path} » : {e}"))?;
+    let file = File::open(&path).map_err(|e| crate::msg!("backend.cmd.openFailed", path = path.as_str(), error = e.to_string()))?;
     let total_bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
 
     let emitter = app.clone();
@@ -438,7 +469,7 @@ pub async fn import_pgn(
         Ok(report)
     })
     .await
-    .map_err(|e| format!("Tâche d'import interrompue : {e}"))??;
+    .map_err(|e| crate::msg!("backend.cmd.importInterrupted", error = e.to_string()))??;
     let _ = app.emit(BASE_CHANGED_EVENT, base);
     let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
     Ok(report)
@@ -455,7 +486,7 @@ pub struct GamesPage {
     pub score: Option<Score>,
 }
 
-pub const INDEX_MISSING: &str = "L'index des positions de cette base n'est pas encore construit.";
+pub const INDEX_MISSING: &str = crate::msg!("backend.cmd.indexMissing");
 
 /// Tranche `[offset, offset + limit)` de la liste filtrée et triée (au plus 1000 lignes).
 /// La requête complète est mise en cache : faire défiler la liste ne relance ni
@@ -473,7 +504,7 @@ pub async fn get_games(
     let db = lock_db(&open)?;
     let query = query.unwrap_or_default();
     if let Some(fen) = &query.position {
-        crate::parser::position_from_fen(fen).map_err(|e| format!("Position invalide : {e}"))?;
+        crate::parser::position_from_fen(fen).map_err(|e| crate::msg!("backend.cmd.invalidPosition", error = e.to_string()))?;
         if db.position_index().is_none() {
             return Err(INDEX_MISSING.into());
         }
@@ -527,13 +558,13 @@ pub async fn save_game(
         // Une construction d'index ou une vérification lit les fichiers : attendre sa fin.
         let _indexing = lock(&open.indexing);
         let mut db = lock_db(&open)?;
-        let id = db.save_pgn(id, &pgn).map_err(|e| format!("Enregistrement impossible : {e}"))?;
-        let header = db.header(id).ok_or_else(|| format!("Partie {} introuvable après l'enregistrement.", id + 1))?;
+        let id = db.save_pgn(id, &pgn).map_err(|e| crate::msg!("backend.cmd.saveFailed", error = e.to_string()))?;
+        let header = db.header(id).ok_or_else(|| crate::msg!("backend.cmd.gameNotFoundAfterSave", game = id + 1))?;
         forget_caches(&open);
         Ok(SavedGame { id, header })
     })
     .await
-    .map_err(|e| format!("Enregistrement interrompu : {e}"))??;
+    .map_err(|e| crate::msg!("backend.cmd.saveInterrupted", error = e.to_string()))??;
     let _ = app.emit(BASE_CHANGED_EVENT, base);
     let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
     Ok(saved)
@@ -553,14 +584,14 @@ pub async fn set_games_deleted(
     let changed = tauri::async_runtime::spawn_blocking(move || -> CmdResult<usize> {
         let _indexing = lock(&open.indexing);
         let mut db = lock_db(&open)?;
-        let n = db.set_deleted(&ids, deleted).map_err(|e| format!("Suppression impossible : {e}"))?;
+        let n = db.set_deleted(&ids, deleted).map_err(|e| crate::msg!("backend.cmd.deleteFailed", error = e.to_string()))?;
         if n > 0 {
             forget_caches(&open);
         }
         Ok(n)
     })
     .await
-    .map_err(|e| format!("Suppression interrompue : {e}"))??;
+    .map_err(|e| crate::msg!("backend.cmd.deleteInterrupted", error = e.to_string()))??;
     if changed > 0 {
         let _ = app.emit(BASE_CHANGED_EVENT, base);
     }
@@ -628,20 +659,20 @@ fn text_hash(text: &str) -> u64 {
 fn clipboard_set(text: &str) -> CmdResult<()> {
     arboard::Clipboard::new()
         .and_then(|mut c| c.set_text(text))
-        .map_err(|e| format!("Impossible d'écrire dans le presse-papiers : {e}"))
+        .map_err(|e| crate::msg!("backend.cmd.clipboardWriteFailed", error = e.to_string()))
 }
 
 /// Texte du presse-papiers de Windows ; message clair s'il n'en contient pas.
 fn clipboard_get() -> CmdResult<String> {
-    let mut c = arboard::Clipboard::new().map_err(|e| format!("Presse-papiers inaccessible : {e}"))?;
+    let mut c = arboard::Clipboard::new().map_err(|e| crate::msg!("backend.cmd.clipboardUnavailable", error = e.to_string()))?;
     match c.get_text() {
         Ok(t) => Ok(t),
         Err(arboard::Error::ContentNotAvailable) => Err(NOTHING_TO_PASTE.into()),
-        Err(e) => Err(format!("Impossible de lire le presse-papiers : {e}")),
+        Err(e) => Err(crate::msg!("backend.cmd.clipboardReadFailed", error = e.to_string())),
     }
 }
 
-pub const NOTHING_TO_PASTE: &str = "Le presse-papiers ne contient pas de partie (copiez une partie ou un texte PGN).";
+pub const NOTHING_TO_PASTE: &str = crate::msg!("backend.cmd.nothingToPaste");
 
 /// PGN des parties `ids` de la base, lu par lots (la base n'est verrouillée que le temps
 /// d'un lot) ; `each` reçoit le texte de chaque lot et le nombre de parties écrites.
@@ -653,7 +684,7 @@ fn export_batches(open: &OpenBase, ids: &[u64], evals: bool, mut each: impl FnMu
         {
             let db = lock_db(open)?;
             // Fabriqué sur tous les cœurs, écrit dans l'ordre.
-            db.export_pgns_with(chunk, &mut text, evals).map_err(|(id, e)| format!("Partie {} : {e}", id + 1))?;
+            db.export_pgns_with(chunk, &mut text, evals).map_err(|(id, e)| crate::msg!("backend.cmd.gameError", game = id + 1, error = e.to_string()))?;
         }
         done += chunk.len() as u64;
         each(&text, done)?;
@@ -680,7 +711,7 @@ pub async fn copy_games(app: AppHandle, state: State<'_, AppState>, base: String
             (selection_ids(&open, &db, &selection)?, db.content_version())
         };
         if ids.is_empty() {
-            return Err("Aucune partie à copier.".to_owned());
+            return Err(crate::msg!("backend.cmd.noGamesToCopy").to_owned());
         }
         let pgn = ids.len() <= CLIPBOARD_PGN_MAX_GAMES;
         let text = if pgn {
@@ -691,11 +722,24 @@ pub async fn copy_games(app: AppHandle, state: State<'_, AppState>, base: String
             })?;
             all
         } else {
-            format!(
-                "Chess DB : {} parties copiées, trop nombreuses pour le presse-papiers de Windows.\n\
-                 Collez-les dans une base de Chess DB, ou utilisez « Exporter en PGN » pour en faire un fichier.\n",
-                ids.len()
-            )
+            // Texte lu hors du programme (collé ailleurs) : dans la langue de l'interface.
+            match i18n::ui() {
+                i18n::Lang::Fr => format!(
+                    "Chess DB : {} parties copiées, trop nombreuses pour le presse-papiers de Windows.\n\
+                     Collez-les dans une base de Chess DB, ou utilisez « Exporter en PGN » pour en faire un fichier.\n",
+                    ids.len()
+                ),
+                i18n::Lang::En => format!(
+                    "Chess DB: {} games copied, too many for the Windows clipboard.\n\
+                     Paste them into a Chess DB database, or use “Export as PGN” to make a file.\n",
+                    ids.len()
+                ),
+                i18n::Lang::Tr => format!(
+                    "Chess DB: {} oyun kopyalandı; Windows panosu için çok fazla.\n\
+                     Bunları bir Chess DB veritabanına yapıştırın ya da dosya oluşturmak için “PGN olarak dışa aktar” komutunu kullanın.\n",
+                    ids.len()
+                ),
+            }
         };
         clipboard_set(&text)?;
         let games = ids.len() as u64;
@@ -704,7 +748,7 @@ pub async fn copy_games(app: AppHandle, state: State<'_, AppState>, base: String
         Ok(CopyReport { games, pgn })
     })
     .await
-    .map_err(|e| format!("Copie interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.copyInterrupted", error = e.to_string()))?
 }
 
 /// Met un texte dans le presse-papiers de Windows (PGN de la partie d'une fenêtre Partie).
@@ -712,13 +756,13 @@ pub async fn copy_games(app: AppHandle, state: State<'_, AppState>, base: String
 pub async fn copy_text(text: String) -> CmdResult<()> {
     tauri::async_runtime::spawn_blocking(move || clipboard_set(&text))
         .await
-        .map_err(|e| format!("Copie interrompue : {e}"))?
+        .map_err(|e| crate::msg!("backend.cmd.copyInterrupted", error = e.to_string()))?
 }
 
 /// Parties d'un texte collé : un PGN copié ailleurs (navigateur, ChessBase, lichess).
 /// Un texte qui n'a rien d'une partie (ni coup ni tag) est ignoré.
 fn games_from_text(text: &str) -> CmdResult<Vec<ParsedGame>> {
-    let games = crate::parser::parse_all(text.as_bytes()).map_err(|e| format!("PGN illisible : {e}"))?;
+    let games = crate::parser::parse_all(text.as_bytes()).map_err(|e| crate::msg!("backend.cmd.pgnUnreadable", error = e.to_string()))?;
     let games: Vec<ParsedGame> = games
         .into_iter()
         .filter(|g| !g.moves.is_empty() || g.fen.is_some() || !g.white.is_empty() || !g.black.is_empty() || !g.event.is_empty())
@@ -762,7 +806,7 @@ pub struct PasteReport {
 /// Ajoute un lot de parties à la fin de `target` et le compte dans `report`.
 fn append_batch(target: &OpenBase, games: &[ParsedGame], report: &mut PasteReport) -> CmdResult<()> {
     let mut db = lock_db(target)?;
-    let first = db.append_games(games).map_err(|e| format!("Collage impossible : {e}"))?;
+    let first = db.append_games(games).map_err(|e| crate::msg!("backend.cmd.pasteFailed", error = e.to_string()))?;
     if report.games == 0 {
         report.first_id = first;
     }
@@ -782,7 +826,7 @@ fn copy_ids(source: &OpenBase, ids: &[u64], target: &OpenBase, report: &mut Past
             let db = lock_db(source)?;
             db.parsed_games(chunk)
         }
-        .map_err(|e| format!("Lecture des parties copiées impossible : {e}"))?;
+        .map_err(|e| crate::msg!("backend.cmd.copiedReadFailed", error = e.to_string()))?;
         append_batch(target, &games, report)?;
         emit(report.games, total, false);
     }
@@ -812,7 +856,7 @@ pub async fn copy_games_to(
             selection_ids(&source, &db, &selection)?
         };
         if ids.is_empty() {
-            return Err("Aucune partie à copier.".to_owned());
+            return Err(crate::msg!("backend.cmd.noGamesToCopy").to_owned());
         }
         let emit = |done: u64, total: u64, finished: bool| {
             let _ = emitter.emit(PASTE_PROGRESS_EVENT, IndexProgressEvent { base: target_path.clone(), done, total, finished });
@@ -832,7 +876,7 @@ pub async fn copy_games_to(
         Ok(report)
     })
     .await
-    .map_err(|e| format!("Copie interrompue : {e}"))??;
+    .map_err(|e| crate::msg!("backend.cmd.copyInterrupted", error = e.to_string()))??;
     let _ = app.emit(BASE_CHANGED_EVENT, target);
     Ok(report)
 }
@@ -884,7 +928,7 @@ pub async fn paste_games(app: AppHandle, state: State<'_, AppState>, base: Strin
         Ok(report)
     })
     .await
-    .map_err(|e| format!("Collage interrompu : {e}"))??;
+    .map_err(|e| crate::msg!("backend.cmd.pasteInterrupted", error = e.to_string()))??;
     let _ = app.emit(BASE_CHANGED_EVENT, base);
     Ok(report)
 }
@@ -921,7 +965,7 @@ pub async fn clipboard_game(app: AppHandle) -> CmdResult<ClipboardGame> {
         Ok(ClipboardGame { game, games })
     })
     .await
-    .map_err(|e| format!("Collage interrompu : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.pasteInterrupted", error = e.to_string()))?
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -961,10 +1005,10 @@ pub async fn export_games(
         };
         emit(0, false);
         let written = (|| -> CmdResult<u64> {
-            let file = File::create(&path).map_err(|e| format!("Impossible de créer « {path} » : {e}"))?;
+            let file = File::create(&path).map_err(|e| crate::msg!("backend.io.createDir", path = path.as_str(), error = e.to_string()))?;
             let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
             let mut bytes = 0u64;
-            let io = |e: std::io::Error| format!("Écriture de « {path} » impossible : {e}");
+            let io = |e: std::io::Error| crate::msg!("backend.cmd.writeFailed", path = path.as_str(), error = e.to_string());
             export_batches(&open, &ids, evals.unwrap_or(false), |text, done| {
                 w.write_all(text.as_bytes()).map_err(io)?;
                 bytes += text.len() as u64;
@@ -979,15 +1023,15 @@ pub async fn export_games(
         Ok(ExportReport { games: total, bytes: written?, elapsed_ms: t.elapsed().as_millis() as u64 })
     })
     .await
-    .map_err(|e| format!("Export interrompu : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.exportInterrupted", error = e.to_string()))?
 }
 
 /// Écrit un texte PGN dans un fichier (exporter la partie d'une fenêtre Partie).
 #[tauri::command]
 pub async fn write_pgn_file(path: String, pgn: String) -> CmdResult<()> {
-    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, pgn).map_err(|e| format!("Impossible d'écrire « {path} » : {e}")))
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, pgn).map_err(|e| crate::msg!("backend.cmd.fileWriteFailed", path = path.as_str(), error = e.to_string())))
         .await
-        .map_err(|e| format!("Export interrompu : {e}"))?
+        .map_err(|e| crate::msg!("backend.cmd.exportInterrupted", error = e.to_string()))?
 }
 
 /// Son des coups choisi par l'utilisateur (Paramètres) : ses octets bruts, décodés
@@ -996,16 +1040,16 @@ pub async fn write_pgn_file(path: String, pgn: String) -> CmdResult<()> {
 pub async fn read_sound_file(path: String) -> CmdResult<tauri::ipc::Response> {
     const MAX: u64 = 5 * 1024 * 1024;
     tauri::async_runtime::spawn_blocking(move || {
-        let len = std::fs::metadata(&path).map_err(|e| format!("Impossible de lire « {path} » : {e}"))?.len();
+        let len = std::fs::metadata(&path).map_err(|e| crate::msg!("backend.cmd.readFailed", path = path.as_str(), error = e.to_string()))?.len();
         if len > MAX {
-            return Err(format!("« {path} » est trop gros pour un son de coup (5 Mo au plus)."));
+            return Err(crate::msg!("backend.cmd.soundTooBig", path = path.as_str()));
         }
         std::fs::read(&path)
             .map(tauri::ipc::Response::new)
-            .map_err(|e| format!("Impossible de lire « {path} » : {e}"))
+            .map_err(|e| crate::msg!("backend.cmd.readFailed", path = path.as_str(), error = e.to_string()))
     })
     .await
-    .map_err(|e| format!("Lecture interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.readInterrupted", error = e.to_string()))?
 }
 
 /// Supprime les parties choisies dans une liste (ou annule leur suppression).
@@ -1022,14 +1066,14 @@ pub async fn set_selection_deleted(
         let _indexing = lock(&open.indexing);
         let mut db = lock_db(&open)?;
         let ids = selection_ids(&open, &db, &selection)?;
-        let n = db.set_deleted(&ids, deleted).map_err(|e| format!("Suppression impossible : {e}"))?;
+        let n = db.set_deleted(&ids, deleted).map_err(|e| crate::msg!("backend.cmd.deleteFailed", error = e.to_string()))?;
         if n > 0 {
             forget_caches(&open);
         }
         Ok(n)
     })
     .await
-    .map_err(|e| format!("Suppression interrompue : {e}"))??;
+    .map_err(|e| crate::msg!("backend.cmd.deleteInterrupted", error = e.to_string()))??;
     if changed > 0 {
         let _ = app.emit(BASE_CHANGED_EVENT, base);
     }
@@ -1086,7 +1130,42 @@ pub async fn get_player(state: State<'_, AppState>, base: String, id: u32) -> Cm
     let open = self::base(&state, &base)?;
     let db = lock_db(&open)?;
     let detail = lock(&open.player_cache).detail(&db, id);
-    detail.ok_or_else(|| format!("Joueur introuvable (n° {id})."))
+    detail.ok_or_else(|| crate::msg!("backend.cmd.playerNotFound", id = id))
+}
+
+/// Rapport sur un joueur, désigné par son identifiant ou son nom exact (colonnes Blancs
+/// et Noirs des listes de parties). L'interface en fait un document HTML (`save_report`).
+#[tauri::command]
+pub async fn get_player_report(state: State<'_, AppState>, base: String, id: Option<u32>, name: Option<String>) -> CmdResult<PlayerReport> {
+    let open = self::base(&state, &base)?;
+    let db = lock_db(&open)?;
+    let id = id.or_else(|| name.as_deref().and_then(|n| db.player_id(n))).unwrap_or(0);
+    let mut players = lock(&open.player_cache);
+    let report = report::player_report(&db, id, &mut |p| players.row(&db, p).map_or(0, |r| r.max_elo));
+    report.ok_or_else(|| crate::msg!("backend.cmd.playerNotFound", id = id))
+}
+
+/// Enregistre un rapport HTML dans `Documents/Chess DB/<folder>/<file_name>` (noms
+/// traduits par l'interface, caractères interdits retirés), l'ouvre dans le navigateur
+/// par défaut et renvoie son chemin.
+#[tauri::command]
+pub async fn save_report(app: AppHandle, folder: String, file_name: String, html: String) -> CmdResult<String> {
+    let clean = |s: &str| -> String {
+        let s: String = s.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) || c.is_control() { ' ' } else { c }).collect();
+        s.trim().trim_end_matches('.').trim().to_owned()
+    };
+    let (folder, file_name) = (clean(&folder), clean(&file_name));
+    if folder.is_empty() || file_name.is_empty() {
+        return Err(crate::msg!("backend.cmd.reportBadName").to_owned());
+    }
+    let documents = app.path().document_dir().map_err(|e| e.to_string())?;
+    let dir = documents.join("Chess DB").join(folder);
+    std::fs::create_dir_all(&dir).map_err(|e| crate::msg!("backend.io.createDir", path = dir.display().to_string(), error = e.to_string()))?;
+    let path = dir.join(format!("{file_name}.html"));
+    std::fs::write(&path, html).map_err(|e| crate::msg!("backend.cmd.reportWriteFailed", path = path.display().to_string(), error = e.to_string()))?;
+    let shown = path.display().to_string();
+    app.opener().open_path(shown.clone(), None::<&str>).map_err(|e| crate::msg!("backend.cmd.reportOpenFailed", path = shown.as_str(), error = e.to_string()))?;
+    Ok(shown)
 }
 
 // --- Tournois ---
@@ -1164,21 +1243,21 @@ fn write_clipboard(source: &OpenBase, dir: &Path, name: &str, ids: &[u64], emit:
     let staging = maintenance::staging_dir(dir);
     maintenance::discard_staging(dir);
     if let Some(parent) = dir.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("Impossible de créer « {} » : {e}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|e| crate::msg!("backend.io.createDir", path = parent.display().to_string(), error = e.to_string()))?;
     }
     let written = (|| -> CmdResult<()> {
-        let mut db = Database::open(&staging).map_err(|e| format!("Presse-papiers impossible à créer : {e}"))?;
+        let mut db = Database::open(&staging).map_err(|e| crate::msg!("backend.cmd.clipboardCreateFailed", error = e.to_string()))?;
         db.set_name(name).map_err(|e| e.to_string())?;
         emit(0, false);
         let mut done = 0;
         for chunk in ids.chunks(BATCH) {
-            let games = lock_db(source)?.parsed_games(chunk).map_err(|e| format!("Lecture des parties impossible : {e}"))?;
-            db.append_games(&games).map_err(|e| format!("Copie dans le presse-papiers impossible : {e}"))?;
+            let games = lock_db(source)?.parsed_games(chunk).map_err(|e| crate::msg!("backend.cmd.gamesReadFailed", error = e.to_string()))?;
+            db.append_games(&games).map_err(|e| crate::msg!("backend.cmd.clipboardCopyFailed", error = e.to_string()))?;
             done += games.len() as u64;
             emit(done, false);
         }
         drop(db);
-        maintenance::mark_complete(&staging).map_err(|e| format!("Presse-papiers impossible à créer : {e}"))
+        maintenance::mark_complete(&staging).map_err(|e| crate::msg!("backend.cmd.clipboardCreateFailed", error = e.to_string()))
     })();
     if written.is_err() {
         maintenance::discard_staging(dir);
@@ -1194,7 +1273,7 @@ fn tournament_query(db: &Database, key: TournamentKey) -> (GameQuery, String) {
 /// Requête et libellé des parties d'un joueur, avec les deux couleurs.
 fn player_query(db: &Database, id: u32) -> CmdResult<(GameQuery, String)> {
     if id == 0 {
-        return Err("Ce joueur n'a pas de nom.".to_owned());
+        return Err(crate::msg!("backend.cmd.playerNoName").to_owned());
     }
     Ok((GameQuery { player_id: Some(id), ..Default::default() }, tournaments::player_name(db, id)))
 }
@@ -1224,12 +1303,12 @@ pub async fn fill_clipboard_base(
                 ClipboardSource::Tournament { key } => tournament_query(&db, key),
                 ClipboardSource::TournamentOf { game } => {
                     let editions = lock(&open.query_cache).editions(&db);
-                    let key = tournaments::tournament_of(&db, &editions, game).ok_or("Cette partie n'a pas de nom de tournoi.")?;
+                    let key = tournaments::tournament_of(&db, &editions, game).ok_or(crate::msg!("backend.cmd.gameNoTournament"))?;
                     tournament_query(&db, key)
                 }
                 ClipboardSource::Player { id } => player_query(&db, id)?,
                 ClipboardSource::PlayerOf { game, white } => {
-                    let r = db.record(game).ok_or("Partie introuvable.")?;
+                    let r = db.record(game).ok_or(crate::msg!("backend.cmd.gameNotFound"))?;
                     player_query(&db, if white { r.white_id } else { r.black_id })?
                 }
             };
@@ -1238,7 +1317,7 @@ pub async fn fill_clipboard_base(
             (ids, label)
         };
         if ids.is_empty() {
-            return Err("Aucune partie à envoyer dans le presse-papiers.".to_owned());
+            return Err(crate::msg!("backend.cmd.noGamesToSend").to_owned());
         }
         let name = format!("Presse-papiers – {label}");
         let total = ids.len() as u64;
@@ -1258,7 +1337,7 @@ pub async fn fill_clipboard_base(
             }
             None => maintenance::swap_in(&dir).map_err(|e| {
                 maintenance::discard_staging(&dir);
-                format!("Presse-papiers impossible à mettre en place : {e}")
+                crate::msg!("backend.cmd.clipboardPlaceFailed", error = e.to_string())
             }),
         };
         emit(total, true);
@@ -1272,7 +1351,7 @@ pub async fn fill_clipboard_base(
         Ok(ClipboardBaseReport { path, name, games: total })
     })
     .await
-    .map_err(|e| format!("Presse-papiers interrompu : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.clipboardInterrupted", error = e.to_string()))?
 }
 
 // --- Index des positions ---
@@ -1313,7 +1392,7 @@ fn ensure_position_index(app: &AppHandle, open: &OpenBase, base: &str, force: bo
             emit(done, false);
         }
     });
-    let result = built.map_err(|e| format!("Construction de l'index des positions impossible : {e}")).and_then(|report| {
+    let result = built.map_err(|e| crate::msg!("backend.cmd.indexBuildFailed", error = e.to_string())).and_then(|report| {
         let mut db = lock_db(open)?;
         db.install_position_index().map_err(|e| e.to_string())?;
         // Les listes en cache ignoraient les codes ECO déduits (tri par ECO).
@@ -1334,7 +1413,7 @@ pub async fn build_position_index(app: AppHandle, state: State<'_, AppState>, ba
     let open = self::base(&state, &base)?;
     tauri::async_runtime::spawn_blocking(move || ensure_position_index(&app, &open, &base, false))
         .await
-        .map_err(|e| format!("Construction de l'index interrompue : {e}"))?
+        .map_err(|e| crate::msg!("backend.cmd.indexBuildInterrupted", error = e.to_string()))?
 }
 
 /// État de l'index des positions de la base (fenêtre Maintenance).
@@ -1351,7 +1430,7 @@ pub async fn rebuild_position_index(app: AppHandle, state: State<'_, AppState>, 
     let open = self::base(&state, &base)?;
     tauri::async_runtime::spawn_blocking(move || ensure_position_index(&app, &open, &base, true))
         .await
-        .map_err(|e| format!("Construction de l'index interrompue : {e}"))?
+        .map_err(|e| crate::msg!("backend.cmd.indexBuildInterrupted", error = e.to_string()))?
 }
 
 /// Supprime l'index des positions de la base pour libérer de la place ; il sera
@@ -1363,14 +1442,14 @@ pub async fn delete_position_index(app: AppHandle, state: State<'_, AppState>, b
     tauri::async_runtime::spawn_blocking(move || {
         let _building = lock(&open.indexing);
         let mut db = lock_db(&open)?;
-        db.delete_position_index().map_err(|e| format!("Impossible de supprimer l'index : {e}"))?;
+        db.delete_position_index().map_err(|e| crate::msg!("backend.cmd.indexDeleteFailed", error = e.to_string()))?;
         *lock(&open.query_cache) = QueryCache::default();
         drop(db);
         let _ = app.emit(BASE_CHANGED_EVENT, base);
         Ok(())
     })
     .await
-    .map_err(|e| format!("Suppression interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.deleteInterrupted", error = e.to_string()))?
 }
 
 /// Vérifie toutes les parties de la base et, s'il est à jour, l'index des positions
@@ -1395,10 +1474,10 @@ pub async fn verify_base(app: AppHandle, state: State<'_, AppState>, base: Strin
             }
         });
         emit(total, true);
-        report.map_err(|e| format!("Vérification impossible : {e}"))
+        report.map_err(|e| crate::msg!("backend.cmd.verifyFailed", error = e.to_string()))
     })
     .await
-    .map_err(|e| format!("Vérification interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.verifyInterrupted", error = e.to_string()))?
 }
 
 /// Recherche les doublons de la base (évènements `duplicates-progress`). Ne modifie rien :
@@ -1426,7 +1505,7 @@ pub async fn find_duplicates(app: AppHandle, state: State<'_, AppState>, base: S
         Ok(scan)
     })
     .await
-    .map_err(|e| format!("Recherche interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.searchInterrupted", error = e.to_string()))?
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1444,7 +1523,7 @@ pub struct PositionSearch {
 /// l'index d'abord s'il manque. La liste filtrée se lit avec `get_games` et `query.position`.
 #[tauri::command]
 pub async fn search_position(app: AppHandle, state: State<'_, AppState>, base: String, fen: String) -> CmdResult<PositionSearch> {
-    crate::parser::position_from_fen(&fen).map_err(|e| format!("Position invalide : {e}"))?;
+    crate::parser::position_from_fen(&fen).map_err(|e| crate::msg!("backend.cmd.invalidPosition", error = e.to_string()))?;
     let open = self::base(&state, &base)?;
     tauri::async_runtime::spawn_blocking(move || {
         ensure_position_index(&app, &open, &base, false)?;
@@ -1457,7 +1536,7 @@ pub async fn search_position(app: AppHandle, state: State<'_, AppState>, base: S
         Ok(PositionSearch { games: ids.len() as u64, score, depth, elapsed_ms: t.elapsed().as_secs_f64() * 1000.0 })
     })
     .await
-    .map_err(|e| format!("Recherche interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.searchInterrupted", error = e.to_string()))?
 }
 
 /// Arbres d'ouvertures gardés par base : revenir sur une position (coup précédent,
@@ -1510,7 +1589,7 @@ pub async fn get_position_tree(state: State<'_, AppState>, base: String, fen: St
         let key_fen: String = fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ");
         let db = lock_db(&open)?;
         if db.position_index().is_none() {
-            crate::parser::position_from_fen(&fen).map_err(|e| format!("Position invalide : {e}"))?;
+            crate::parser::position_from_fen(&fen).map_err(|e| crate::msg!("backend.cmd.invalidPosition", error = e.to_string()))?;
             return Ok(None);
         }
         let version = (db.content_version(), db.len());
@@ -1523,7 +1602,7 @@ pub async fn get_position_tree(state: State<'_, AppState>, base: String, fen: St
         Ok(Some(tree))
     })
     .await
-    .map_err(|e| format!("Calcul de l'arbre interrompu : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.treeInterrupted", error = e.to_string()))?
 }
 
 // --- Entretien des bases : compactage, sauvegarde, restauration, renommer, supprimer ---
@@ -1532,7 +1611,7 @@ pub const MAINTENANCE_PROGRESS_EVENT: &str = "maintenance-progress";
 pub const BASE_RENUMBERED_EVENT: &str = "base-renumbered";
 pub const BASE_MOVED_EVENT: &str = "base-moved";
 pub const SAVE_REQUEST_EVENT: &str = "save-request";
-pub const BASE_BUSY: &str = "La base est occupée par un autre travail ; réessayez dans un instant.";
+pub const BASE_BUSY: &str = crate::msg!("backend.cmd.baseBusy");
 
 /// Avancement d'un compactage, d'une copie de sauvegarde ou d'une restauration.
 #[derive(Debug, Clone, Serialize)]
@@ -1616,7 +1695,7 @@ fn replace_open_base(state: &AppState, open: &OpenBase, dir: &Path) -> CmdResult
     replaced.map_err(|e| {
         maintenance::discard_staging(dir);
         lock(&state.bases).remove(dir);
-        format!("Impossible de mettre en place la nouvelle version de la base : {e}")
+        crate::msg!("backend.cmd.replaceFailed", error = e.to_string())
     })
 }
 
@@ -1624,11 +1703,11 @@ fn replace_open_base(state: &AppState, open: &OpenBase, dir: &Path) -> CmdResult
 /// (aucune écriture pendant la copie), la base n'est verrouillée que le temps de l'instantané.
 fn backup_locked(open: &OpenBase, path: &Path, progress: &Progress) -> CmdResult<BackupInfo> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("Impossible de créer « {} » : {e}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|e| crate::msg!("backend.io.createDir", path = parent.display().to_string(), error = e.to_string()))?;
     }
-    let src = lock_db(open)?.backup_source(path).map_err(|e| format!("Copie de sauvegarde impossible : {e}"))?;
+    let src = lock_db(open)?.backup_source(path).map_err(|e| crate::msg!("backend.cmd.backupFailed", error = e.to_string()))?;
     maintenance::write_backup(&src, path, &|done, total| progress.emit("backup", done, total))
-        .map_err(|e| format!("Copie de sauvegarde impossible : {e}"))
+        .map_err(|e| crate::msg!("backend.cmd.backupFailed", error = e.to_string()))
 }
 
 /// Ce que le compactage retirerait (fenêtre Maintenance).
@@ -1637,7 +1716,7 @@ pub async fn compact_estimate(state: State<'_, AppState>, base: String) -> CmdRe
     let open = self::base(&state, &base)?;
     tauri::async_runtime::spawn_blocking(move || Ok(lock_db(&open)?.compaction_estimate()))
         .await
-        .map_err(|e| format!("Calcul interrompu : {e}"))?
+        .map_err(|e| crate::msg!("backend.cmd.computeInterrupted", error = e.to_string()))?
 }
 
 /// Compacte la base : la réécrit sans les parties supprimées ni les anciennes versions
@@ -1657,7 +1736,7 @@ pub async fn compact_base(app: AppHandle, state: State<'_, AppState>, base: Stri
         // Ni enregistrement, ni collage, ni import, ni construction d'index pendant ce temps.
         let _busy = lock(&open.indexing);
         let run = || -> CmdResult<CompactReport> {
-            let fail = |e: DbError| format!("Compactage impossible : {e}");
+            let fail = |e: DbError| crate::msg!("backend.cmd.compactFailed", error = e.to_string());
             let started = Instant::now();
             if let Some(path) = &backup {
                 backup_locked(&open, Path::new(path), &progress)?;
@@ -1686,7 +1765,7 @@ pub async fn compact_base(app: AppHandle, state: State<'_, AppState>, base: Stri
         result
     })
     .await
-    .map_err(|e| format!("Compactage interrompu : {e}"))??;
+    .map_err(|e| crate::msg!("backend.cmd.compactInterrupted", error = e.to_string()))??;
     let removed = Some(report.removed.clone());
     let _ = app.emit(BASE_RENUMBERED_EVENT, BaseRenumbered { base: base.clone(), removed });
     let _ = app.emit(BASE_CHANGED_EVENT, base);
@@ -1698,7 +1777,7 @@ pub async fn compact_base(app: AppHandle, state: State<'_, AppState>, base: Stri
 #[tauri::command]
 pub async fn backup_dir(state: State<'_, AppState>) -> CmdResult<String> {
     let dir = lock(&state.library).backup_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Impossible de créer « {} » : {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| crate::msg!("backend.io.createDir", path = dir.display().to_string(), error = e.to_string()))?;
     Ok(dir.display().to_string())
 }
 
@@ -1717,17 +1796,17 @@ pub async fn backup_base(app: AppHandle, state: State<'_, AppState>, base: Strin
         result
     })
     .await
-    .map_err(|e| format!("Copie de sauvegarde interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.backupInterrupted", error = e.to_string()))?
 }
 
 /// En-tête d'une copie de sauvegarde (nom de la base, parties, date), avant de la restaurer.
 #[tauri::command]
 pub async fn backup_info(path: String) -> CmdResult<BackupInfo> {
     tauri::async_runtime::spawn_blocking(move || {
-        maintenance::read_backup_info(Path::new(&path)).map_err(|e| format!("« {path} » : {e}"))
+        maintenance::read_backup_info(Path::new(&path)).map_err(|e| crate::msg!("backend.cmd.fileError", path = path.as_str(), error = e.to_string()))
     })
     .await
-    .map_err(|e| format!("Lecture interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.readInterrupted", error = e.to_string()))?
 }
 
 /// Dossier libre dans « Mes bases » pour une base restaurée : son nom, sinon « nom (restaurée) »…
@@ -1766,7 +1845,7 @@ pub async fn restore_backup(
         let state = emitter.state::<AppState>();
         let progress = Progress::new(&emitter, &path);
         let file = PathBuf::from(&path);
-        let fail = |e: DbError| format!("Restauration impossible : {e}");
+        let fail = |e: DbError| crate::msg!("backend.cmd.restoreFailed", error = e.to_string());
         let result = (|| match &target {
             Some(base) => {
                 let dir = PathBuf::from(base);
@@ -1789,10 +1868,10 @@ pub async fn restore_backup(
             None => {
                 let info = maintenance::read_backup_info(&file).map_err(fail)?;
                 let my_bases = lock(&state.library).my_bases_dir.clone();
-                std::fs::create_dir_all(&my_bases).map_err(|e| format!("Impossible de créer « {} » : {e}", my_bases.display()))?;
+                std::fs::create_dir_all(&my_bases).map_err(|e| crate::msg!("backend.io.createDir", path = my_bases.display().to_string(), error = e.to_string()))?;
                 let (dir, name) = restored_dir(&my_bases, &info.name);
                 maintenance::restore_backup(&file, &dir, Some(&name), &|d, t| progress.emit("restore", d, t)).map_err(fail)?;
-                maintenance::swap_in(&dir).map_err(|e| format!("Restauration impossible : {e}"))?;
+                maintenance::swap_in(&dir).map_err(|e| crate::msg!("backend.cmd.restoreFailed", error = e.to_string()))?;
                 let _ = emitter.emit(LIBRARY_CHANGED_EVENT, ());
                 Ok(library::summary(&dir, Location::Mine))
             }
@@ -1801,7 +1880,7 @@ pub async fn restore_backup(
         result
     })
     .await
-    .map_err(|e| format!("Restauration interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.restoreInterrupted", error = e.to_string()))?
 }
 
 type OpenBases = HashMap<PathBuf, Arc<OpenBase>>;
@@ -1812,7 +1891,7 @@ type OpenBases = HashMap<PathBuf, Arc<OpenBase>>;
 fn close_base<'a>(app: &AppHandle, state: &'a AppState, dir: &Path) -> CmdResult<MutexGuard<'a, OpenBases>> {
     if app.get_webview_window(&windows::label_for_base(dir)).is_some() {
         let name = library::summary(dir, Location::Mine).name;
-        return Err(format!("La fenêtre de la base « {name} » est ouverte : fermez-la d'abord."));
+        return Err(crate::msg!("backend.cmd.baseWindowOpen", name = name.as_str()));
     }
     let mut bases = lock(&state.bases);
     if let Some(open) = bases.remove(dir) {
@@ -1838,21 +1917,21 @@ pub async fn rename_base(app: AppHandle, path: String, name: String) -> CmdResul
         let dir = PathBuf::from(&from);
         let _ = maintenance::recover(&dir);
         if !library::is_base(&dir) {
-            return Err(format!("La base « {from} » est introuvable."));
+            return Err(crate::msg!("backend.cmd.baseNotFound", path = from.as_str()));
         }
         let target = dir.with_file_name(&name);
         let same = target == dir;
         // Sous Windows, changer seulement des majuscules garde le même dossier.
         let case_only = !same && target.to_string_lossy().to_lowercase() == dir.to_string_lossy().to_lowercase();
         if !same && !case_only && target.exists() {
-            return Err(format!("Une base ou un dossier « {name} » existe déjà à cet endroit."));
+            return Err(crate::msg!("backend.cmd.nameTaken", name = name.as_str()));
         }
         let bases = close_base(&emitter, &state, &dir)?;
         if !same {
             maintenance::rename_retry(&dir, &target)
-                .map_err(|e| format!("Impossible de renommer le dossier « {} » : {e}", dir.display()))?;
+                .map_err(|e| crate::msg!("backend.cmd.renameFailed", path = dir.display().to_string(), error = e.to_string()))?;
         }
-        library::write_name(&target, &name).map_err(|e| format!("Dossier renommé, mais nom non enregistré : {e}"))?;
+        library::write_name(&target, &name).map_err(|e| crate::msg!("backend.cmd.renamedNameNotSaved", error = e.to_string()))?;
         drop(bases);
         {
             let mut lib = lock(&state.library);
@@ -1868,7 +1947,7 @@ pub async fn rename_base(app: AppHandle, path: String, name: String) -> CmdResul
         Ok(library::summary(&target, location))
     })
     .await
-    .map_err(|e| format!("Renommage interrompu : {e}"))??;
+    .map_err(|e| crate::msg!("backend.cmd.renameInterrupted", error = e.to_string()))??;
     let _ = app.emit(BASE_MOVED_EVENT, BaseMoved { from: path, to: Some(summary.path.clone()) });
     let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
     Ok(summary)
@@ -1885,7 +1964,7 @@ pub async fn delete_base(app: AppHandle, path: String) -> CmdResult<()> {
         let dir = PathBuf::from(&from);
         let _ = maintenance::recover(&dir);
         if !library::is_base(&dir) {
-            return Err(format!("La base « {from} » est introuvable."));
+            return Err(crate::msg!("backend.cmd.baseNotFound", path = from.as_str()));
         }
         let bases = close_base(&emitter, &state, &dir)?;
         library::move_to_trash(&dir)?;
@@ -1898,7 +1977,7 @@ pub async fn delete_base(app: AppHandle, path: String) -> CmdResult<()> {
         Ok(())
     })
     .await
-    .map_err(|e| format!("Suppression interrompue : {e}"))??;
+    .map_err(|e| crate::msg!("backend.cmd.deleteInterrupted", error = e.to_string()))??;
     let _ = app.emit(BASE_MOVED_EVENT, BaseMoved { from: path, to: None });
     let _ = app.emit(LIBRARY_CHANGED_EVENT, ());
     Ok(())
@@ -1943,7 +2022,7 @@ pub async fn save_engines(app: AppHandle, state: State<'_, AppState>, engines: V
 pub async fn probe_engine(path: String) -> CmdResult<EngineInfo> {
     tauri::async_runtime::spawn_blocking(move || engine::probe(&path))
         .await
-        .map_err(|e| format!("Lecture du moteur interrompue : {e}"))?
+        .map_err(|e| crate::msg!("backend.cmd.engineReadInterrupted", error = e.to_string()))?
 }
 
 /// Analyse la position `fen` avec le moteur `engine` pour la fenêtre qui le demande
@@ -1958,7 +2037,7 @@ pub async fn engine_analyse(app: AppHandle, window: Window, state: State<'_, App
     });
     tauri::async_runtime::spawn_blocking(move || engines.analyse(&label, &engine, &fen, lines, emit))
         .await
-        .map_err(|e| format!("Lancement du moteur interrompu : {e}"))?
+        .map_err(|e| crate::msg!("backend.cmd.engineStartInterrupted", error = e.to_string()))?
 }
 
 /// Arrête le moteur de la fenêtre qui le demande (zone Moteur masquée).
@@ -1968,7 +2047,7 @@ pub async fn engine_stop(window: Window, state: State<'_, AppState>) -> CmdResul
     let label = window.label().to_owned();
     tauri::async_runtime::spawn_blocking(move || engines.stop(&label))
         .await
-        .map_err(|e| format!("Arrêt du moteur interrompu : {e}"))
+        .map_err(|e| crate::msg!("backend.cmd.engineStopInterrupted", error = e.to_string()))
 }
 
 // --- Échiquier ---
@@ -2039,7 +2118,7 @@ fn now_secs() -> i64 {
 
 fn start_position(fen: Option<&str>) -> CmdResult<shakmaty::Chess> {
     match fen {
-        Some(f) => crate::parser::position_from_fen(f).map_err(|e| format!("Position de départ illisible : {e}")),
+        Some(f) => crate::parser::position_from_fen(f).map_err(|e| crate::msg!("backend.cmd.startPositionUnreadable", error = e.to_string())),
         None => Ok(Default::default()),
     }
 }
@@ -2100,7 +2179,7 @@ pub async fn start_game_review(
     moves: Vec<String>,
     settings: ReviewSettings,
 ) -> CmdResult<()> {
-    let config = state.engines.get(&settings.engine).ok_or("Ce moteur n'est plus dans la liste des moteurs.")?;
+    let config = state.engines.get(&settings.engine).ok_or(crate::msg!("backend.engine.unknown"))?;
     let line = MainLine::from_uci(start_position(fen.as_deref())?, &moves)?;
     let open = base.as_deref().map(|b| self::base(&state, b)).transpose()?;
     let label = window.label().to_owned();
@@ -2177,7 +2256,7 @@ pub async fn get_game_review(state: State<'_, AppState>, base: String, id: u64) 
         Ok(Some(review_view(&line, &raw, &a.engine, &settings, a.date, stale, true)))
     })
     .await
-    .map_err(|e| format!("Lecture de l'analyse interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.analysisReadInterrupted", error = e.to_string()))?
 }
 
 /// La partie de la fenêtre vient d'être enregistrée (partie `id` de `base`) : son analyse
@@ -2192,11 +2271,11 @@ pub async fn attach_review(window: Window, state: State<'_, AppState>, base: Str
         if review::fingerprint(fen.as_deref(), &codes) != pending.fingerprint {
             return Ok(false);
         }
-        db.save_analyses(&[(id, pending.analysis)]).map_err(|e| format!("Enregistrement de l'analyse impossible : {e}"))?;
+        db.save_analyses(&[(id, pending.analysis)]).map_err(|e| crate::msg!("backend.cmd.analysisSaveFailed", error = e.to_string()))?;
         Ok(true)
     })
     .await
-    .map_err(|e| format!("Enregistrement de l'analyse interrompu : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.analysisSaveInterrupted", error = e.to_string()))?
 }
 
 /// Efface l'analyse de la fenêtre Partie : son attente, et l'analyse enregistrée de la partie
@@ -2208,10 +2287,10 @@ pub async fn delete_game_review(window: Window, state: State<'_, AppState>, base
     let open = self::base(&state, &base)?;
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<bool> {
         let mut db = lock_db(&open)?;
-        db.delete_analysis(id).map_err(|e| format!("Suppression de l'analyse impossible : {e}"))
+        db.delete_analysis(id).map_err(|e| crate::msg!("backend.cmd.analysisDeleteFailed", error = e.to_string()))
     })
     .await
-    .map_err(|e| format!("Suppression de l'analyse interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.analysisDeleteInterrupted", error = e.to_string()))?
 }
 
 /// Annotation demandée par la fenêtre Partie : coup (numéro de demi-coup), signe,
@@ -2231,9 +2310,9 @@ pub struct NoteRequest {
 #[tauri::command]
 pub async fn annotate_game(pgn: String, notes: Vec<NoteRequest>) -> CmdResult<Game> {
     let mut games = crate::parser::parse_all(pgn.as_bytes()).map_err(|e| e.to_string())?;
-    let mut g = games.pop().filter(|_| games.is_empty()).ok_or("Une partie attendue.")?;
+    let mut g = games.pop().filter(|_| games.is_empty()).ok_or(crate::msg!("backend.cmd.oneGameExpected"))?;
     if let Some(e) = &g.error {
-        return Err(format!("Partie illisible : {e}"));
+        return Err(crate::msg!("backend.cmd.gameUnreadable", error = e.to_string()));
     }
     let line = MainLine::new(start_position(g.fen.as_deref())?, &g.moves)?;
     let notes: Vec<Note> = notes
@@ -2287,7 +2366,7 @@ pub async fn base_review_estimate(state: State<'_, AppState>, base: String, sele
         Ok(est)
     })
     .await
-    .map_err(|e| format!("Estimation interrompue : {e}"))?
+    .map_err(|e| crate::msg!("backend.cmd.estimateInterrupted", error = e.to_string()))?
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -2344,8 +2423,8 @@ fn write_reviews(open: &OpenBase, batch: &mut Vec<Analysed>, engine: &str, setti
         annotations.push((a.id, review::annotate(parsed.moves.len(), &parsed.annotations, &notes)?));
         rows.push((a.id, stored_analysis(a.fen.as_deref(), &a.line, &a.raw, &rv, engine, settings)));
     }
-    db.replace_annotations(&annotations).map_err(|e| format!("Enregistrement impossible : {e}"))?;
-    db.save_analyses(&rows).map_err(|e| format!("Enregistrement de l'analyse impossible : {e}"))?;
+    db.replace_annotations(&annotations).map_err(|e| crate::msg!("backend.cmd.saveFailed", error = e.to_string()))?;
+    db.save_analyses(&rows).map_err(|e| crate::msg!("backend.cmd.analysisSaveFailed", error = e.to_string()))?;
     drop(db);
     forget_caches(open);
     Ok((rows.len() as u64, skipped))
@@ -2368,7 +2447,7 @@ pub async fn start_base_review(
     workers: u32,
     redo: bool,
 ) -> CmdResult<()> {
-    let config = state.engines.get(&settings.engine).ok_or("Ce moteur n'est plus dans la liste des moteurs.")?;
+    let config = state.engines.get(&settings.engine).ok_or(crate::msg!("backend.engine.unknown"))?;
     let open = self::base(&state, &base)?;
     let (ids, plies) = {
         let open = Arc::clone(&open);
@@ -2389,7 +2468,7 @@ pub async fn start_base_review(
             Ok((keep, plies))
         })
         .await
-        .map_err(|e| format!("Préparation interrompue : {e}"))??
+        .map_err(|e| crate::msg!("backend.cmd.prepInterrupted", error = e.to_string()))??
     };
     let label = window.label().to_owned();
     let cancel = start_job(&state, &label);

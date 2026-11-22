@@ -18,6 +18,7 @@
   import type { GameHeader, GameQuery, GameSelection, ResultScore, SortKey } from "$lib/chess/types";
   import { openingTitle } from "$lib/chess/opening";
   import { hasCriteria, withoutFilters } from "$lib/search";
+  import { fmt, lower, t, tParts, type PlainKey } from "$lib/i18n/index.svelte";
   import OpeningLabel from "./OpeningLabel.svelte";
 
   type Props = {
@@ -75,8 +76,10 @@
 
   type Column = {
     key: SortKey;
-    label: string;
-    title?: string;
+    /** Clé du libellé d'en-tête (traduit à l'affichage). */
+    label: PlainKey;
+    /** Clé de l'info-bulle ; sans elle : « Trier par <libellé> ». */
+    title?: PlainKey;
     align?: "end" | "center";
     filter?: "white" | "black" | "event";
     /** Case à cocher dans la ligne des filtres (parties annotées seulement). */
@@ -85,20 +88,20 @@
     descFirst?: boolean;
   };
   const columns: Column[] = [
-    { key: "id", label: "N°", title: "Numéro de la partie dans la base (ordre d'import)", align: "end" },
-    { key: "white", label: "Blancs", filter: "white" },
-    { key: "whiteElo", label: "Elo", title: "Elo des Blancs", align: "end", descFirst: true },
-    { key: "black", label: "Noirs", filter: "black" },
-    { key: "blackElo", label: "Elo", title: "Elo des Noirs", align: "end", descFirst: true },
-    { key: "result", label: "Résultat", align: "center" },
-    { key: "event", label: "Tournoi", filter: "event" },
-    { key: "date", label: "Date", descFirst: true },
-    { key: "eco", label: "Ouverture", title: "Trier par code ECO" },
-    { key: "plycount", label: "Coups", align: "end", descFirst: true },
+    { key: "id", label: "lists.games.column.number", title: "lists.games.column.number.title", align: "end" },
+    { key: "white", label: "common.white", filter: "white" },
+    { key: "whiteElo", label: "lists.games.column.elo", title: "lists.games.column.whiteElo.title", align: "end", descFirst: true },
+    { key: "black", label: "common.black", filter: "black" },
+    { key: "blackElo", label: "lists.games.column.elo", title: "lists.games.column.blackElo.title", align: "end", descFirst: true },
+    { key: "result", label: "lists.games.column.result", align: "center" },
+    { key: "event", label: "lists.games.column.event", filter: "event" },
+    { key: "date", label: "lists.games.column.date", descFirst: true },
+    { key: "eco", label: "lists.games.column.opening", title: "lists.games.column.opening.title" },
+    { key: "plycount", label: "lists.games.column.moves", align: "end", descFirst: true },
     {
       key: "annotations",
-      label: "VCS",
-      title: "Annotations : V variantes, C commentaires, S symboles (trier : parties commentées d'abord)",
+      label: "lists.games.column.vcs",
+      title: "lists.games.column.vcs.title",
       align: "center",
       descFirst: true,
       check: true,
@@ -434,13 +437,13 @@
   /** Colonnes gardées en présentation réduite (les premières). */
   const COMPACT_COLUMNS = 7;
 
-  const VCS = [
-    { bit: 2, letter: "V", name: "variantes" },
-    { bit: 4, letter: "C", name: "commentaires" },
-    { bit: 1, letter: "S", name: "symboles" },
+  const VCS: { bit: number; letter: string; name: PlainKey }[] = [
+    { bit: 2, letter: "V", name: "lists.games.vcs.variants" },
+    { bit: 4, letter: "C", name: "lists.games.vcs.comments" },
+    { bit: 1, letter: "S", name: "lists.games.vcs.symbols" },
   ];
   const vcsTitle = (a: number) =>
-    a ? `Annotée : ${VCS.filter((x) => a & x.bit).map((x) => x.name).join(", ")}` : "";
+    a ? t("lists.games.annotated", { kinds: VCS.filter((x) => a & x.bit).map((x) => t(x.name)).join(", ") }) : "";
 </script>
 
 <!-- Grille ARIA : le focus reste sur la grille, la ligne active est désignée par
@@ -451,7 +454,7 @@
   class:compact
   style:--row-h="{ROW_H}px"
   role="grid"
-  aria-label="Parties"
+  aria-label={t("lists.games.label")}
   aria-rowcount={count + 2}
   aria-multiselectable="true"
   aria-colcount={compact ? COMPACT_COLUMNS : columns.length}
@@ -463,8 +466,8 @@
     <div class="cols" role="row" aria-rowindex={1}>
       {#each columns as c (c.key)}
         <div role="columnheader" aria-sort={ariaSort(c)} class="cell {c.align ?? ''}">
-          <button class="sort" class:active={ariaSort(c) !== "none"} title={c.title ?? `Trier par ${c.label.toLowerCase()}`} onclick={() => sortBy(c)}>
-            <span>{c.label}</span>
+          <button class="sort" class:active={ariaSort(c) !== "none"} title={c.title ? t(c.title) : t("lists.games.sortBy", { label: lower(t(c.label)) })} onclick={() => sortBy(c)}>
+            <span>{t(c.label)}</span>
             <svg viewBox="0 0 10 10" aria-hidden="true" class:desc={query.descending}><path d="M2 6.5 5 3.5l3 3" /></svg>
           </button>
         </div>
@@ -474,12 +477,12 @@
       {#each columns as c (c.key)}
         <div role="gridcell" class="cell">
           {#if c.check}
-            <label class="check" title="N'afficher que les parties annotées (variantes, commentaires ou symboles)">
+            <label class="check" title={t("lists.games.filter.annotated.title")}>
               <input
                 type="checkbox"
                 checked={!!query.annotated}
                 onchange={(e) => (query = { ...query, annotated: e.currentTarget.checked })}
-                aria-label="Parties annotées seulement"
+                aria-label={t("lists.games.filter.annotated.label")}
               />
             </label>
           {:else if c.filter}
@@ -487,8 +490,8 @@
             <input
               class="filter"
               type="search"
-              placeholder="Filtrer"
-              aria-label="Filtrer par {c.label.toLowerCase()}"
+              placeholder={t("lists.games.filter.placeholder")}
+              aria-label={t("lists.games.filterBy", { label: lower(t(c.label)) })}
               value={query[f] ?? ""}
               oninput={(e) => (query = { ...query, [f]: e.currentTarget.value })}
               spellcheck="false"
@@ -521,11 +524,11 @@
             class:rapid={g?.cadence === "rapid"}
             class:blitz={g?.cadence === "blitz"}
             title={g?.deleted
-              ? "Partie supprimée : elle disparaîtra au compactage de la base (Suppr pour la rétablir)"
+              ? t("lists.games.deleted")
               : g?.cadence === "rapid"
-                ? "Rapide"
+                ? t("lists.games.cadence.rapid")
                 : g?.cadence === "blitz"
-                  ? "Blitz"
+                  ? t("lists.games.cadence.blitz")
                   : undefined}
             style:transform="translateY({i * ROW_H - offsetY}px)"
             onclick={(e) => (select(i, e.shiftKey ? "extend" : e.ctrlKey || e.metaKey ? "toggle" : "one"), grid.focus({ preventScroll: true }))}
@@ -533,7 +536,7 @@
             oncontextmenu={(e) => rowMenu(e, i)}
           >
             {#if g}
-              <div role="gridcell" class="cell end tabular muted num">{(g.id + 1).toLocaleString("fr-FR")}</div>
+              <div role="gridcell" class="cell end tabular muted num">{fmt(g.id + 1)}</div>
               <div role="gridcell" class="cell name" data-col="white">{name(g.white)}</div>
               <div role="gridcell" class="cell end tabular muted">{elo(g.whiteElo)}</div>
               <div role="gridcell" class="cell name" data-col="black">{name(g.black)}</div>
@@ -546,7 +549,7 @@
               </div>
               <div role="gridcell" class="cell end tabular secondary">
                 {#if g.hasError}
-                  <span class="warn" title="Partie tronquée à l'import : un coup illégal a arrêté la lecture">!</span>
+                  <span class="warn" title={t("lists.games.truncated")}>!</span>
                 {/if}
                 {moves(g.plycount)}
               </div>
@@ -565,17 +568,19 @@
 
     {#if error}
       <div class="message">
-        <p>Impossible de charger les parties : {error}</p>
-        <button class="link" onclick={retry}>Réessayer</button>
+        <p>{t("lists.games.error", { error })}</p>
+        <button class="link" onclick={retry}>{t("lists.retry")}</button>
       </div>
     {:else if total === 0}
       <div class="message">
         {#if hasColumnFilters}
-          <p>Aucune partie ne correspond à ces filtres.</p>
-          <button class="link" onclick={clearFilters}>Effacer les filtres</button>
+          <p>{t("lists.games.empty.filters")}</p>
+          <button class="link" onclick={clearFilters}>{t("lists.clearFilters")}</button>
         {:else}
-          <p>La base est vide.</p>
-          <p class="muted">Ajoutez des parties avec Fichier › Importer un PGN dans cette base (<kbd>Ctrl</kbd>+<kbd>I</kbd>).</p>
+          <p>{t("lists.games.empty.base")}</p>
+          <p class="muted">
+            {#each tParts("lists.games.empty.hint") as part, i (i)}{#if typeof part === "string"}{part}{:else}<kbd>Ctrl</kbd>+<kbd>I</kbd>{/if}{/each}
+          </p>
         {/if}
       </div>
     {/if}

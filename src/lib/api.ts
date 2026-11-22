@@ -3,7 +3,7 @@
 // pour pouvoir développer et vérifier l'interface sans le backend. Dans
 // l'aperçu, les « fenêtres » sont des pages du même onglet (/, /base, /game).
 
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { goto } from "$app/navigation";
 import type {
   AnalysisEvent,
@@ -42,6 +42,7 @@ import type {
   NameSuggestion,
   PasteReport,
   PlayerDetail,
+  PlayerProfile,
   PlayerQuery,
   PlayersPage,
   ClipboardBaseReport,
@@ -56,8 +57,23 @@ import type {
 } from "$lib/chess/types";
 import { gamePgn } from "$lib/chess/pgn";
 import { settings } from "$lib/settings.svelte";
+import { BackendError, t, translateBackend, type Locale } from "$lib/i18n/index.svelte";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/**
+ * Commande Tauri. Les messages du Rust (clé + paramètres, voir src-tauri/src/i18n.rs)
+ * sont traduits à l'arrivée, dans la réponse comme dans l'erreur (BackendError).
+ */
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  let result: T;
+  try {
+    result = await tauriInvoke<T>(cmd, args);
+  } catch (e) {
+    throw new BackendError(e);
+  }
+  return translateBackend(result);
+}
 
 const mock = () => import("$lib/mock/database");
 
@@ -153,13 +169,22 @@ export async function focusWindow(label: string): Promise<void> {
 async function on<T>(event: string, handler: (payload: T) => void): Promise<() => void> {
   if (!inTauri) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
-  return listen<T>(event, (e) => handler(e.payload));
+  return listen<T>(event, (e) => handler(translateBackend(e.payload)));
 }
 
 /** La liste des bases a changé (création, ajout, retrait, import, ouverture). */
 export const onLibraryChanged = (handler: () => void) => on("library-changed", handler);
 /** Une fenêtre s'est ouverte, fermée ou a changé de titre. */
 export const onWindowsChanged = (handler: () => void) => on("windows-changed", handler);
+/** Recherche à appliquer à l'onglet Parties de cette fenêtre Base (lien chessdb://games). */
+export async function onBaseSearch(handler: (search: Partial<GameQuery>) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  // Évènement adressé à cette seule fenêtre.
+  return getCurrentWebviewWindow().listen<Partial<GameQuery>>("base-search", (e) => handler(e.payload));
+}
+/** Un lien chessdb:// n'a pas pu s'ouvrir (accueil) : le message, déjà traduit. */
+export const onLinkFailed = (handler: (message: string) => void) => on<string>("link-failed", handler);
 /** Des parties ont été ajoutées à une base (son chemin), ou son index des positions est prêt. */
 export const onBaseChanged = (handler: (base: string) => void) => on<string>("base-changed", handler);
 
@@ -193,6 +218,17 @@ export async function getGame(base: string, id: number): Promise<Game> {
 export async function saveGame(base: string, id: number | null, game: Game): Promise<SavedGame> {
   if (inTauri) return invoke<SavedGame>("save_game", { base, id, pgn: gamePgn(game) });
   return (await mock()).saveGame(base, id, game);
+}
+
+/** Langue de l'interface, aussi celle des messages venant de Rust. */
+export async function setLanguage(ui: Locale): Promise<void> {
+  if (inTauri) await invoke("set_language", { ui });
+}
+
+/** Table nom d'ouverture lichess (anglais) → nom traduit ; vide pour l'anglais. */
+export async function getOpeningNames(lang: Locale): Promise<Record<string, string>> {
+  if (inTauri) return invoke<Record<string, string>>("get_opening_names", { lang });
+  return (await mock()).getOpeningNames(lang);
 }
 
 /** La fenêtre a (ou n'a plus) une partie modifiée non enregistrée (question en quittant). */
@@ -315,7 +351,7 @@ export async function pickSaveFile(title: string, defaultName: string): Promise<
   const path = await save({
     title,
     defaultPath: defaultName,
-    filters: [{ name: "Parties PGN", extensions: ["pgn"] }],
+    filters: [{ name: t("menus.files.filterPgn"), extensions: ["pgn"] }],
   });
   return path ?? null;
 }
@@ -336,6 +372,24 @@ export async function getPlayers(base: string, query: PlayerQuery, offset: numbe
 export async function getPlayer(base: string, id: number): Promise<PlayerDetail> {
   if (inTauri) return invoke<PlayerDetail>("get_player", { base, id });
   return (await mock()).getPlayer(base, id);
+}
+
+/** Rapport sur un joueur, désigné par son identifiant ou son nom exact. */
+export async function getPlayerReport(base: string, player: { id: number } | { name: string }): Promise<PlayerProfile> {
+  const args = "id" in player ? { id: player.id } : { name: player.name };
+  if (inTauri) return invoke<PlayerProfile>("get_player_report", { base, ...args });
+  return (await mock()).getPlayerReport(base, player);
+}
+
+/**
+ * Enregistre un rapport HTML dans Documents/Chess DB/`folder`/`fileName`.html et l'ouvre
+ * dans le navigateur par défaut ; renvoie son chemin. Dans l'aperçu : nouvel onglet.
+ */
+export async function saveReport(folder: string, fileName: string, html: string): Promise<string> {
+  if (inTauri) return invoke<string>("save_report", { folder, fileName, html });
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  window.open(url, "_blank");
+  return `${fileName}.html`;
 }
 
 /** Tranche de la liste des tournois de la base (un nom et une édition), filtrée et triée. */
@@ -519,9 +573,9 @@ export async function pickBackupSaveFile(defaultPath: string): Promise<string | 
   if (!inTauri) return defaultPath;
   const { save } = await import("@tauri-apps/plugin-dialog");
   const path = await save({
-    title: "Copie de sauvegarde de la base",
+    title: t("menus.files.backupSaveTitle"),
     defaultPath,
-    filters: [{ name: "Copie de sauvegarde Chess DB", extensions: ["cdbak"] }],
+    filters: [{ name: t("menus.files.filterBackup"), extensions: ["cdbak"] }],
   });
   return path ?? null;
 }
@@ -531,11 +585,11 @@ export async function pickBackupFile(): Promise<string | null> {
   if (!inTauri) return (await mock()).pickBackupFile();
   const { open } = await import("@tauri-apps/plugin-dialog");
   const path = await open({
-    title: "Restaurer une copie de sauvegarde",
+    title: t("menus.files.backupOpenTitle"),
     defaultPath: await backupDir(),
     multiple: false,
     directory: false,
-    filters: [{ name: "Copie de sauvegarde Chess DB", extensions: ["cdbak"] }],
+    filters: [{ name: t("menus.files.filterBackup"), extensions: ["cdbak"] }],
   });
   return typeof path === "string" ? path : null;
 }
@@ -631,7 +685,7 @@ export async function onEngineAnalysis(handler: (ev: AnalysisEvent) => void): Pr
   if (!inTauri) return (await mockEngine()).onEngineAnalysis(handler);
   const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   // Évènement adressé à cette seule fenêtre.
-  return getCurrentWebviewWindow().listen<AnalysisEvent>("engine-analysis", (e) => handler(e.payload));
+  return getCurrentWebviewWindow().listen<AnalysisEvent>("engine-analysis", (e) => handler(translateBackend(e.payload)));
 }
 
 /** La liste des moteurs a changé (dans n'importe quelle fenêtre). */
@@ -645,12 +699,12 @@ export async function pickEngineFile(): Promise<string | null> {
   if (!inTauri) return (await mockEngine()).pickEngineFile();
   const { open } = await import("@tauri-apps/plugin-dialog");
   const path = await open({
-    title: "Ajouter un moteur UCI",
+    title: t("menus.files.engineTitle"),
     multiple: false,
     directory: false,
     filters: [
-      { name: "Programmes", extensions: ["exe"] },
-      { name: "Tous les fichiers", extensions: ["*"] },
+      { name: t("menus.files.filterPrograms"), extensions: ["exe"] },
+      { name: t("menus.files.filterAll"), extensions: ["*"] },
     ],
   });
   return typeof path === "string" ? path : null;
@@ -663,12 +717,12 @@ export async function pickPgnFile(): Promise<string | null> {
   if (!inTauri) return (await mock()).pickPgnFile();
   const { open } = await import("@tauri-apps/plugin-dialog");
   const path = await open({
-    title: "Importer un fichier PGN",
+    title: t("menus.files.importPgnTitle"),
     multiple: false,
     directory: false,
     filters: [
-      { name: "Parties PGN", extensions: ["pgn"] },
-      { name: "Tous les fichiers", extensions: ["*"] },
+      { name: t("menus.files.filterPgn"), extensions: ["pgn"] },
+      { name: t("menus.files.filterAll"), extensions: ["*"] },
     ],
   });
   return typeof path === "string" ? path : null;
@@ -679,12 +733,12 @@ export async function pickSoundFile(name: string): Promise<string | null> {
   if (!inTauri) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
   const path = await open({
-    title: `Choisir le son « ${name} »`,
+    title: t("sound.pickTitle", { name }),
     multiple: false,
     directory: false,
     filters: [
-      { name: "Sons", extensions: ["wav", "mp3", "ogg", "flac"] },
-      { name: "Tous les fichiers", extensions: ["*"] },
+      { name: t("sound.filterSounds"), extensions: ["wav", "mp3", "ogg", "flac"] },
+      { name: t("sound.filterAll"), extensions: ["*"] },
     ],
   });
   return typeof path === "string" ? path : null;
@@ -692,7 +746,7 @@ export async function pickSoundFile(name: string): Promise<string | null> {
 
 /** Contenu d'un fichier son choisi par l'utilisateur. */
 export async function readSoundFile(path: string): Promise<ArrayBuffer> {
-  if (!inTauri) throw new Error("Son personnalisé indisponible dans l'aperçu.");
+  if (!inTauri) throw new Error(t("menus.sound.previewUnavailable"));
   return invoke<ArrayBuffer>("read_sound_file", { path });
 }
 
@@ -724,7 +778,7 @@ export async function importPgn(
   if (!inTauri) return (await mock()).importPgn(base, path, onProgress);
   const { listen } = await import("@tauri-apps/api/event");
   const stop = await listen<ImportProgress & { base: string }>("import-progress", (e) => {
-    if (e.payload.base === base) onProgress(e.payload);
+    if (e.payload.base === base) onProgress(translateBackend(e.payload));
   });
   try {
     return await invoke<ImportReport>("import_pgn", { base, path, index });
@@ -807,7 +861,7 @@ export async function startBaseReview(
 async function windowListen<T>(event: string, handler: (p: T) => void): Promise<() => void> {
   const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   // Évènement adressé à cette seule fenêtre.
-  return getCurrentWebviewWindow().listen<T>(event, (e) => handler(e.payload));
+  return getCurrentWebviewWindow().listen<T>(event, (e) => handler(translateBackend(e.payload)));
 }
 
 /** Progression et résultat de l'analyse de la partie de cette fenêtre. */

@@ -20,6 +20,7 @@
   // bas quand l'échiquier est à l'endroit). Entre deux positions, elle garde la
   // dernière évaluation reçue au lieu de revenir au milieu.
   import type { Color } from "$lib/chess/board";
+  import { t } from "$lib/i18n/index.svelte";
 
   type Props = {
     /** Évaluation du point de vue des Blancs ; `null` : pas encore d'évaluation pour cette position. */
@@ -40,12 +41,12 @@
   class="gauge"
   class:flipped={orientation === "black"}
   role="meter"
-  aria-label="Évaluation du moteur"
+  aria-label={t("notation.gauge.label")}
   aria-valuemin={0}
   aria-valuemax={100}
   aria-valuenow={Math.round(share)}
-  aria-valuetext={label || "en attente"}
-  title={label ? `Évaluation : ${label}` : "Évaluation en attente"}
+  aria-valuetext={label || t("notation.gauge.pending")}
+  title={label ? t("notation.gauge.title", { label }) : t("notation.gauge.titlePending")}
 >
   <div class="white" style:height="{share}%"></div>
   {#each [1, 2, 3, 4, 5, 6, 7] as i (i)}

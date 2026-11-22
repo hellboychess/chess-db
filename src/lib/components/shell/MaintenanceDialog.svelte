@@ -31,6 +31,7 @@
     MaintenanceProgress,
     VerifyReport,
   } from "$lib/chess/types";
+  import { fmt, t, type PlainKey } from "$lib/i18n/index.svelte";
 
   type Props = {
     open?: boolean;
@@ -193,23 +194,21 @@
       onchanged?.();
     });
 
-  const fmt = (n: number) => n.toLocaleString("fr-FR");
-  const plural = (n: number, word: string) => `${fmt(n)} ${word}${n > 1 ? "s" : ""}`;
+  const nGames = (n: number) => t("common.games", { count: n });
   const pct = (p: { done: number; total: number } | null) => (p ? p.done / Math.max(1, p.total) : null);
   function size(bytes: number) {
-    if (bytes >= 1e9) return `${(bytes / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} Go`;
-    if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3)).toLocaleString("fr-FR")} Ko`;
-    return `${Math.round(bytes / 1e6).toLocaleString("fr-FR")} Mo`;
+    if (bytes >= 1e9) return t("dialogs.size.go", { n: fmt(bytes / 1e9, { maximumFractionDigits: 2 }) });
+    if (bytes < 1e6) return t("dialogs.size.ko", { n: fmt(Math.max(1, Math.round(bytes / 1e3))) });
+    return t("dialogs.size.mo", { n: fmt(Math.round(bytes / 1e6)) });
   }
-  const date = (ms: number) =>
-    new Date(ms).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
-  const seconds = (ms: number) => `${(ms / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s`;
+  const date = (ms: number) => fmt(new Date(ms), { dateStyle: "long", timeStyle: "short" });
+  const seconds = (ms: number) => t("dialogs.duration.seconds", { s: fmt(ms / 1000, { maximumFractionDigits: 1 }) });
   const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
-  const STEPS: Record<string, string> = {
-    backup: "Copie de sauvegarde",
-    copy: "Recopie des parties",
-    index: "Index des positions",
-    restore: "Lecture de la copie",
+  const STEPS: Record<string, PlainKey> = {
+    backup: "dialogs.maintenance.step.backup",
+    copy: "dialogs.maintenance.step.copy",
+    index: "dialogs.maintenance.step.index",
+    restore: "dialogs.maintenance.step.restore",
   };
   const busy = $derived(task !== null || building !== null || step !== null);
   const nothingToCompact = $derived(!!estimate && estimate.deleted === 0 && estimate.reclaimable === 0);
@@ -217,98 +216,101 @@
 
 {#snippet stepProgress()}
   {#if step}
-    <ProgressBar value={pct(step)} label={STEPS[step.step] ?? "Travail en cours"} />
-    <p class="hint">{STEPS[step.step] ?? "Travail en cours"} : {Math.floor((pct(step) ?? 0) * 100)} %</p>
+    <ProgressBar value={pct(step)} label={t(STEPS[step.step] ?? "dialogs.maintenance.work")} />
+    <p class="hint">
+      {t("dialogs.maintenance.step.progress", { step: t(STEPS[step.step] ?? "dialogs.maintenance.work"), percent: Math.floor((pct(step) ?? 0) * 100) })}
+    </p>
   {:else}
-    <ProgressBar value={null} label="Travail en cours" />
+    <ProgressBar value={null} label={t("dialogs.maintenance.work")} />
   {/if}
 {/snippet}
 
-<Dialog title={name ? `Maintenance de « ${name} »` : "Maintenance de la base"} bind:open width="38rem">
+<Dialog title={name ? t("dialogs.maintenance.titleNamed", { name }) : t("dialogs.maintenance.title")} bind:open width="38rem">
   <div class="maintenance">
     <section aria-labelledby="mt-index">
-      <h3 id="mt-index">Index des positions</h3>
-      <p class="hint muted">
-        Il sert à la recherche de position et aux noms d'ouvertures. Il se reconstruit après chaque import (sauf si
-        c'est désactivé dans les Paramètres).
-      </p>
+      <h3 id="mt-index">{t("dialogs.maintenance.index.title")}</h3>
+      <p class="hint muted">{t("dialogs.maintenance.index.hint")}</p>
       {#if statusError}
         <p class="problem">{statusError}</p>
       {:else if status}
         <p class="state" class:ok={status.upToDate} class:stale={!status.upToDate}>
           {#if status.upToDate}
-            À jour.
+            {t("dialogs.maintenance.index.upToDate")}
+          {:else if status.present}
+            {t("dialogs.maintenance.index.stale", { reason: status.reason ?? "" })}
           {:else}
-            {status.present ? "Pas à jour" : "Absent"} : {status.reason}
+            {t("dialogs.maintenance.index.absent", { reason: status.reason ?? "" })}
           {/if}
         </p>
         {#if status.present}
           <dl class="figures tabular">
-            <dt>Parties couvertes</dt>
+            <dt>{t("dialogs.maintenance.index.covered")}</dt>
             <dd>{fmt(status.games)}</dd>
-            <dt>Profondeur</dt>
-            <dd>{status.depth} premiers demi-coups</dd>
-            <dt>Positions notées</dt>
-            <dd>{fmt(status.entries)} ({fmt(status.groups)} distinctes)</dd>
-            <dt>Place occupée</dt>
+            <dt>{t("dialogs.maintenance.index.depth")}</dt>
+            <dd>{t("dialogs.maintenance.index.depthValue", { depth: status.depth })}</dd>
+            <dt>{t("dialogs.maintenance.index.positions")}</dt>
+            <dd>{t("dialogs.maintenance.index.positionsValue", { entries: fmt(status.entries), groups: fmt(status.groups) })}</dd>
+            <dt>{t("dialogs.maintenance.index.size")}</dt>
             <dd>{size(status.size)}</dd>
             {#if status.builtAt}
-              <dt>Construit le</dt>
+              <dt>{t("dialogs.maintenance.index.builtAt")}</dt>
               <dd>{date(status.builtAt)}</dd>
             {/if}
           </dl>
         {/if}
       {/if}
       {#if building || task === "build"}
-        <ProgressBar value={pct(building)} label="Construction de l'index" />
-        <p class="hint">Construction de l'index : {building ? Math.floor((pct(building) ?? 0) * 100) : 0} %</p>
+        <ProgressBar value={pct(building)} label={t("dialogs.maintenance.index.building")} />
+        <p class="hint">
+          {t("dialogs.maintenance.index.buildingPercent", { percent: building ? Math.floor((pct(building) ?? 0) * 100) : 0 })}
+        </p>
       {/if}
       <div class="buttons">
         <Button onclick={rebuild} disabled={busy}>
-          {status?.present ? "Reconstruire l'index" : "Construire l'index"}
+          {status?.present ? t("dialogs.maintenance.index.rebuild") : t("dialogs.maintenance.index.build")}
         </Button>
         {#if status?.present}
           <Button variant={confirmDelete ? "danger" : "secondary"} onclick={remove} disabled={busy}>
-            {confirmDelete ? "Confirmer la suppression" : "Supprimer l'index"}
+            {confirmDelete ? t("dialogs.maintenance.index.confirmDelete") : t("dialogs.maintenance.index.delete")}
           </Button>
         {/if}
       </div>
       {#if confirmDelete}
-        <p class="hint">
-          L'index sera reconstruit à la prochaine ouverture de la base (si la construction automatique est activée) ou
-          à la première recherche de position.
-        </p>
+        <p class="hint">{t("dialogs.maintenance.index.deleteHint")}</p>
       {/if}
     </section>
 
     <section aria-labelledby="mt-verify">
-      <h3 id="mt-verify">Vérification</h3>
-      <p class="hint muted">
-        Relit toutes les parties (fichiers, noms, position de départ, chaque coup), puis contrôle l'index des
-        positions sur un échantillon de parties. Environ 5 secondes par million de parties ; la liste reste
-        consultable pendant ce temps.
-      </p>
+      <h3 id="mt-verify">{t("dialogs.maintenance.verify.title")}</h3>
+      <p class="hint muted">{t("dialogs.maintenance.verify.hint")}</p>
       {#if task === "verify"}
-        <ProgressBar value={pct(progress)} label="Vérification" />
-        <p class="hint">Vérification : {Math.floor((pct(progress) ?? 0) * 100)} %</p>
+        <ProgressBar value={pct(progress)} label={t("dialogs.maintenance.verify.progressLabel")} />
+        <p class="hint">
+          {t("dialogs.maintenance.verify.progress", { percent: Math.floor((pct(progress) ?? 0) * 100) })}
+        </p>
       {/if}
       <div class="buttons">
-        <Button onclick={verify} disabled={busy}>Vérifier la base</Button>
+        <Button onclick={verify} disabled={busy}>{t("dialogs.maintenance.verify.button")}</Button>
       </div>
       {#if report}
         <div class="report" role="status">
           {#if report.gamesWithProblems === 0}
-            <p class="ok">Aucune anomalie sur {fmt(report.games)} parties ({seconds(report.elapsedMs)}).</p>
+            <p class="ok">
+              {t("dialogs.maintenance.verify.ok", { games: fmt(report.games), time: seconds(report.elapsedMs) })}
+            </p>
           {:else}
             <p class="problem">
-              {fmt(report.gamesWithProblems)} partie{report.gamesWithProblems > 1 ? "s" : ""} sur {fmt(report.games)} présentent
-              une anomalie ({seconds(report.elapsedMs)}). Réimportez-les depuis leur fichier PGN si besoin.
+              {t("dialogs.maintenance.verify.problems", {
+                count: report.gamesWithProblems,
+                games: fmt(report.games),
+                time: seconds(report.elapsedMs),
+              })}
             </p>
             <ul class="samples">
               {#each report.samples as s (s)}<li>{s}</li>{/each}
             </ul>
             {#if report.gamesWithProblems > report.samples.length}
-              <p class="hint muted">Seules les {report.samples.length} premières sont listées.</p>
+              <p class="hint muted">{t("dialogs.maintenance.verify.onlyFirst", { n: report.samples.length })}</p>
             {/if}
           {/if}
           <p class:ok={report.indexProblems === 0 && report.indexChecked > 0} class:problem={report.indexProblems > 0}>
@@ -319,31 +321,27 @@
     </section>
 
     <section aria-labelledby="mt-compact">
-      <h3 id="mt-compact">Compactage</h3>
-      <p class="hint muted">
-        Réécrit la base sans les parties supprimées (barrées) ni les anciennes versions des parties enregistrées, puis
-        reconstruit l'index des positions. Les parties qui suivent une partie supprimée changent de numéro.
-      </p>
+      <h3 id="mt-compact">{t("dialogs.maintenance.compact.title")}</h3>
+      <p class="hint muted">{t("dialogs.maintenance.compact.hint")}</p>
       {#if estimate}
         <p class="state">
           {#if nothingToCompact}
-            Rien à retirer : la base est déjà compacte.
+            {t("dialogs.maintenance.compact.nothing")}
           {:else if estimate.deleted > 0}
-            {fmt(estimate.deleted)} partie{estimate.deleted > 1 ? "s" : ""} supprimée{estimate.deleted > 1 ? "s" : ""} à retirer sur {fmt(estimate.games)}, environ {size(estimate.reclaimable)} à
-            récupérer.
+            {t("dialogs.maintenance.compact.deleted", { count: estimate.deleted, games: fmt(estimate.games), size: size(estimate.reclaimable) })}
           {:else}
-            Aucune partie supprimée ; environ {size(estimate.reclaimable)} pris par d'anciennes versions de parties enregistrées.
+            {t("dialogs.maintenance.compact.oldVersions", { size: size(estimate.reclaimable) })}
           {/if}
         </p>
       {/if}
       <label class="check">
         <input type="checkbox" bind:checked={backupFirst} disabled={busy} />
-        Faire d'abord une copie de sauvegarde (dossier Sauvegardes, à côté de Mes bases)
+        {t("dialogs.maintenance.compact.backupFirst")}
       </label>
       {#if confirmCompact}
         <p class="warning" role="alert">
-          C'est définitif : les parties supprimées ne pourront plus être rétablies.
-          {#if !backupFirst}Aucune copie de sauvegarde ne sera faite.{/if}
+          {t("dialogs.maintenance.compact.definitive")}
+          {#if !backupFirst}{t("dialogs.maintenance.compact.noBackup")}{/if}
         </p>
       {/if}
       {#if task === "compact"}
@@ -351,60 +349,68 @@
       {/if}
       <div class="buttons">
         <Button variant={confirmCompact ? "danger" : "secondary"} onclick={compact} disabled={busy || nothingToCompact}>
-          {confirmCompact ? "Confirmer le compactage" : "Compacter la base…"}
+          {confirmCompact ? t("dialogs.maintenance.compact.confirm") : t("dialogs.maintenance.compact.button")}
         </Button>
         {#if confirmCompact && !busy}
-          <Button variant="secondary" onclick={() => (confirmCompact = false)}>Annuler</Button>
+          <Button variant="secondary" onclick={() => (confirmCompact = false)}>{t("common.cancel")}</Button>
         {/if}
       </div>
       {#if compacted}
         <div class="report" role="status">
           <p class="ok">
-            Base compactée en {seconds(compacted.report.elapsedMs)} : {fmt(compacted.report.gamesBefore)} → {fmt(
-              compacted.report.gamesAfter,
-            )} parties, {size(compacted.report.bytesBefore)} → {size(compacted.report.bytesAfter)} (index des positions compris).
+            {t("dialogs.maintenance.compact.done", {
+              time: seconds(compacted.report.elapsedMs),
+              gamesBefore: fmt(compacted.report.gamesBefore),
+              gamesAfter: fmt(compacted.report.gamesAfter),
+              sizeBefore: size(compacted.report.bytesBefore),
+              sizeAfter: size(compacted.report.bytesAfter),
+            })}
           </p>
           {#if compacted.backup}
-            <p class="hint muted path" title={compacted.backup}>Copie de sauvegarde d'avant : {fileName(compacted.backup)}</p>
+            <p class="hint muted path" title={compacted.backup}>
+              {t("dialogs.maintenance.compact.backupBefore", { file: fileName(compacted.backup) })}
+            </p>
           {/if}
         </div>
       {/if}
     </section>
 
     <section aria-labelledby="mt-backup">
-      <h3 id="mt-backup">Copie de sauvegarde</h3>
-      <p class="hint muted">
-        Un seul fichier daté avec toutes les parties, leurs commentaires et variantes. L'index des positions n'y est pas :
-        il se reconstruit après une restauration.
-      </p>
+      <h3 id="mt-backup">{t("dialogs.maintenance.backup.title")}</h3>
+      <p class="hint muted">{t("dialogs.maintenance.backup.hint")}</p>
       {#if task === "backup" || task === "restore"}
         {@render stepProgress()}
       {/if}
       <div class="buttons">
-        <Button onclick={backup} disabled={busy}>Faire une copie de sauvegarde…</Button>
-        <Button variant="secondary" onclick={chooseRestore} disabled={busy}>Restaurer une copie…</Button>
+        <Button onclick={backup} disabled={busy}>{t("dialogs.maintenance.backup.make")}</Button>
+        <Button variant="secondary" onclick={chooseRestore} disabled={busy}>{t("dialogs.maintenance.backup.restore")}</Button>
       </div>
       {#if restoreHeader && task !== "restore"}
         <div class="confirm" role="alert">
           <p>
-            Remplacer le contenu de « {name} » ({plural(games, "partie")}) par la copie de « {restoreHeader.name} » du
-            {date(restoreHeader.createdMs)} ({plural(restoreHeader.games, "partie")}) ?
+            {t("dialogs.maintenance.backup.restoreQuestion", {
+              name,
+              games: nGames(games),
+              backupName: restoreHeader.name,
+              date: date(restoreHeader.createdMs),
+              backupGames: nGames(restoreHeader.games),
+            })}
           </p>
-          <p class="warning">Ce qui a été fait dans la base depuis cette copie sera perdu.</p>
+          <p class="warning">{t("dialogs.maintenance.backup.lost")}</p>
           <div class="buttons">
-            <Button variant="danger" onclick={restore} disabled={busy}>Remplacer par la copie</Button>
-            <Button variant="secondary" onclick={() => (restoreHeader = null)}>Annuler</Button>
+            <Button variant="danger" onclick={restore} disabled={busy}>{t("dialogs.maintenance.backup.replace")}</Button>
+            <Button variant="secondary" onclick={() => (restoreHeader = null)}>{t("common.cancel")}</Button>
           </div>
         </div>
       {/if}
       {#if saved}
         <p class="ok report path" role="status" title={saved.path}>
-          Copie enregistrée : {fileName(saved.path)} ({size(saved.info.size)}).
+          {t("dialogs.maintenance.backup.saved", { file: fileName(saved.path), size: size(saved.info.size) })}
         </p>
       {/if}
       {#if restored}
         <p class="ok report" role="status">
-          Base restaurée depuis la copie du {date(restored.createdMs)} ({plural(restored.games, "partie")}).
+          {t("dialogs.maintenance.backup.restored", { date: date(restored.createdMs), games: nGames(restored.games) })}
         </p>
       {/if}
     </section>

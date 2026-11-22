@@ -35,6 +35,7 @@
   import type { NotationStyle } from "$lib/settings.svelte";
   import { openingTitle } from "$lib/chess/opening";
   import OpeningLabel from "$lib/components/games/OpeningLabel.svelte";
+  import { t } from "$lib/i18n/index.svelte";
 
   type Props = {
     session: GameSession;
@@ -124,46 +125,48 @@
     const out: ContextEntry[] = [];
     if (n > 0) {
       out.push(
-        { palette: MOVE_NAG_CODES.map(sign), label: "Appréciation du coup" },
-        { palette: POSITION_NAG_CODES.map(sign), label: "Évaluation de la position" },
-        { palette: OTHER_NAG_CODES.map(sign), label: "Autres signes" },
-        { label: "Retirer les signes du coup", run: () => session.clearNags(n), disabled: !nags.length },
+        { palette: MOVE_NAG_CODES.map(sign), label: t("notation.signs.move") },
+        { palette: POSITION_NAG_CODES.map(sign), label: t("notation.signs.position") },
+        { palette: OTHER_NAG_CODES.map(sign), label: t("notation.signs.other") },
+        { label: t("notation.signs.clear"), run: () => session.clearNags(n), disabled: !nags.length },
       );
     }
     out.push(
       {
-        label: n > 0 ? "Commentaire après le coup…" : "Commentaire avant le premier coup…",
-        shortcut: "Ctrl+A",
+        label: n > 0 ? t("notation.comment.after") : t("notation.comment.before"),
+        shortcut: t("notation.shortcut.comment"),
         run: () => editComment(n),
       },
-      ...(n > 0 ? [{ label: "Commentaire avant le coup…", shortcut: "Ctrl+Maj+A", run: () => editCommentBefore(n) }] : []),
+      ...(n > 0
+        ? [{ label: t("notation.comment.beforeMove"), shortcut: t("notation.shortcut.commentBefore"), run: () => editCommentBefore(n) }]
+        : []),
       "separator",
-      { label: "Promouvoir la variante", run: session.promoteVariation, disabled: start === null },
-      { label: "Supprimer la variante", run: session.deleteVariation, disabled: start === null },
-      { label: "Supprimer les coups suivants", run: session.deleteRemaining, disabled: !node.children.length },
+      { label: t("notation.variation.promote"), run: session.promoteVariation, disabled: start === null },
+      { label: t("notation.variation.delete"), run: session.deleteVariation, disabled: start === null },
+      { label: t("notation.remaining.delete"), run: session.deleteRemaining, disabled: !node.children.length },
       "separator",
       {
-        label: start !== null && session.isFolded(start) ? "Déplier cette variante" : "Replier cette variante",
+        label: start !== null && session.isFolded(start) ? t("notation.variation.unfold") : t("notation.variation.fold"),
         run: () => start !== null && session.toggleFold(start),
         disabled: start === null,
       },
-      { label: "Replier toutes les variantes", run: session.foldAll, disabled: !has.variations },
-      { label: "Déplier toutes les variantes", run: session.unfoldAll, disabled: session.folded.size === 0 },
+      { label: t("notation.variation.foldAll"), run: session.foldAll, disabled: !has.variations },
+      { label: t("notation.variation.unfoldAll"), run: session.unfoldAll, disabled: session.folded.size === 0 },
       "separator",
-      { label: "Début de la variante", run: () => session.go(start), disabled: start === null || start === n },
+      { label: t("notation.variation.start"), run: () => session.go(start), disabled: start === null || start === n },
       {
-        label: "Sortir de la variante",
+        label: t("notation.variation.exit"),
         run: () => start !== null && session.go(nodes[start].parent),
         disabled: start === null,
       },
-      { label: "Variante précédente", shortcut: "Maj+↑", run: () => session.sibling(-1) },
-      { label: "Variante suivante", shortcut: "Maj+↓", run: () => session.sibling(1) },
+      { label: t("notation.variation.previous"), shortcut: t("notation.shortcut.previousVariation"), run: () => session.sibling(-1) },
+      { label: t("notation.variation.next"), shortcut: t("notation.shortcut.nextVariation"), run: () => session.sibling(1) },
       "separator",
-      { label: "Supprimer toutes les variantes", run: () => strip("variations"), disabled: !has.variations },
-      { label: "Supprimer tous les commentaires", run: () => strip("comments"), disabled: !has.comments },
-      { label: "Supprimer tous les signes", run: () => strip("nags"), disabled: !has.nags },
+      { label: t("notation.strip.variations"), run: () => strip("variations"), disabled: !has.variations },
+      { label: t("notation.strip.comments"), run: () => strip("comments"), disabled: !has.comments },
+      { label: t("notation.strip.nags"), run: () => strip("nags"), disabled: !has.nags },
       {
-        label: "Tout effacer (variantes, commentaires, signes et analyse)",
+        label: t("notation.strip.all"),
         run: clearAll,
         disabled: !has.variations && !has.comments && !has.nags && !hasReview,
       },
@@ -225,8 +228,10 @@
 
   const commentTitle = $derived(
     commentNode > 0 && nodes[commentNode]
-      ? `Commentaire ${commentMode === "before" ? "avant" : "après"} ${nodes[commentNode].number}${nodes[commentNode].white ? "." : "..."} ${figurine(nodes[commentNode].san)}`
-      : "Commentaire avant le premier coup",
+      ? t(commentMode === "before" ? "notation.comment.titleBefore" : "notation.comment.titleAfter", {
+          move: `${nodes[commentNode].number}${nodes[commentNode].white ? "." : "..."} ${figurine(nodes[commentNode].san)}`,
+        })
+      : t("notation.comment.titleStart"),
   );
 
   const resultText = (r: string) => r.replace("1/2", "½").replace("1/2", "½");
@@ -243,9 +248,9 @@
     const round = known(h.round);
     const event = known(h.event);
     return [
-      { text: event && round ? `${event} (${round})` : event, title: "Tournoi (ronde)" },
-      { text: known(h.site), title: "Lieu" },
-      { text: date, title: "Date" },
+      { text: event && round ? `${event} (${round})` : event, title: t("notation.event.round") },
+      { text: known(h.site), title: t("notation.event.place") },
+      { text: date, title: t("notation.event.date") },
     ].filter((f) => f.text);
   }
 </script>
@@ -257,7 +262,7 @@
     {#if prefix}<span class="mnum tabular">{prefix}</span>{/if}<span class="san"><Signs parts={label(n)} /></span
     >{#if nags.move}<span class="nag nag-{nags.move.kind}">{nags.move.symbol}</span>{:else if marks?.has(n)}{@const j = marks.get(n)!}<span
         class="nag review-mark {judgmentClass[j]}"
-        title="Analyse du moteur">{judgmentSign[j]}</span
+        title={t("notation.analysis")}>{judgmentSign[j]}</span
       >{/if}{#each nags.others as o, i (i)}<span
         class="nag-other"
         class:cb={o.cb}
@@ -273,7 +278,7 @@
     class="fold"
     class:folded
     aria-expanded={!folded}
-    title={folded ? "Déplier la variante" : "Replier la variante"}
+    title={folded ? t("notation.variation.unfoldTitle") : t("notation.variation.foldTitle")}
     onclick={() => session.toggleFold(start)}
     ><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.5 7 5l-3.5 3.5" /></svg></button
   >
@@ -282,7 +287,7 @@
 <!-- Variante repliée : son premier coup, puis « … ». -->
 {#snippet foldedLine(start: number, cls: string)}
   {@const n = nodes[start]}
-  {@render move(start, n.white ? `${n.number}.` : `${n.number}...`, cls)}<span class="more" title="Variante repliée"
+  {@render move(start, n.white ? `${n.number}.` : `${n.number}...`, cls)}<span class="more" title={t("notation.variation.folded")}
     >…</span
   >
 {/snippet}
@@ -319,7 +324,7 @@
   {/each}
 {/snippet}
 
-<section class="notation" aria-label="Notation">
+<section class="notation" aria-label={t("notation.panel.label")}>
   {#if game}
     {@const h = game.header}
     <!-- Les joueurs sont au-dessus et au-dessous de l'échiquier : ici, l'ouverture,
@@ -328,7 +333,7 @@
     {#if !session.blank && (h.eco || h.opening || e.length)}
       <header class="players">
         {#if h.eco || h.opening}
-          <p class="line eco" title={openingTitle(h) || "Ouverture et code ECO"}><OpeningLabel {h} /></p>
+          <p class="line eco" title={openingTitle(h) || t("notation.opening.fallback")}><OpeningLabel {h} /></p>
         {/if}
         {#if e.length}
           <p class="line event">{#each e as f, i (i)}<span title={f.title}>{f.text}</span>{/each}</p>
@@ -336,10 +341,10 @@
       </header>
     {/if}
     {#if session.edited}
-      <p class="edited" role="status">Modifications non enregistrées (coups ajoutés en italique) : Ctrl+S pour les enregistrer.</p>
+      <p class="edited" role="status">{t("notation.edited")}</p>
     {/if}
 
-    <div class="moves" bind:this={moveList} role="region" aria-label="Coups de la partie" {oncontextmenu}>
+    <div class="moves" bind:this={moveList} role="region" aria-label={t("notation.moves.label")} {oncontextmenu}>
       {#each intro as c, i (i)}
         <p class="intro comment"><Signs parts={commentParts(c, style)} /></p>
       {/each}
@@ -375,7 +380,7 @@
         <p class="result tabular">{resultText(h.result)}</p>
       {/if}
       {#if empty}
-        <p class="muted placeholder-text">Aucun coup enregistré pour cette partie.</p>
+        <p class="muted placeholder-text">{t("notation.empty")}</p>
       {/if}
     </div>
   {/if}
@@ -388,16 +393,16 @@
 </section>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} entries={menu.entries} label="Coup" onclose={() => (menu = null)} />
+  <ContextMenu x={menu.x} y={menu.y} entries={menu.entries} label={t("notation.menu.label")} onclose={() => (menu = null)} />
 {/if}
 
-<Dialog title={commentTitle} bind:open={commentOpen} width="30rem" closeLabel="Annuler" closeVariant="secondary">
+<Dialog title={commentTitle} bind:open={commentOpen} width="30rem" closeLabel={t("common.cancel")} closeVariant="secondary">
   <textarea
     class="comment-field"
     rows="5"
     bind:this={commentField}
     bind:value={commentText}
-    aria-label="Texte du commentaire"
+    aria-label={t("notation.comment.field")}
     onkeydown={(e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
@@ -405,9 +410,9 @@
       }
     }}
   ></textarea>
-  <p class="hint">Entrée pour valider. Un texte vide retire le commentaire ; flèches et cercles sont gardés.</p>
+  <p class="hint">{t("notation.comment.hint")}</p>
   {#snippet actions()}
-    <Button variant="primary" onclick={saveComment}>OK</Button>
+    <Button variant="primary" onclick={saveComment}>{t("common.ok")}</Button>
   {/snippet}
 </Dialog>
 

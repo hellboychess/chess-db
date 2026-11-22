@@ -320,7 +320,7 @@ impl Database {
     pub fn position_tree(&self, fen: &str, threads: usize) -> Result<Option<PositionTree>> {
         let start = Instant::now();
         let pos = crate::parser::position_from_fen(fen)
-            .map_err(|e| super::DbError::Corrupt(format!("position invalide : {e}")))?;
+            .map_err(|e| super::DbError::Corrupt(crate::msg!("backend.db.detail.positionInvalid", error = e.to_string())))?;
         let Some(hits) = self.position_hits(fen)? else { return Ok(None) };
         let mut t = tree(self, &pos, &hits, threads);
         t.elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;

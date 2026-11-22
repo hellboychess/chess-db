@@ -7,6 +7,7 @@
   import { getLibrary, inTauri, pickSoundFile } from "$lib/api";
   import { decodeSound, playSound, soundKinds, soundNames } from "$lib/sound";
   import type { BaseSummary } from "$lib/chess/types";
+  import { fmt, locales, t, type Locale } from "$lib/i18n/index.svelte";
   import {
     boardColorNames,
     defaults,
@@ -42,7 +43,7 @@
   // Toujours un nouvel objet : `defaults.soundFiles` ne doit jamais être modifié.
   const setSoundFile = (kind: SoundKind, path: string) => (settings.soundFiles = { ...settings.soundFiles, [kind]: path });
   async function chooseSound(kind: SoundKind) {
-    const path = await pickSoundFile(soundNames[kind]);
+    const path = await pickSoundFile(t(soundNames[kind]));
     if (!path) return;
     try {
       await decodeSound(kind, path); // refusé tout de suite s'il est illisible
@@ -62,32 +63,52 @@
   };
 </script>
 
-<Dialog title="Paramètres" bind:open width="40rem">
+<Dialog title={t("settings.title")} bind:open width="40rem">
   <div class="layout">
     <div class="fields">
       <fieldset>
-        <legend>Thème de l'interface</legend>
+        <legend>{t("settings.language")}</legend>
+        <select class="language" bind:value={settings.language} aria-label={t("settings.language")}>
+          <option value="auto">{t("settings.language.auto")}</option>
+          {#each Object.entries(locales) as [id, l] (id)}
+            <option value={id as Locale} lang={id}>{l.name}</option>
+          {/each}
+        </select>
+        <label class="row">
+          <span>{t("settings.language.openings")}</span>
+          <select bind:value={settings.openingLanguage}>
+            <option value="ui">{t("settings.language.openings.ui")}</option>
+            {#each Object.entries(locales).filter(([, l]) => l.openings) as [id, l] (id)}
+              <option value={id as Locale} lang={id}>{l.name}</option>
+            {/each}
+          </select>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>{t("settings.theme")}</legend>
         <div class="segmented">
-          <label><input type="radio" bind:group={settings.theme} value="dark" /> Sombre</label>
-          <label><input type="radio" bind:group={settings.theme} value="light" /> Clair</label>
+          <label><input type="radio" bind:group={settings.theme} value="dark" /> {t("settings.theme.dark")}</label>
+          <label><input type="radio" bind:group={settings.theme} value="light" /> {t("settings.theme.light")}</label>
         </div>
       </fieldset>
 
       <fieldset>
-        <legend>Échiquier</legend>
+        <legend>{t("settings.board")}</legend>
         <label class="row">
-          <span>Figurines</span>
+          <span>{t("settings.board.pieces")}</span>
           <select bind:value={settings.pieceSet}>
             {#each Object.entries(pieceSets) as [id, set] (id)}
               <option value={id as PieceSetId}>{set.name}</option>
             {/each}
           </select>
         </label>
-        <div class="row" role="radiogroup" aria-label="Couleurs des cases">
-          <span>Cases</span>
+        <div class="row" role="radiogroup" aria-label={t("settings.board.squareColors")}>
+          <span>{t("settings.board.squares")}</span>
           <div class="swatches">
-            {#each Object.entries(boardColorNames) as [id, name] (id)}
+            {#each Object.entries(boardColorNames) as [id, key] (id)}
               {@const [light, dark] = swatches[id as BoardColors]}
+              {@const name = t(key)}
               <label class="swatch" title={name}>
                 <input type="radio" bind:group={settings.boardColors} value={id} aria-label={name} />
                 <span class="chip" style:--l={light} style:--d={dark}></span>
@@ -95,21 +116,21 @@
             {/each}
           </div>
         </div>
-        <label class="check"><input type="checkbox" bind:checked={settings.coordinates} /> Coordonnées sur les bords</label>
+        <label class="check"><input type="checkbox" bind:checked={settings.coordinates} /> {t("settings.board.coordinates")}</label>
         <label class="check"
-          ><input type="checkbox" bind:checked={settings.rightClickUndo} /> Clic droit pour reprendre le coup (sinon : cercle, comme sur lichess)</label
+          ><input type="checkbox" bind:checked={settings.rightClickUndo} /> {t("settings.board.rightClickUndo")}</label
         >
         <label class="check"
-          ><input type="checkbox" bind:checked={settings.boardGlyphs} /> Signes d'appréciation du coup sur l'échiquier (!!, !, !?, ?!, ?, ?? en couleur, comme lichess)</label
+          ><input type="checkbox" bind:checked={settings.boardGlyphs} /> {t("settings.board.glyphs")}</label
         >
         <label class="check"
-          ><input type="checkbox" bind:checked={settings.autoQueen} /> Promotion automatique en dame (sinon : choix de la pièce)</label
+          ><input type="checkbox" bind:checked={settings.autoQueen} /> {t("settings.board.autoQueen")}</label
         >
         <label class="check"
-          ><input type="checkbox" bind:checked={settings.bestArrow} /> Flèche du meilleur coup (moteur en marche, coups jugés par l'analyse)</label
+          ><input type="checkbox" bind:checked={settings.bestArrow} /> {t("settings.board.bestArrow")}</label
         >
         <label class="row">
-          <span>Glissement</span>
+          <span>{t("settings.board.speed")}</span>
           <span class="speed">
             <input
               type="range"
@@ -118,28 +139,28 @@
               step="1"
               value={speedIndex}
               oninput={(e) => setSpeed(Number(e.currentTarget.value))}
-              aria-valuetext={pieceSpeeds[speedIndex].name}
+              aria-valuetext={t(pieceSpeeds[speedIndex].name)}
             />
-            <span class="speed-name">{pieceSpeeds[speedIndex].name}</span>
+            <span class="speed-name">{t(pieceSpeeds[speedIndex].name)}</span>
           </span>
         </label>
       </fieldset>
 
       <fieldset>
-        <legend>Notation (fenêtre Partie)</legend>
+        <legend>{t("settings.notation")}</legend>
         <div class="segmented">
-          <label><input type="radio" bind:group={settings.notation} value="columns" /> En colonnes</label>
-          <label><input type="radio" bind:group={settings.notation} value="inline" /> En ligne</label>
+          <label><input type="radio" bind:group={settings.notation} value="columns" /> {t("settings.notation.columns")}</label>
+          <label><input type="radio" bind:group={settings.notation} value="inline" /> {t("settings.notation.inline")}</label>
         </div>
         <label class="row">
-          <span title="Figurines et signes de la notation">Police</span>
+          <span title={t("settings.notation.fontHint")}>{t("settings.notation.font")}</span>
           <select bind:value={settings.figurines}>
-            <option value="unicode">Standard (Unicode)</option>
+            <option value="unicode">{t("settings.notation.unicode")}</option>
             <option value="figurinecb">{FIGURINE_CB_FONT} (ChessBase)</option>
           </select>
         </label>
         <p class="sample" aria-hidden="true">
-          <span class="muted">Aperçu :</span>
+          <span class="muted">{t("settings.notation.sample")}</span>
           {#if settings.figurines === "figurinecb" && cbInstalled}
             <span><span class="cb">¤</span>f3 <span class="cb">¥</span>b5 <span class="cb">¦</span>e1 <span class="cb">£</span>d4 <span class="cb">¢</span>g1 <span class="cb">±</span> <span class="cb">ƒ</span> <span class="cb">…</span> <span class="cb">„</span></span>
           {:else}
@@ -147,18 +168,15 @@
           {/if}
         </p>
         {#if settings.figurines === "figurinecb" && !cbInstalled}
-          <p class="hint warn">
-            La police {FIGURINE_CB_FONT} n'est pas installée sur cet ordinateur : les figurines standard
-            sont employées. Installez-la (elle est fournie avec ChessBase), puis rouvrez la fenêtre.
-          </p>
+          <p class="hint warn">{t("settings.notation.cbMissing", { font: FIGURINE_CB_FONT })}</p>
         {/if}
       </fieldset>
 
       <fieldset>
-        <legend>Son</legend>
-        <label class="check"><input type="checkbox" bind:checked={settings.sound} /> Son à chaque coup</label>
+        <legend>{t("settings.sound")}</legend>
+        <label class="check"><input type="checkbox" bind:checked={settings.sound} /> {t("settings.sound.enabled")}</label>
         <label class="row">
-          <span>Volume</span>
+          <span>{t("settings.sound.volume")}</span>
           <span class="speed">
             <input
               type="range"
@@ -168,23 +186,23 @@
               bind:value={settings.soundVolume}
               disabled={!settings.sound}
               onchange={() => playSound("move", true)}
-              aria-valuetext={`${settings.soundVolume} %`}
+              aria-valuetext={fmt(settings.soundVolume / 100, { style: "percent" })}
             />
-            <span class="speed-name tabular">{settings.soundVolume} %</span>
+            <span class="speed-name tabular">{fmt(settings.soundVolume / 100, { style: "percent" })}</span>
           </span>
         </label>
         {#each soundKinds as kind (kind)}
           {@const file = settings.soundFiles[kind]}
           <div class="row">
-            <span>{soundNames[kind]}</span>
+            <span>{t(soundNames[kind])}</span>
             <span class="sound-file">
-              <span class="file-name" title={file || "Son intégré"}>{file ? fileName(file) : "Intégré (bois)"}</span>
-              <Button compact variant="ghost" onclick={() => playSound(kind, true)}>Essayer</Button>
+              <span class="file-name" title={file || t("settings.sound.builtInTitle")}>{file ? fileName(file) : t("settings.sound.builtIn")}</span>
+              <Button compact variant="ghost" onclick={() => playSound(kind, true)}>{t("settings.sound.try")}</Button>
               {#if inTauri}
-                <Button compact variant="ghost" onclick={() => chooseSound(kind)}>Choisir…</Button>
+                <Button compact variant="ghost" onclick={() => chooseSound(kind)}>{t("settings.sound.choose")}</Button>
               {/if}
               {#if file}
-                <Button compact variant="ghost" onclick={() => (setSoundFile(kind, ""), (soundError = ""))}>Son intégré</Button>
+                <Button compact variant="ghost" onclick={() => (setSoundFile(kind, ""), (soundError = ""))}>{t("settings.sound.useBuiltIn")}</Button>
               {/if}
             </span>
           </div>
@@ -193,35 +211,35 @@
       </fieldset>
 
       <fieldset>
-        <legend>Navigation</legend>
+        <legend>{t("settings.navigation")}</legend>
         <label class="check">
           <input type="checkbox" bind:checked={settings.variationMenu} />
-          Choisir la variante en avançant (molette, →)
+          {t("settings.navigation.variationMenu")}
         </label>
       </fieldset>
 
       <fieldset>
-        <legend>Liste des parties</legend>
+        <legend>{t("settings.list")}</legend>
         <div class="segmented">
-          <label><input type="radio" bind:group={settings.listDensity} value="compact" /> Compacte</label>
-          <label><input type="radio" bind:group={settings.listDensity} value="comfortable" /> Aérée</label>
+          <label><input type="radio" bind:group={settings.listDensity} value="compact" /> {t("settings.list.compact")}</label>
+          <label><input type="radio" bind:group={settings.listDensity} value="comfortable" /> {t("settings.list.comfortable")}</label>
         </div>
       </fieldset>
 
       <fieldset>
-        <legend>Bases</legend>
+        <legend>{t("settings.bases")}</legend>
         <label class="check">
           <input type="checkbox" bind:checked={settings.autoIndex} />
-          Construire l'index des positions automatiquement
+          {t("settings.bases.autoIndex")}
         </label>
         <label class="check">
           <input type="checkbox" bind:checked={settings.exportEvals} />
-          Export PGN : évaluations des parties analysées ([%eval], lu par lichess)
+          {t("settings.bases.exportEvals")}
         </label>
         <label class="row">
-          <span>Base de référence</span>
+          <span>{t("settings.bases.reference")}</span>
           <select bind:value={settings.referenceBase}>
-            <option value="">Base de la partie affichée</option>
+            <option value="">{t("settings.bases.referenceGame")}</option>
             {#each bases as b (b.path)}
               <option value={b.path}>{b.name}</option>
             {/each}
@@ -230,15 +248,10 @@
             {/if}
           </select>
         </label>
-        <p class="muted hint">
-          À l'ouverture d'une base et après chaque import. L'index sert à la recherche de position et aux noms
-          d'ouvertures ; il occupe environ 400 Mo par million de parties. Désactivé, il se construit à la première
-          recherche de position ou depuis Fichier › Maintenance de la base. La base de référence alimente l'arbre
-          d'ouvertures et la zone Référence de la fenêtre Partie.
-        </p>
+        <p class="muted hint">{t("settings.bases.hint")}</p>
       </fieldset>
 
-      <p class="muted hint">La taille de l'échiquier se règle en déplaçant les séparateurs entre les panneaux.</p>
+      <p class="muted hint">{t("settings.boardSizeHint")}</p>
     </div>
 
     <div class="preview" aria-hidden="true">
@@ -249,13 +262,23 @@
         lastMove="d1h5"
         drawable={false}
         animate={false}
-        label="Aperçu"
+        label={t("settings.board.preview")}
       />
     </div>
   </div>
 
   {#snippet actions()}
-    <Button variant="ghost" onclick={() => Object.assign(settings, structuredClone(defaults))}>Valeurs par défaut</Button>
+    <!-- Les langues ne sont pas des préférences d'affichage : elles restent telles quelles. -->
+    <Button
+      variant="ghost"
+      onclick={() =>
+        Object.assign(settings, {
+          ...structuredClone(defaults),
+          language: settings.language,
+          openingLanguage: settings.openingLanguage,
+        })}
+      >{t("settings.defaults")}</Button
+    >
   {/snippet}
 </Dialog>
 
@@ -302,6 +325,9 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     background: var(--bg-input);
+  }
+  .language {
+    align-self: flex-start;
   }
   .check,
   .segmented label {

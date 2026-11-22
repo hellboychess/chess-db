@@ -247,7 +247,7 @@ fn pv_moves(pos: &Chess, pv: &[String]) -> Vec<LegalMove> {
 pub(crate) fn spawn(path: &str) -> Result<(Child, ChildStdin, BufReader<ChildStdout>), String> {
     let p = Path::new(path);
     if !p.is_file() {
-        return Err(format!("Programme du moteur introuvable : {path}"));
+        return Err(crate::msg!("backend.engine.notFound", path = path));
     }
     let mut cmd = Command::new(p);
     // Certains moteurs cherchent leurs fichiers (réseau de neurones, livre) à côté d'eux.
@@ -261,9 +261,9 @@ pub(crate) fn spawn(path: &str) -> Result<(Child, ChildStdin, BufReader<ChildStd
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = cmd.spawn().map_err(|e| format!("Impossible de lancer le moteur : {e}"))?;
-    let stdin = child.stdin.take().ok_or("Entrée du moteur indisponible")?;
-    let stdout = child.stdout.take().ok_or("Sortie du moteur indisponible")?;
+    let mut child = cmd.spawn().map_err(|e| crate::msg!("backend.engine.launchFailed", error = e.to_string()))?;
+    let stdin = child.stdin.take().ok_or(crate::msg!("backend.engine.noStdin"))?;
+    let stdout = child.stdout.take().ok_or(crate::msg!("backend.engine.noStdout"))?;
     Ok((child, stdin, BufReader::new(stdout)))
 }
 
@@ -325,7 +325,7 @@ pub fn probe(path: &str) -> Result<EngineInfo, String> {
     drop(stdin);
     finish(&mut child);
     let _ = reader.join();
-    if ok { Ok(info) } else { Err("Ce programme ne répond pas comme un moteur UCI.".into()) }
+    if ok { Ok(info) } else { Err(crate::msg!("backend.engine.notUci").into()) }
 }
 
 // --- Analyse ---
@@ -481,7 +481,7 @@ impl Analysis {
     /// Lance le moteur ; ses lignes seront envoyées par `emit`.
     pub fn start(config: EngineConfig, emit: Emit) -> Result<Self, String> {
         let (child, mut stdin, mut out) = spawn(&config.path)?;
-        writeln!(stdin, "uci").and_then(|_| stdin.flush()).map_err(|e| format!("Le moteur ne répond pas : {e}"))?;
+        writeln!(stdin, "uci").and_then(|_| stdin.flush()).map_err(|e| crate::msg!("backend.engine.noAnswer", error = e.to_string()))?;
         let shared = Arc::new(Mutex::new(Shared {
             engine_id: config.id.clone(),
             stdin: Some(stdin),
@@ -510,7 +510,7 @@ impl Analysis {
                 s.closed = true;
                 let mut ev = s.current.as_ref().map(|c| c.event.clone()).unwrap_or_default();
                 ev.engine = s.engine_id.clone();
-                ev.error = Some("Le moteur s'est arrêté.".into());
+                ev.error = Some(crate::msg!("backend.engine.stopped").into());
                 drop(s);
                 reader_emit(&ev);
             }
@@ -539,7 +539,7 @@ impl Analysis {
 
     /// Analyse `fen` avec `lines` lignes, à la place de la position précédente.
     pub fn request(&self, fen: &str, lines: u32) -> Result<(), String> {
-        let pos = position_from_fen(fen).map_err(|e| format!("Position illisible : {e}"))?;
+        let pos = position_from_fen(fen).map_err(|e| crate::msg!("backend.engine.badPosition", error = e.to_string()))?;
         let mut s = lock(&self.shared);
         s.pending = Some(Request { fen: fen.to_owned(), pos, lines: lines.clamp(1, MAX_LINES) });
         if s.searching {
@@ -606,7 +606,7 @@ impl Engines {
             e.name = e.name.trim().to_owned();
             e.path = e.path.trim().to_owned();
             if e.path.is_empty() {
-                return Err("Un moteur n'a pas de programme.".into());
+                return Err(crate::msg!("backend.engine.noProgram").into());
             }
             if e.name.is_empty() {
                 e.name = Path::new(&e.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -631,7 +631,7 @@ impl Engines {
             .iter()
             .find(|e| e.id == engine_id)
             .cloned()
-            .ok_or("Ce moteur n'est plus dans la liste des moteurs.")?;
+            .ok_or(crate::msg!("backend.engine.unknown"))?;
         let old = {
             let mut running = lock(&self.running);
             if running.get(key).is_some_and(|a| a.config == config && a.alive()) {
@@ -760,6 +760,6 @@ mod tests {
 
     #[test]
     fn programme_absent() {
-        assert!(probe(r"C:\nulle-part\moteur.exe").unwrap_err().contains("introuvable"));
+        assert!(crate::i18n::is_msg(&probe(r"C:\nulle-part\moteur.exe").unwrap_err(), "backend.engine.notFound"));
     }
 }

@@ -7,6 +7,7 @@
   import Button from "$lib/components/ui/Button.svelte";
   import ProgressBar from "$lib/components/ui/ProgressBar.svelte";
   import type { ImportProgress, ImportReport, IndexProgress } from "$lib/chess/types";
+  import { fmt, t, tParts } from "$lib/i18n/index.svelte";
 
   type Props = {
     /** Appelé dès que l'import est terminé (même partiellement) : la base a changé. */
@@ -26,10 +27,12 @@
   let dialog: HTMLDialogElement;
 
   const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
-  const fmt = (n: number) => Math.round(n).toLocaleString("fr-FR");
+  const count = (n: number) => fmt(Math.round(n));
   function duration(ms: number) {
     const s = Math.round(ms / 1000);
-    return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+    return s < 60
+      ? t("dialogs.duration.seconds", { s })
+      : t("dialogs.duration.minutes", { m: Math.floor(s / 60), s: String(s % 60).padStart(2, "0") });
   }
 
   let target = $state({ base: "", name: "" });
@@ -106,77 +109,81 @@
   $effect(() => {
     status = running
       ? indexPct !== null
-        ? `Index des positions : ${indexPct} %`
-        : `Import de ${running.file}${stats?.share != null ? ` : ${Math.floor(stats.share * 100)} %` : "…"}`
+        ? t("dialogs.import.status.indexing", { percent: indexPct })
+        : stats?.share != null
+          ? t("dialogs.import.status.progress", { file: running.file, percent: Math.floor(stats.share * 100) })
+          : t("dialogs.import.status.pending", { file: running.file })
       : "";
   });
 </script>
 
 <dialog bind:this={dialog} class="import" aria-labelledby="import-title" oncancel={onCancel}>
   {#if phase.kind === "running"}
-    <h2 id="import-title">Import de {phase.file}{target.name ? ` dans ${target.name}` : ""}</h2>
-    <ProgressBar value={stats?.share ?? null} label="Avancement de l'import" />
+    <h2 id="import-title">
+      {phase.file && target.name
+        ? t("dialogs.import.runningInto", { file: phase.file, name: target.name })
+        : t("dialogs.import.running", { file: phase.file })}
+    </h2>
+    <ProgressBar value={stats?.share ?? null} label={t("dialogs.import.progressLabel")} />
     <dl class="figures tabular">
-      <dt>Parties lues</dt>
-      <dd>{fmt(phase.progress?.games ?? 0)}</dd>
-      <dt>Avancement</dt>
-      <dd>{stats?.share != null ? `${Math.floor(stats.share * 100)} %` : "…"}</dd>
-      <dt>Vitesse</dt>
-      <dd>{stats ? `${fmt(stats.rate)} parties/s` : "…"}</dd>
-      <dt>Temps restant</dt>
-      <dd>{stats?.remaining != null ? `environ ${duration(stats.remaining)}` : "estimation…"}</dd>
+      <dt>{t("dialogs.import.gamesRead")}</dt>
+      <dd>{count(phase.progress?.games ?? 0)}</dd>
+      <dt>{t("dialogs.import.progress")}</dt>
+      <dd>{stats?.share != null ? t("dialogs.percent", { percent: Math.floor(stats.share * 100) }) : "…"}</dd>
+      <dt>{t("dialogs.import.speed")}</dt>
+      <dd>{stats ? t("dialogs.import.rate", { rate: count(stats.rate) }) : "…"}</dd>
+      <dt>{t("dialogs.import.remaining")}</dt>
+      <dd>
+        {stats?.remaining != null
+          ? t("dialogs.import.remainingAbout", { time: duration(stats.remaining) })
+          : t("dialogs.import.estimating")}
+      </dd>
     </dl>
     {#if indexPct !== null}
-      <p>Parties enregistrées. Construction de l'index des positions : {indexPct} %</p>
+      <p>{t("dialogs.import.indexing", { percent: indexPct })}</p>
     {:else}
-      <p class="muted">La liste se met à jour à la fin de l'import.</p>
+      <p class="muted">{t("dialogs.import.listUpdates")}</p>
     {/if}
   {:else if phase.kind === "done"}
     {@const r = phase.report}
-    <h2 id="import-title">{r.fatal ? "Import interrompu" : "Import terminé"}</h2>
+    <h2 id="import-title">{r.fatal ? t("dialogs.import.interrupted") : t("dialogs.import.finished")}</h2>
     <p>
-      {fmt(r.games)} partie{r.games > 1 ? "s" : ""} importée{r.games > 1 ? "s" : ""} depuis {phase.file}{target.name ? ` dans ${target.name}` : ""}
-        en {duration(r.elapsedMs)}.
+      {target.name
+        ? t("dialogs.import.doneInto", { count: r.games, file: phase.file, name: target.name, time: duration(r.elapsedMs) })
+        : t("dialogs.import.done", { count: r.games, file: phase.file, time: duration(r.elapsedMs) })}
     </p>
     <dl class="figures tabular">
-      <dt>Nouveaux joueurs</dt>
-      <dd>{fmt(r.newPlayers)}</dd>
-      <dt>Nouveaux tournois</dt>
-      <dd>{fmt(r.newEvents)}</dd>
-      <dt>Demi-coups</dt>
-      <dd>{fmt(r.plies)}</dd>
+      <dt>{t("dialogs.import.newPlayers")}</dt>
+      <dd>{count(r.newPlayers)}</dd>
+      <dt>{t("dialogs.import.newEvents")}</dt>
+      <dd>{count(r.newEvents)}</dd>
+      <dt>{t("dialogs.import.plies")}</dt>
+      <dd>{count(r.plies)}</dd>
     </dl>
     {#if r.fatal}
-      <p class="problem">
-        La lecture s'est arrêtée sur une erreur : {r.fatal}. Les parties lues avant l'erreur sont dans la base.
-      </p>
+      <p class="problem">{t("dialogs.import.fatal", { error: r.fatal })}</p>
     {/if}
     {#if r.gamesWithErrors > 0}
       <div class="issues">
         <p>
-          {fmt(r.gamesWithErrors)} partie{r.gamesWithErrors > 1 ? "s" : ""} contien{r.gamesWithErrors > 1 ? "nent" : "t"} un
-          coup illégal ou une position invalide. Elles sont importées jusqu'au dernier coup valide et marquées
-          d'un <span class="warn">!</span> dans la liste.
+          {#each tParts("dialogs.import.illegal", { count: r.gamesWithErrors }) as part, i (i)}{#if typeof part === "string"}{part}{:else}<span class="warn">!</span>{/if}{/each}
         </p>
         <ul>
           {#each r.errorSamples.slice(0, 5) as issue (issue.gameId)}
-            <li><span class="tabular">Partie {fmt(issue.gameId + 1)}</span> : {issue.message}</li>
+            <li>{t("dialogs.import.issue", { n: count(issue.gameId + 1), message: issue.message })}</li>
           {/each}
         </ul>
       </div>
     {/if}
     {#if r.gamesWithVariationErrors > 0}
-      <p class="muted">
-        {fmt(r.gamesWithVariationErrors)} partie{r.gamesWithVariationErrors > 1 ? "s ont" : " a"} une variante
-        contenant un coup illégal : la variante est conservée jusqu'à ce coup.
-      </p>
+      <p class="muted">{t("dialogs.import.variation", { count: r.gamesWithVariationErrors })}</p>
     {/if}
-    <div class="actions"><Button variant="primary" onclick={close}>Fermer</Button></div>
+    <div class="actions"><Button variant="primary" onclick={close}>{t("common.close")}</Button></div>
   {:else if phase.kind === "failed"}
-    <h2 id="import-title">Import impossible</h2>
+    <h2 id="import-title">{t("dialogs.import.failed")}</h2>
     <p class="problem">{phase.error}</p>
-    <p class="muted">La base n'a pas été modifiée.</p>
-    <div class="actions"><Button variant="primary" onclick={close}>Fermer</Button></div>
+    <p class="muted">{t("dialogs.import.notModified")}</p>
+    <div class="actions"><Button variant="primary" onclick={close}>{t("common.close")}</Button></div>
   {/if}
 </dialog>
 

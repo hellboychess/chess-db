@@ -3,33 +3,47 @@
 
 import type { EngineConfig, Judgment, MoveNode, ReviewNote, ReviewProfile, ReviewView } from "$lib/chess/types";
 import { settings } from "$lib/settings.svelte";
+import { fmt, t, type PlainKey } from "$lib/i18n/index.svelte";
 
 /** Profils d'analyse, du plus rapide au plus profond. */
 export const PROFILES: ReviewProfile[] = ["fast", "balanced", "deep"];
 
-export const PROFILE_LABELS: Record<ReviewProfile, string> = { fast: "Rapide", balanced: "Équilibrée", deep: "Profonde" };
+/** Noms des profils (clés du catalogue, traduites à l'affichage). */
+export const PROFILE_LABELS: Record<ReviewProfile, PlainKey> = {
+  fast: "review.profile.fast",
+  balanced: "review.profile.balanced",
+  deep: "review.profile.deep",
+};
 
 /** Durée par position, par rapport au profil Équilibrée. */
 export const PROFILE_FACTOR: Record<ReviewProfile, number> = { fast: 0.2, balanced: 1, deep: 10 };
 
-/** Explication de chaque profil, pour un débutant. */
-export const PROFILE_HELP: Record<ReviewProfile, string> = {
-  fast: "Survol rapide : repère les grosses fautes (gaffes) en quelques secondes par partie, mais peut laisser passer des erreurs plus fines. Idéal pour trier beaucoup de parties.",
-  balanced: "Le bon compromis, comparable à l'analyse de lichess : les erreurs et imprécisions sont trouvées de façon fiable. Recommandé.",
-  deep: "Analyse très poussée, environ 10 fois plus longue qu'Équilibrée : à réserver à vos parties importantes ou aux positions complexes. Sur une base entière, comptez des heures, voire des jours ; l'ordinateur calcule à plein pendant tout ce temps.",
+/** Explication de chaque profil, pour un débutant (clés du catalogue). */
+export const PROFILE_HELP: Record<ReviewProfile, PlainKey> = {
+  fast: "review.help.fast",
+  balanced: "review.help.balanced",
+  deep: "review.help.deep",
 };
 
 /** Temps fixes proposés, en secondes par coup (quand aucun profil n'est choisi). */
 export const QUALITIES = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300];
 
+/** Temps fixe, sans « par coup » : « 45 s », « 3 min ». */
+export function fixedTime(seconds: number): string {
+  return seconds < 60 ? t("review.unit.seconds", { n: seconds }) : t("review.unit.minutes", { n: seconds / 60 });
+}
+
 /** Libellé d'une qualité : le profil si `seconds` vaut 0, sinon le temps fixe par coup. */
 export function qualityLabel(seconds: number, profile?: ReviewProfile): string {
-  if (seconds === 0) return PROFILE_LABELS[profile ?? "balanced"];
-  return seconds < 60 ? `${seconds} s par coup` : `${seconds / 60} min par coup`;
+  if (seconds === 0) return t(PROFILE_LABELS[profile ?? "balanced"]);
+  return t("review.quality.perMove", { time: fixedTime(seconds) });
 }
 
 /** Mémoire du moteur proposée, en Mo. */
 export const HASH_SIZES = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192];
+
+/** Taille d'une mémoire, en Mo ou en Go : « 256 Mo », « 2 Go ». */
+export const hashSize = (mb: number): string => (mb < 1024 ? t("review.hash.mb", { n: mb }) : t("review.hash.gb", { n: mb / 1024 }));
 
 /** Durée d'une position au profil Équilibrée avec un cœur, tant qu'aucune analyse ne l'a mesurée. */
 const STANDARD_MS = 800;
@@ -88,13 +102,13 @@ export function rememberSpeed(
 /** « 45 s », « 3 min », « 1 h 20 min », « 3 j 4 h ». */
 export function formatDuration(ms: number): string {
   const s = Math.max(1, Math.round(ms / 1000));
-  if (s < 60) return `${s} s`;
+  if (s < 60) return t("review.unit.seconds", { n: s });
   const min = Math.round(s / 60);
-  if (min < 60) return `${min} min`;
+  if (min < 60) return t("review.unit.minutes", { n: min });
   const h = Math.floor(min / 60);
-  if (h < 48) return min % 60 ? `${h} h ${min % 60} min` : `${h} h`;
+  if (h < 48) return min % 60 ? t("review.unit.hoursMinutes", { h, min: min % 60 }) : t("review.unit.hours", { n: h });
   const d = Math.floor(h / 24);
-  return h % 24 ? `${d} j ${h % 24} h` : `${d} j`;
+  return h % 24 ? t("review.unit.daysHours", { d, h: h % 24 }) : t("review.unit.days", { n: d });
 }
 
 /** Au-delà, la durée est annoncée comme longue avant de lancer l'analyse d'une base. */
@@ -134,5 +148,4 @@ export function reviewNotes(view: ReviewView): ReviewNote[] {
 }
 
 /** « 19 novembre 2026 ». */
-export const reviewDate = (secs: number) =>
-  new Date(secs * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+export const reviewDate = (secs: number) => fmt(new Date(secs * 1000), { day: "numeric", month: "long", year: "numeric" });

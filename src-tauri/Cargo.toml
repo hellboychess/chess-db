@@ -26,9 +26,12 @@ pgn-reader = "0.29"
 shakmaty = "0.30"
 memmap2 = "0.9"
 encoding_rs = "0.8"
-thiserror = "2"
 rusqlite = { version = "0.43", features = ["bundled"] }
 tauri-plugin-dialog = "2"
+# Liens chessdb:// des rapports (protocole enregistré par l'installateur), reçus
+# par l'instance déjà ouverte.
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 # Presse-papiers Windows (copier / coller des parties en PGN), sans les images.
 arboard = { version = "3", default-features = false }
 # Somme de contrôle des copies de sauvegarde d'une base.

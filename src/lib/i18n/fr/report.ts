@@ -1,0 +1,48 @@
+// Section du catalogue français : rapport HTML sur un joueur (src/lib/report.ts), voir ../README.md.
+
+import type { Section } from "../types";
+
+export const report = {
+  "report.folder": "Rapports",
+  "report.file": "Rapport - {name}",
+  "report.title": "Rapport sur {name}",
+  "report.base": "Base : {name}",
+  "report.maxElo": "Elo max {elo}",
+  "report.generated": "Établi le {date}",
+  "report.gamesByColor": "{white} avec les Blancs, {black} avec les Noirs",
+  "report.percent": "{percent} %",
+  "report.results": "+ = −",
+  "report.score": "Score",
+  "report.opponentElo": "Elo moyen adverse",
+  "report.cadences": "Cadences",
+  "report.cadence.classical": { one: "{count} classique", other: "{count} classiques" },
+  "report.cadence.rapid": { one: "{count} rapide", other: "{count} rapides" },
+  "report.cadence.blitz": { one: "{count} blitz", other: "{count} blitz" },
+  "report.fast.one": "dont {a}",
+  "report.fast.two": "dont {a} et {b}",
+  "report.section.openingsWhite": "Ouvertures préférées avec les Blancs",
+  "report.section.openingsBlack": "Ouvertures préférées avec les Noirs",
+  "report.section.opponentsWhite": "Adversaires les plus fréquents avec les Blancs",
+  "report.section.opponentsBlack": "Adversaires les plus fréquents avec les Noirs",
+  "report.section.strongestWhite": "Les plus fortes oppositions avec les Blancs",
+  "report.section.strongestBlack": "Les plus fortes oppositions avec les Noirs",
+  "report.col.eco": "ECO",
+  "report.col.opening": "Ouverture",
+  "report.col.games": "Parties",
+  "report.col.opponent": "Adversaire",
+  "report.col.maxElo": "Elo max",
+  "report.col.date": "Date",
+  "report.col.elo": "Elo",
+  "report.col.result": "Résultat",
+  "report.col.event": "Tournoi",
+  "report.open": "Ouvrir",
+  "report.openTitle": "Ouvrir la partie dans Chess DB",
+  "report.listTitle": "Montrer ces parties dans Chess DB",
+  "report.empty.openings": "Aucune partie avec un code ECO.",
+  "report.empty.opponents": "Aucun adversaire connu.",
+  "report.empty.strongest": "Aucune partie contre un adversaire classé.",
+  "report.noIndex":
+    "Les noms d'ouvertures manquent : l'index des positions de cette base n'est pas encore construit.",
+  "report.footer":
+    "Les liens ouvrent Chess DB sur la partie ou la liste de parties correspondante (programme installé avec son installateur, liens chessdb://).",
+} as const satisfies Section<"report">;

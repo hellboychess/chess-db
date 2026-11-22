@@ -70,6 +70,7 @@ use std::io::Write;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::engine::{self, EngineConfig, EngineInfo, Engines};
 use crate::i18n;
@@ -79,6 +80,7 @@ use crate::library::{self, BaseSummary, Library, LibraryView, Location};
 use crate::storage::explorer::PositionTree;
 use crate::storage::maintenance::{self, BackupInfo, CompactEstimate, CompactReport, Compactor};
 use crate::storage::players::{PlayerCache, PlayerDetail, PlayerQuery, PlayerRow};
+use crate::storage::report::{self, PlayerReport};
 use crate::storage::tournaments::{self, TournamentCache, TournamentKey, TournamentQuery, TournamentRow};
 use crate::storage::positions::{self, BuildReport, IndexStatus};
 use crate::storage::duplicates::DuplicateScan;
@@ -1129,6 +1131,41 @@ pub async fn get_player(state: State<'_, AppState>, base: String, id: u32) -> Cm
     let db = lock_db(&open)?;
     let detail = lock(&open.player_cache).detail(&db, id);
     detail.ok_or_else(|| crate::msg!("backend.cmd.playerNotFound", id = id))
+}
+
+/// Rapport sur un joueur, désigné par son identifiant ou son nom exact (colonnes Blancs
+/// et Noirs des listes de parties). L'interface en fait un document HTML (`save_report`).
+#[tauri::command]
+pub async fn get_player_report(state: State<'_, AppState>, base: String, id: Option<u32>, name: Option<String>) -> CmdResult<PlayerReport> {
+    let open = self::base(&state, &base)?;
+    let db = lock_db(&open)?;
+    let id = id.or_else(|| name.as_deref().and_then(|n| db.player_id(n))).unwrap_or(0);
+    let mut players = lock(&open.player_cache);
+    let report = report::player_report(&db, id, &mut |p| players.row(&db, p).map_or(0, |r| r.max_elo));
+    report.ok_or_else(|| crate::msg!("backend.cmd.playerNotFound", id = id))
+}
+
+/// Enregistre un rapport HTML dans `Documents/Chess DB/<folder>/<file_name>` (noms
+/// traduits par l'interface, caractères interdits retirés), l'ouvre dans le navigateur
+/// par défaut et renvoie son chemin.
+#[tauri::command]
+pub async fn save_report(app: AppHandle, folder: String, file_name: String, html: String) -> CmdResult<String> {
+    let clean = |s: &str| -> String {
+        let s: String = s.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) || c.is_control() { ' ' } else { c }).collect();
+        s.trim().trim_end_matches('.').trim().to_owned()
+    };
+    let (folder, file_name) = (clean(&folder), clean(&file_name));
+    if folder.is_empty() || file_name.is_empty() {
+        return Err(crate::msg!("backend.cmd.reportBadName").to_owned());
+    }
+    let documents = app.path().document_dir().map_err(|e| e.to_string())?;
+    let dir = documents.join("Chess DB").join(folder);
+    std::fs::create_dir_all(&dir).map_err(|e| crate::msg!("backend.io.createDir", path = dir.display().to_string(), error = e.to_string()))?;
+    let path = dir.join(format!("{file_name}.html"));
+    std::fs::write(&path, html).map_err(|e| crate::msg!("backend.cmd.reportWriteFailed", path = path.display().to_string(), error = e.to_string()))?;
+    let shown = path.display().to_string();
+    app.opener().open_path(shown.clone(), None::<&str>).map_err(|e| crate::msg!("backend.cmd.reportOpenFailed", path = shown.as_str(), error = e.to_string()))?;
+    Ok(shown)
 }
 
 // --- Tournois ---

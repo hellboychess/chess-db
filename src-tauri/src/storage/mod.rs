@@ -31,6 +31,7 @@ pub mod players;
 pub mod positions;
 pub mod query;
 pub mod record;
+pub mod report;
 pub mod tournaments;
 pub mod verify;
 
@@ -645,6 +646,11 @@ impl Database {
 
     pub fn is_empty(&self) -> bool {
         self.count == 0
+    }
+
+    /// Identifiant du joueur au nom exact `name` (sans partie : `None`).
+    pub fn player_id(&self, name: &str) -> Option<u32> {
+        self.players.id(name)
     }
 
     pub fn player_count(&self) -> usize {

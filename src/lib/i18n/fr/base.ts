@@ -265,4 +265,11 @@ export const base = {
   "base.help.closeWindow": "Fermer la fenêtre",
   "base.help.menus": "Menus",
   "base.help.windows": "Fenêtre suivante, précédente du programme",
+  "base.ctx.showWhite": "Montrer les parties avec les Blancs",
+  "base.ctx.showBlack": "Montrer les parties avec les Noirs",
+  "base.ctx.report": "Rapport sur le joueur",
+  "base.ctx.reportOn": "Rapport sur « {name} »",
+  "base.status.report": "Rapport sur {name}…",
+  "base.flash.reportSaved": "Rapport enregistré : {file}",
+  "base.alert.reportFailed": "Rapport impossible",
 } as const satisfies Section<"base">;

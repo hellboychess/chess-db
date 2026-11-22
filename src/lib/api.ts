@@ -42,6 +42,7 @@ import type {
   NameSuggestion,
   PasteReport,
   PlayerDetail,
+  PlayerProfile,
   PlayerQuery,
   PlayersPage,
   ClipboardBaseReport,
@@ -371,6 +372,24 @@ export async function getPlayers(base: string, query: PlayerQuery, offset: numbe
 export async function getPlayer(base: string, id: number): Promise<PlayerDetail> {
   if (inTauri) return invoke<PlayerDetail>("get_player", { base, id });
   return (await mock()).getPlayer(base, id);
+}
+
+/** Rapport sur un joueur, désigné par son identifiant ou son nom exact. */
+export async function getPlayerReport(base: string, player: { id: number } | { name: string }): Promise<PlayerProfile> {
+  const args = "id" in player ? { id: player.id } : { name: player.name };
+  if (inTauri) return invoke<PlayerProfile>("get_player_report", { base, ...args });
+  return (await mock()).getPlayerReport(base, player);
+}
+
+/**
+ * Enregistre un rapport HTML dans Documents/Chess DB/`folder`/`fileName`.html et l'ouvre
+ * dans le navigateur par défaut ; renvoie son chemin. Dans l'aperçu : nouvel onglet.
+ */
+export async function saveReport(folder: string, fileName: string, html: string): Promise<string> {
+  if (inTauri) return invoke<string>("save_report", { folder, fileName, html });
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  window.open(url, "_blank");
+  return `${fileName}.html`;
 }
 
 /** Tranche de la liste des tournois de la base (un nom et une édition), filtrée et triée. */

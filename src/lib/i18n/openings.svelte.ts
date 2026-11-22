@@ -40,3 +40,21 @@ export function openingName(lichess: string): string {
   }
   return table[lichess] ?? lichess;
 }
+
+/**
+ * `openingName`, une fois la table de la langue arrivée : pour un document écrit en une
+ * fois (rapport sur un joueur), qui ne se met pas à jour ensuite.
+ */
+export async function loadedOpeningName(): Promise<(lichess: string) => string> {
+  const lang = openingLocale();
+  if (lang !== "en" && !tables[lang]) {
+    requested.add(lang);
+    try {
+      const table = await getOpeningNames(lang);
+      tables = { ...tables, [lang]: table };
+    } catch {
+      /* erreur de chargement : noms anglais */
+    }
+  }
+  return openingName;
+}

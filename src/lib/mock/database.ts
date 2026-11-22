@@ -19,6 +19,10 @@ import type {
   DatabaseInfo,
   Game,
   GameHeader,
+  ColorReport,
+  PlayerProfile,
+  ReportOpening,
+  ReportOpponent,
   SavedGame,
   GameQuery,
   GamesPage,
@@ -840,6 +844,69 @@ export async function getPlayer(path: string, id: number): Promise<PlayerDetail>
     events: [...events]
       .map(([ev, e]) => ({ id: ids.get(ev) ?? 0, name: ev, games: e.games, score: e.score, firstDate: e.first, lastDate: e.last }))
       .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.name.localeCompare(b.name)),
+  };
+}
+
+/** Rapport sur un joueur (aperçu : même calcul que le Rust, sur les parties fictives). */
+export async function getPlayerReport(path: string, player: { id: number } | { name: string }): Promise<PlayerProfile> {
+  await delay();
+  const name = "id" in player ? players[player.id - 1] : player.name;
+  const mine = all(path).filter((g) => !g.deleted && (g.white === name || g.black === name));
+  if (!name || mine.length === 0) throw new Error(`Joueur introuvable.`);
+  const ecoNum = (code: string) => (code ? (code.charCodeAt(0) - 65) * 100 + Number(code.slice(1)) + 1 : 0);
+  const scoreOf = (g: GameHeader, white: boolean): Score => ({
+    wins: g.result === (white ? "1-0" : "0-1") ? 1 : 0,
+    draws: g.result === "1/2-1/2" ? 1 : 0,
+    losses: g.result === (white ? "0-1" : "1-0") ? 1 : 0,
+    unknown: g.result === "*" ? 1 : 0,
+  });
+  const add = (a: Score, b: Score) => ((a.wins += b.wins), (a.draws += b.draws), (a.losses += b.losses), (a.unknown += b.unknown));
+  const zero = (): Score => ({ wins: 0, draws: 0, losses: 0, unknown: 0 });
+  const color = (white: boolean): ColorReport => {
+    const games = mine.filter((g) => (g.white === name) === white);
+    const c: ColorReport = { games: games.length, score: zero(), averageOpponentElo: 0, classical: 0, rapid: 0, blitz: 0, openings: [], opponents: [], strongest: [] };
+    const ecos = new Map<string, ReportOpening>();
+    const opps = new Map<string, ReportOpponent>();
+    let eloSum = 0, eloN = 0;
+    for (const g of games) {
+      const s = scoreOf(g, white);
+      add(c.score, s);
+      c[g.cadence]++;
+      const oppElo = white ? g.blackElo : g.whiteElo;
+      if (oppElo) (eloSum += oppElo), eloN++;
+      if (g.eco) {
+        const o = ecos.get(g.eco) ?? { eco: ecoNum(g.eco), code: g.eco, name: g.opening, moves: "e4 e5 Nf3 Nc6 Bb5", games: 0, score: zero() };
+        ecos.set(g.eco, o);
+        o.games++;
+        add(o.score, s);
+      }
+      const opp = white ? g.black : g.white;
+      const o = opps.get(opp) ?? { name: opp, maxElo: oppElo, games: 0, rapid: 0, blitz: 0, score: zero() };
+      opps.set(opp, o);
+      o.games++;
+      o.maxElo = Math.max(o.maxElo, oppElo);
+      if (g.cadence === "rapid") o.rapid++;
+      if (g.cadence === "blitz") o.blitz++;
+      add(o.score, s);
+    }
+    c.averageOpponentElo = eloN ? Math.floor(eloSum / eloN) : 0;
+    c.openings = [...ecos.values()].sort((a, b) => b.games - a.games || a.eco - b.eco).slice(0, 15);
+    c.opponents = [...opps.values()].sort((a, b) => b.games - a.games || a.name.localeCompare(b.name)).slice(0, 15);
+    c.strongest = games
+      .filter((g) => (white ? g.blackElo : g.whiteElo) > 0)
+      .sort((a, b) => (white ? b.blackElo - a.blackElo : b.whiteElo - a.whiteElo) || b.date.localeCompare(a.date))
+      .slice(0, 10)
+      .map((g) => ({ id: g.id, white: g.white, black: g.black, whiteElo: g.whiteElo, blackElo: g.blackElo, result: g.result, date: g.date, event: g.event, eco: ecoNum(g.eco), code: g.eco, opening: g.opening }));
+    return c;
+  };
+  const years = mine.map((g) => Number(g.date.slice(0, 4))).filter((y) => y > 0);
+  return {
+    name,
+    maxElo: Math.max(0, ...mine.map((g) => (g.white === name ? g.whiteElo : g.blackElo))),
+    firstYear: years.length ? Math.min(...years) : 0,
+    lastYear: years.length ? Math.max(...years) : 0,
+    white: color(true),
+    black: color(false),
   };
 }
 

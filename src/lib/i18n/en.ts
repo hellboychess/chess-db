@@ -20,6 +20,7 @@ import { backend } from "./en/backend";
 import { backend_commands } from "./en/backend-commands";
 import { backend_storage } from "./en/backend-storage";
 import { backend_parser } from "./en/backend-parser";
+import { report } from "./en/report";
 
 export const en: Catalog = {
   ...common,
@@ -38,4 +39,5 @@ export const en: Catalog = {
   ...backend_commands,
   ...backend_storage,
   ...backend_parser,
+  ...report,
 };

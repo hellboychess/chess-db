@@ -16,8 +16,10 @@
     onselect?: (player: PlayerRow) => void;
     /** Entrée ou double-clic sur un joueur. */
     onopen?: (player: PlayerRow) => void;
+    /** Clic droit ou touche Menu sur un joueur (il est d'abord sélectionné). */
+    onmenu?: (x: number, y: number, player: PlayerRow) => void;
   };
-  let { base, rowHeight = 22, onselect, onopen }: Props = $props();
+  let { base, rowHeight = 22, onselect, onopen, onmenu }: Props = $props();
 
   const uid = $props.id();
   const BLOCK = 200;
@@ -147,8 +149,27 @@
     else if (top + rowHeight > offsetY + viewH) setOffset(top + rowHeight - viewH);
   }
 
+  /** Clic droit sur la ligne `i` : elle devient la sélection, puis le menu s'ouvre. */
+  function rowMenu(e: MouseEvent, i: number) {
+    const p = row(i);
+    if (!onmenu || !p) return;
+    e.preventDefault();
+    select(i);
+    grid.focus({ preventScroll: true });
+    onmenu(e.clientX, e.clientY, p);
+  }
+
   function onKeydown(e: KeyboardEvent) {
     if ((e.target as HTMLElement).closest("input, button")) return;
+    if (onmenu && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
+      const p = selectedRow;
+      if (!p) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const box = document.getElementById(`${uid}-p${selected}`)?.getBoundingClientRect() ?? grid.getBoundingClientRect();
+      onmenu(box.left + 24, box.bottom, p);
+      return;
+    }
     const page = Math.max(1, Math.floor(viewH / rowHeight) - 1);
     const moves: Record<string, () => void> = {
       ArrowDown: () => select(selected + 1),
@@ -254,6 +275,7 @@
             style:transform="translateY({i * rowHeight}px)"
             onclick={() => (select(i), grid.focus({ preventScroll: true }))}
             ondblclick={() => p && onopen?.(p)}
+            oncontextmenu={(e) => rowMenu(e, i)}
           >
             {#if p}
               <div role="gridcell" class="cell name">{p.name}</div>

@@ -180,6 +180,8 @@ pub fn run() {
             commands::read_sound_file,
             commands::get_players,
             commands::get_player,
+            commands::get_player_report,
+            commands::save_report,
             commands::get_tournaments,
             commands::clipboard_base_path,
             commands::fill_clipboard_base,

@@ -112,4 +112,7 @@ export const backend_commands = {
   "backend.cmd.prepInterrupted": "Preparation interrupted: {error}",
   "backend.cmd.linkInvalid": "Unrecognised link: {url}",
   "backend.cmd.linkGameNotFound": "Game no. {id} does not exist in “{path}”.",
+  "backend.cmd.reportBadName": "Invalid report name.",
+  "backend.cmd.reportWriteFailed": "Unable to write the report “{path}”: {error}",
+  "backend.cmd.reportOpenFailed": "The report “{path}” has been saved, but the browser could not open it: {error}",
 } as const satisfies Translation<typeof fr>;

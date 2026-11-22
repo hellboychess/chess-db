@@ -355,6 +355,69 @@ export type PlayerDetail = {
   events: PlayerEvent[];
 };
 
+// --- Rapport sur un joueur (commande get_player_report, document écrit par $lib/report) ---
+
+export type ReportOpening = {
+  /** 1..=500 (filtre ecoMin / ecoMax). */
+  eco: number;
+  code: string;
+  /** Nom lichess anglais de l'ouverture reconnue la plus fréquente ; vide sans index des positions. */
+  name: string;
+  /** Coups de cette ouverture, en SAN anglaise : « e4 e5 Nf3 Nc6 Bb5 ». */
+  moves: string;
+  games: number;
+  score: Score;
+};
+
+export type ReportOpponent = {
+  name: string;
+  /** Elo le plus haut dans la base (0 : inconnu). */
+  maxElo: number;
+  games: number;
+  rapid: number;
+  blitz: number;
+  score: Score;
+};
+
+export type ReportGame = {
+  id: number;
+  white: string;
+  black: string;
+  whiteElo: number;
+  blackElo: number;
+  /** `1-0`, `0-1`, `1/2-1/2`, `*`. */
+  result: string;
+  /** `AAAA.MM.JJ`, avec `?` pour l'inconnu. */
+  date: string;
+  event: string;
+  eco: number;
+  code: string;
+  /** Nom lichess anglais (vide si aucune ouverture reconnue). */
+  opening: string;
+};
+
+export type ColorReport = {
+  games: number;
+  score: Score;
+  /** 0 : aucun Elo adverse connu. */
+  averageOpponentElo: number;
+  classical: number;
+  rapid: number;
+  blitz: number;
+  openings: ReportOpening[];
+  opponents: ReportOpponent[];
+  strongest: ReportGame[];
+};
+
+export type PlayerProfile = {
+  name: string;
+  maxElo: number;
+  firstYear: number;
+  lastYear: number;
+  white: ColorReport;
+  black: ColorReport;
+};
+
 // --- Tournois (onglet Tournois de la fenêtre Base) ---
 
 /**

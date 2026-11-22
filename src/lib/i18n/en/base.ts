@@ -266,4 +266,11 @@ export const base = {
   "base.help.closeWindow": "Close window",
   "base.help.menus": "Menus",
   "base.help.windows": "Next and previous program window",
+  "base.ctx.showWhite": "Show games with White",
+  "base.ctx.showBlack": "Show games with Black",
+  "base.ctx.report": "Player report",
+  "base.ctx.reportOn": "Report on “{name}”",
+  "base.status.report": "Report on {name}…",
+  "base.flash.reportSaved": "Report saved: {file}",
+  "base.alert.reportFailed": "Report failed",
 } as const satisfies Translation<typeof fr>;

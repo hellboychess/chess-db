@@ -111,4 +111,7 @@ export const backend_commands = {
   "backend.cmd.prepInterrupted": "Préparation interrompue : {error}",
   "backend.cmd.linkInvalid": "Lien non reconnu : {url}",
   "backend.cmd.linkGameNotFound": "La partie n° {id} n'existe pas dans « {path} ».",
+  "backend.cmd.reportBadName": "Nom de rapport invalide.",
+  "backend.cmd.reportWriteFailed": "Impossible d'écrire le rapport « {path} » : {error}",
+  "backend.cmd.reportOpenFailed": "Le rapport « {path} » est enregistré, mais le navigateur n'a pas pu l'ouvrir : {error}",
 } as const satisfies Section<"backend.cmd">;

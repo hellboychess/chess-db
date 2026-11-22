@@ -82,6 +82,7 @@
   import { onPositionSearch, takePositionSearch } from "$lib/positionSearch";
   import SearchDialog from "$lib/components/search/SearchDialog.svelte";
   import { describe, isFiltered, rememberSearch, withoutFilters, type SearchCriteria } from "$lib/search";
+  import { writePlayerReport } from "$lib/report";
   import { fmt, t, tParts, type PlainKey } from "$lib/i18n/index.svelte";
 
   type Tab = "games" | "players" | "tournaments";
@@ -197,6 +198,24 @@
     query = { ...withoutFilters(query), position: null, ...criteria };
     list?.focus();
   }
+  /** Guillemets : nom exact (« Wang, Yu » ne prend pas « Wang, Yue »). */
+  const exactName = (name: string) => `"${name}"`;
+
+  // --- Rapport sur un joueur (HTML ouvert dans le navigateur) ---
+  async function playerReport(player: { id: number } | { name: string }, name: string) {
+    if (!base || busy) return;
+    task = t("base.status.report", { name });
+    try {
+      const path = await writePlayerReport(base, info?.name ?? "", player);
+      say(t("base.flash.reportSaved", { file: path.split(/[\\/]/).pop() ?? path }));
+    } catch (e) {
+      alert(t("base.alert.reportFailed"), e);
+    } finally {
+      task = "";
+    }
+  }
+  let playerMenu = $state<{ x: number; y: number; row: PlayerRow } | null>(null);
+
   // --- Recherche multi-critères ---
   let searchOpen = $state(false);
   const OUTCOME_LABELS = { win: "base.outcome.win", loss: "base.outcome.loss", draw: "base.outcome.draw" } as const;
@@ -760,6 +779,7 @@
         disabled: busy,
       });
     }
+    const reports: MenuItem[] = [];
     for (const white of [true, false]) {
       const name = white ? target?.header.white : target?.header.black;
       if (target && name && known(name) && (target.column === (white ? "white" : "black") || target.column === null)) {
@@ -768,8 +788,10 @@
           run: () => void sendToClipboard({ kind: "playerOf", game: target.header.id, white }),
           disabled: busy,
         });
+        reports.push({ label: t("base.ctx.reportOn", { name }), run: () => void playerReport({ name }, name), disabled: busy });
       }
     }
+    clip.push(...reports);
     return [
       ...(clip.length ? ([...clip, "separator"] as MenuItem[]) : []),
       { label: t("base.game.open"), shortcut: t("base.key.enter"), run: () => selection && openGame(selection.id), disabled: !selection },
@@ -1187,6 +1209,7 @@
             rowHeight={rowHeight(settings.listDensity)}
             onselect={onSelectPlayer}
             onopen={() => playerPanel?.focusGames()}
+            onmenu={(x, y, row) => (playerMenu = { x, y, row })}
           />
         </div>
         <Splitter
@@ -1407,6 +1430,21 @@
     ]}
     label={t("base.tab.tournaments")}
     onclose={() => (tournamentMenu = null)}
+  />
+{/if}
+{#if playerMenu}
+  {@const row = playerMenu.row}
+  <ContextMenu
+    x={playerMenu.x}
+    y={playerMenu.y}
+    entries={[
+      { label: t("base.ctx.showWhite"), run: () => showGames({ white: exactName(row.name) }) },
+      { label: t("base.ctx.showBlack"), run: () => showGames({ black: exactName(row.name) }) },
+      "separator",
+      { label: t("base.ctx.report"), run: () => void playerReport({ id: row.id }, row.name), disabled: busy },
+    ]}
+    label={t("base.tab.players")}
+    onclose={() => (playerMenu = null)}
   />
 {/if}
 {#if gameMenu}

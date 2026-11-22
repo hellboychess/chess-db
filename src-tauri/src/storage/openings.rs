@@ -41,6 +41,8 @@ pub struct Opening {
     pub name: String,
     /// Nombre de demi-coups de la ligne.
     pub plies: u16,
+    /// Coups de la ligne en SAN anglaise, sans numéros : « e4 e5 Nf3 Nc6 Bb5 ».
+    pub moves: String,
 }
 
 /// Ouverture reconnue d'une partie : numéro de sa ligne dans la table (0 = aucune).
@@ -121,6 +123,7 @@ impl OpeningTable {
             let mut pos = Chess::default();
             let mut plies = 0u16;
             let mut ok = true;
+            let mut line: Vec<&str> = Vec::new();
             for tok in moves.split_whitespace() {
                 if tok.ends_with('.') {
                     continue; // numéro de coup
@@ -129,6 +132,7 @@ impl OpeningTable {
                     Some(m) => {
                         pos.play_unchecked(m);
                         plies += 1;
+                        line.push(tok);
                     }
                     None => {
                         ok = false;
@@ -140,7 +144,7 @@ impl OpeningTable {
                 continue;
             }
             moves_fp = fnv1a(&[&moves_fp.to_le_bytes(), moves.as_bytes()]);
-            openings.push(Opening { eco: fields::parse_eco(eco), name: name.to_owned(), plies });
+            openings.push(Opening { eco: fields::parse_eco(eco), name: name.to_owned(), plies, moves: line.join(" ") });
             max_plies = max_plies.max(plies);
             // Deux lignes qui transposent : la première (la plus générale) garde la position.
             by_hash.entry(hash(&pos)).or_insert(openings.len() as u16);

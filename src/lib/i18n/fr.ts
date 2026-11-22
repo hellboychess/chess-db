@@ -17,6 +17,7 @@ import { backend } from "./fr/backend";
 import { backend_commands } from "./fr/backend-commands";
 import { backend_storage } from "./fr/backend-storage";
 import { backend_parser } from "./fr/backend-parser";
+import { report } from "./fr/report";
 
 export const fr = {
   ...common,
@@ -35,4 +36,5 @@ export const fr = {
   ...backend_commands,
   ...backend_storage,
   ...backend_parser,
+  ...report,
 } as const;

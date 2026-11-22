@@ -268,4 +268,11 @@ export const base = {
   "base.help.closeWindow": "Pencereyi kapat",
   "base.help.menus": "Menüler",
   "base.help.windows": "Programın sonraki ve önceki penceresi",
+  "base.ctx.showWhite": "Beyazla oynadığı oyunları göster",
+  "base.ctx.showBlack": "Siyahla oynadığı oyunları göster",
+  "base.ctx.report": "Oyuncu raporu",
+  "base.ctx.reportOn": "Oyuncu raporu: “{name}”",
+  "base.status.report": "Oyuncu raporu: {name}…",
+  "base.flash.reportSaved": "Rapor kaydedildi: {file}",
+  "base.alert.reportFailed": "Rapor oluşturulamadı",
 } as const satisfies Translation<typeof fr>;

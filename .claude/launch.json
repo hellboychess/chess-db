@@ -21,6 +21,18 @@
         "1421"
       ],
       "port": 1421
+    },
+    {
+      "name": "vite-prod",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "preview",
+        "--",
+        "--port",
+        "4173"
+      ],
+      "port": 4173
     }
   ]
 }

@@ -37,7 +37,7 @@
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["French"],
+        "languages": ["English", "French"],
         "displayLanguageSelector": false,
         "startMenuFolder": "Chess DB",
         "installerIcon": "icons/icon.ico"

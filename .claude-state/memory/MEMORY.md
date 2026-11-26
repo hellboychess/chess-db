@@ -1,0 +1,5 @@
+- [Chess DB : feuille de route](chess-db-roadmap.md) — phases faites, décisions (stockage, UI type ChessBase, multilingue, import en ligne TWIC/lichess/chess.com)
+- [Chess DB : façon de travailler](chess-db-workflow.md) — étapes numérotées, commits à sa demande, exe debug dépend de Vite
+- [Chess DB : captures d'écran](chess-db-captures.md) — piloter la version installée par CDP (WebView2), précautions, dossier Drive des captures
+- [Chess DB : installateur vers Google Drive](chess-db-installer-drive.md) — à chaque setup reconstruit : changelog + fiche fonctionnalités (fr, tr) + envoi dans « partage », anciens à la corbeille
+- [Chess DB : vidéo de présentation](chess-db-promo-video.md) — projet promo/ (Remotion), choix validés, comment recapturer et refaire les rendus

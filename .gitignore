@@ -9,7 +9,7 @@ node_modules
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 
-# Donn�es de test volumineuses
+# Données de test volumineuses
 /testdata/
 
 # Plugins Claude installés localement (hors projet)
@@ -17,3 +17,8 @@ vite.config.ts.timestamp-*
 
 # Bases PGN d'exemple fournies localement (volumineuses)
 /bases exemple/
+
+# Project Architect 3.0
+.run/
+__pycache__/
+.claude-state/journal/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/

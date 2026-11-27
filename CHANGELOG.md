@@ -5,6 +5,11 @@ Les nouveautés les plus récentes sont en haut. Pour mettre à jour, fermez Che
 puis lancez le nouveau programme d'installation : vos bases et vos réglages sont
 conservés.
 
+## 28 novembre 2026
+
+**Une icône bien à Chess DB**
+- Chess DB a maintenant sa propre icône (fenêtre, barre des tâches, raccourci, installateur).
+
 ## 22 novembre 2026 (suite)
 
 **Heumas : la saisie assistée, comme dans ChessBase**

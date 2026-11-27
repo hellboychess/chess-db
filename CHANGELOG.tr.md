@@ -3,6 +3,11 @@
 Windows için bir satranç partisi veritabanı programı; ChessBase ile lichess arasında bir yerde konumlanır.
 En yeni değişiklikler en üstte. Güncellemek için Chess DB'yi kapatın, ardından yeni kurulum programını çalıştırın: veritabanlarınız ve ayarlarınız korunur.
 
+## 28 Kasım 2026
+
+**Chess DB'nin kendi simgesi**
+- Chess DB artık kendi simgesine sahip (pencere, görev çubuğu, kısayol, kurulum programı).
+
 ## 22 Kasım 2026 (devamı)
 
 **Heumas: ChessBase'deki gibi yardımlı giriş**

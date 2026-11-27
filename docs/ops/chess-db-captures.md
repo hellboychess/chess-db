@@ -1,12 +1,4 @@
----
-name: chess-db-captures
-description: Comment capturer la version installée de Chess DB (WebView2 piloté par CDP) et où sont les captures (dépôt + Drive)
-metadata:
-  node_type: memory
-  type: reference
-  originSessionId: efe9062a-ee95-4536-a47e-0780f1c02de1
-  modified: 2026-11-22T22:28:47.438Z
----
+# chess-db-captures
 
 Captures faites le 22 novembre 2026 : 25 PNG + 2 vidéos MP4 dans `C:\chess-db\captures` (non commité) et dans le Drive, dossier « Chess DB - Captures d'écran » (id `1Woz_nGn7_xYcZuGhAyO0HzS5OvV9FapH`) à l'intérieur de « partage ».
 

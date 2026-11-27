@@ -1,3 +1,88 @@
+## chess-db-workflow
+
+---
+name: chess-db-workflow
+description: "Comment l'utilisateur fait avancer Chess DB — étapes numérotées, commit à sa demande, réponses en français"
+metadata:
+  node_type: memory
+  type: feedback
+  originSessionId: cd7723c7-1d84-4c35-b759-b4f2588711fb
+  modified: 2026-11-22T10:13:44.614Z
+---
+
+L'utilisateur avance étape par étape (« Passons à l'étape N ») puis demande lui-même le commit (« Validez les modifications… »). Messages de commit en français, titre « Étape N : … ». Tout l'échange est en français.
+
+Il lance `src-tauri/target/debug/chess-db.exe`, qui dépend du serveur Vite (port 1420) : penser à le lui rappeler, et ne pas confondre les maquettes de la page /design (ex. barre « Import de twic.pgn 62 % ») avec l'état réel.
+
+Il ne connaît pas le jargon git (« poussé » l'a dérouté). Le dépôt n'a aucun dépôt distant (pas de GitHub) : ne plus écrire « rien n'a été poussé » ; dire simplement « commit enregistré » et expliquer les termes git en mots simples si besoin.
+
+**Why:** il s'est cru bloqué sur un faux import, et a été dérouté par une « étape 9 » inexistante.
+**How to apply:** coller à la numérotation du plan, signaler clairement ce qui est maquette ou fictif. Voir [[chess-db-roadmap]].
+
+## chess-db-installer-drive
+
+---
+name: chess-db-installer-drive
+description: "À chaque reconstruction de l'installateur Chess DB : mettre à jour changelog + fiche des fonctionnalités (fr et tr), envoyer setup + 4 Google Docs dans le dossier Google Drive « partage » en remplaçant les anciens"
+metadata:
+  node_type: memory
+  type: feedback
+  originSessionId: fd680507-2fe3-4a5d-a80f-7caec41b6b96
+  modified: 2026-11-22T09:59:42.164Z
+---
+
+Demande de Pierre (22 novembre 2026) : à CHAQUE reconstruction de l'installateur (`npx tauri build` → `src-tauri/target/release/bundle/nsis/Chess DB_0.1.0_x64-setup.exe`), le copier dans son Google Drive, dossier « partage » (id `1FozT5XAuT1-u83m0i4iTBmvvE1RrFYPg`, partagé par lien avec ses amis), en remplaçant le setup précédent, avec un changelog récapitulatif.
+
+**Why:** il distribue le programme à des amis (dont un ami turc) par ce dossier ; ils doivent toujours y trouver la dernière version et ce qui a changé.
+
+**How to apply:**
+1. Mettre à jour les 4 documents de la racine du dépôt, pour des utilisateurs, chaque promesse vérifiée dans le code, puis les commiter : `CHANGELOG.md` (nouveautés, plus récent en haut, entrées datées), `FONCTIONNALITES.md` (fiche de toutes les fonctionnalités, à compléter quand une fonction arrive), et leurs versions turques `CHANGELOG.tr.md` / `FONCTIONNALITES.tr.md` pour l'ami turc de Pierre (demande du 22 novembre ; traduction par sous-agent haiku avec les termes EXACTS du catalogue src/lib/i18n/tr, relue par Opus : en turc, les noms d'ouvertures restent en anglais ; commentaire d'analyse « Hata. En iyi hamle Nc3 idi. »).
+2. Pas de Google Drive pour ordinateur sur ce PC : passer par le connecteur Google Drive. `create_file` avec `base64Content` = référence `sha256:<hash>:C:/chess-db/...` (setup : `contentMimeType` application/x-msdownload, `disableConversionToGoogleType` true ; documents : text/markdown SANS désactiver la conversion → Google Docs avec titres et listes : « Chess DB - Nouveautés », « Chess DB - Fonctionnalités », « Chess DB - Yenilikler (Türkçe) », « Chess DB - Özellikler (Türkçe) »).
+3. Le connecteur ne remplace pas le contenu d'un fichier : envoyer le nouveau d'abord, puis `trash_file` sur l'ancien setup et les anciennes versions des 4 Google Docs (corbeille, récupérable 30 jours), puis lister le dossier pour vérifier.
+4. Chaque envoi crée un nouvel identifiant : un lien direct vers l'ancien fichier ne marche plus, le lien du dossier oui.
+
+Voir aussi [[chess-db-workflow]], [[chess-db-roadmap]].
+
+## chess-db-captures
+
+---
+name: chess-db-captures
+description: Comment capturer la version installée de Chess DB (WebView2 piloté par CDP) et où sont les captures (dépôt + Drive)
+metadata:
+  node_type: memory
+  type: reference
+  originSessionId: efe9062a-ee95-4536-a47e-0780f1c02de1
+  modified: 2026-11-22T22:28:47.438Z
+---
+
+Captures faites le 22 novembre 2026 : 25 PNG + 2 vidéos MP4 dans `C:\chess-db\captures` (non commité) et dans le Drive, dossier « Chess DB - Captures d'écran » (id `1Woz_nGn7_xYcZuGhAyO0HzS5OvV9FapH`) à l'intérieur de « partage ».
+
+Méthode qui marche (pas d'outil computer-use sur ce PC) : lancer `%LOCALAPPDATA%\Chess DB\chess-db.exe` avec la variable `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` (l'app doit être fermée avant), puis piloter chaque fenêtre (Accueil `/`, Base `/base`, Partie `/game`) par CDP depuis Node 24 (WebSocket intégré) : Page.captureScreenshot, Input.dispatchMouseEvent/KeyEvent, Page.startScreencast + ffmpeg pour les vidéos (injecter un faux curseur, sinon la souris est invisible).
+
+**Précautions :** sauvegarder puis restaurer `%APPDATA%\com.chessdb.app\windows.json` (le redimensionnement change les tailles mémorisées) ; remettre langue/thème ; fermer les parties avec « Ne pas enregistrer » ; l'analyse complète d'une partie d'une base s'enregistre automatiquement dans la base, donc la faire sur une copie collée hors base (Ctrl+C puis Ctrl+V dans une nouvelle partie).
+
+Voir [[chess-db-installer-drive]], [[chess-db-workflow]].
+
+## chess-db-promo-video
+
+---
+name: chess-db-promo-video
+description: "Vidéo de présentation Chess DB (video-shotcraft, nov. 2026) — où sont le projet, les choix validés et comment refaire les rendus"
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: 7c54e5be-a00a-4969-b047-24a3bdd0e0fe
+  modified: 2026-11-22T23:35:57.232Z
+---
+
+Pierre a fait réaliser une vidéo de présentation (43,6 s, FR et TR, avec/sans musique) en mode « création à deux » du plugin video-shotcraft, le 22–23 novembre 2026. Tout est dans `promo/` : `SPEC.md` (choix validés : style A « Salle d'analyse », 9 plans, musique Tech House calée au temps, écarts § 8), `video/` (projet Remotion ; rendus dans `video/out/final/`), `capture/tool.mjs` (pilote la version release via WebView2 `--remote-debugging-port=9222`, renomme « Mega Database 2026 » en « Base de maîtres » dans le DOM avant chaque capture).
+
+**Why:** la vidéo sert à faire connaître le logiciel aux amis de Pierre (dossier Drive « partage »).
+
+**How to apply:** pour la refaire après une évolution du logiciel, recapturer avec `capture/tool.mjs` (sans jamais écrire dans la base : l'analyse se lance sur une copie hors base), puis `npx remotion render src/index.ts ChessDbPromo|ChessDbPromoTR … [--props=props-nobgm.json]` dans `promo/video`. L'atelier workbench du plugin ne s'ouvre pas sur ce PC (liens symboliques Windows refusés). Voir [[chess-db-roadmap]], [[chess-db-workflow]].
+
+## chess-db-roadmap
+
 ---
 name: chess-db-roadmap
 description: "Chess DB (Tauri+Svelte) — état des phases, décisions de l'utilisateur pour la suite (phase 3, stockage, design)"

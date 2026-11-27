@@ -1,12 +1,4 @@
----
-name: chess-db-installer-drive
-description: "À chaque reconstruction de l'installateur Chess DB : mettre à jour changelog + fiche des fonctionnalités (fr et tr), envoyer setup + 4 Google Docs dans le dossier Google Drive « partage » en remplaçant les anciens"
-metadata:
-  node_type: memory
-  type: feedback
-  originSessionId: fd680507-2fe3-4a5d-a80f-7caec41b6b96
-  modified: 2026-11-22T09:59:42.164Z
----
+# chess-db-installer-drive
 
 Demande de Pierre (22 novembre 2026) : à CHAQUE reconstruction de l'installateur (`npx tauri build` → `src-tauri/target/release/bundle/nsis/Chess DB_0.1.0_x64-setup.exe`), le copier dans son Google Drive, dossier « partage » (id `1FozT5XAuT1-u83m0i4iTBmvvE1RrFYPg`, partagé par lien avec ses amis), en remplaçant le setup précédent, avec un changelog récapitulatif.
 

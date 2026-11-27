@@ -10,9 +10,13 @@ chess-db — Chess DB : base de parties d'échecs de bureau (Tauri + SvelteKit),
 rules `rules/INDEX.md`; techniques `cookbook/INDEX.md`; ops detail `docs/ops/INDEX.md`.
 
 ## Developer <!-- roles: claude planner review auditor curator -->
-Who: <!-- TODO DEVELOPER_NAME: no source found -->. Experience: <!-- TODO DEVELOPER_EXPERIENCE: no source found -->. Domain: <!-- TODO DEVELOPER_DOMAIN: no source found -->.
-Preferences: recommendations, not questions. Plain-English recaps at phase end. A notification
-whenever anything waits on them. Autonomy: <!-- TODO AUTONOMY_POSTURE: no source found -->. Notification channel: <!-- TODO NOTIFY_CHANNEL: no source found -->.
+Who: Pierre, French-speaking chess player, ChessBase and lichess user; not a git user. Domain: chess databases.
+Vision: "un hybride entre ChessBase et lichess", his ultimate tool to work on the game; shared with friends (one Turkish).
+Preferences: recommendations, not questions. Every exchange with him in French; recaps in plain French. A notification
+whenever anything waits on him. Explain git terms in plain words; there is no remote: say "commit enregistré", never "poussé".
+Say clearly what is a mock-up (the `/design` page) or preview-only vs. tried in the real exe; he tries each batch in the exe.
+Rebuild the standalone exe after each batch (`npx tauri build --no-bundle`), he asks every time; remind him that
+`target/debug/chess-db.exe` needs his Vite (port 1420) running, and to close the exe before a rebuild.
 The developer pushes; agents never do. They ratify rules at the next plan approval.
 
 ## Tools <!-- roles: expert coder planner review auditor curator -->
@@ -33,17 +37,20 @@ PY = C:/Users/user/AppData/Local/Programs/Python/Python314/python.exe
 | commit_task | `bash tools/commit_task.sh` | the only commit path; explicit paths, no trailers, never pushes |
 | run | `bash tools/run.sh` | any command that may print >40 lines |
 | curate | `PY tools/curate.py` | `memory --route\|--reindex`, `rules --reseed\|--demote`, `cookbook --demote`, `claude-md\|card --refresh`, `living-docs --entry`, `how-we-work --retire`; `--dry-run` first |
-| <!-- TODO PROJECT_TOOL: no source found --> | `<!-- TODO PROJECT_TOOL_COMMAND: no source found -->` | <!-- TODO PROJECT_TOOL_PURPOSE: no source found --> |
+| nomenclature | `python -I src-tauri/data/openings/nomenclature.py export\|import <csv>` | the developer's opening-name translations <-> `noms-ouvertures-lichess.csv` (rule L2) |
+| check:i18n | `npm run check:i18n [-- <lang> <section>]` | catalogue check: keys, params, plurals, French traces |
+| benches | `cd src-tauri && cargo run --release --example <name>` | `examples/*_bench.rs` measures; writing ones on a copy (rule L7) |
 
 ## Skills <!-- roles: expert planner -->
 <!-- one line per captured workflow; the SKILL.md is the canonical text -->
-- <!-- TODO SKILL_NAME: no source found --> — <what it automates, when to invoke it>
+- (none yet)
 
 ## Paths <!-- roles: claude expert coder planner review auditor curator -->
-- Oracles (the ground truth X3 names): <!-- TODO ORACLES: no source found -->
-- Data: <!-- TODO DATA_PATHS: no source found -->
-- Generated (never hand-edited, H1): <!-- TODO GENERATED_PATHS: no source found -->
-- Hand-edited: <!-- TODO HAND_EDITED_PATHS: no source found -->
+- Oracles: PGN round-trip (`examples/roundtrip.rs`, export CRC identical), the Rust tests, the developer's trial in the exe.
+- Data: `testdata/` (twic_10k.pgn, db500k), `src-tauri/data/openings/` (lichess.tsv, lichess_<lang>.tsv); user bases
+  `%APPDATA%\com.chessdb.app\databases`, `Documents\Chess DB\Mes bases`; `CHESS_DB_DIR` overrides the data dir.
+- Generated (never hand-edited, H1): `build/`, `src-tauri/target/`, `src-tauri/gen/`, `lichess_<lang>.tsv` (nomenclature.py).
+- Hand-edited by the developer: `noms-ouvertures-lichess.csv` (his translations). User docs: `CHANGELOG*.md`, `FONCTIONNALITES*.md`.
 - Scratch: all of a phase's work in `.run/` goes under `.run/<phase>/` (gitignored; never the system temp), nowhere
   else in `.run/`. It is a temp folder only, never a home for long-term content: what the project needs lives in its
   proper place in the repo, and nothing tracked points into `.run/`. A tool or coder deletes the copies it made
@@ -54,21 +61,25 @@ PY = C:/Users/user/AppData/Local/Programs/Python/Python314/python.exe
   a message naming the command that rebuilds it; it never skips a check quietly.
 
 ## Build / run / test <!-- roles: claude expert coder planner review auditor curator -->
-- Build: `npm run build`
-- Run: `<!-- TODO RUN_COMMAND: no source found -->`
-- Test / the gate: `npm test` — green means <!-- TODO GREEN_MEANS: no source found -->
-- Modes: <!-- TODO TEST_MODES: no source found -->
+- Build: `npm run build` (front); exe `npx tauri build --no-bundle` -> `src-tauri/target/release/chess-db.exe`;
+  installer `npx tauri build` -> `bundle/nsis/Chess DB_0.1.0_x64-setup.exe` (then `docs/ops/chess-db-installer-drive.md`).
+- Run: `npm run tauri dev`; agents preview with `.claude/launch.json` `vite-1421` (mock backend) or `vite-prod` (port 4173).
+- Test / the gate: `cd src-tauri && cargo test --lib`, `npm run check`, `npm run check:i18n` — green means all three pass
+  (149 Rust tests at the 2026-11-22 merge). The preview runs no Rust: say what was not tried in the exe.
 Long gates go through `tools/run.sh` with a raised timeout, never a poll loop.
 
 ## Conventions & house style <!-- roles: claude expert coder planner review auditor curator -->
-- <!-- TODO PROJECT_CONVENTION: no source found -->
+- Commit messages in French, `type: description` (feat, fix, docs, style, chore), one commit per task, tests green.
+- Code comments, docs and the reference UI text in French; i18n catalogues per rule L5.
+- A shipped feature updates `FONCTIONNALITES.md` + `CHANGELOG.md` and their `.tr.md`, each promise checked in the code.
 <!-- project-specific only; the general house style is in the project-architect skill -->
 
 ## Environment <!-- roles: claude expert coder planner review auditor curator -->
 - OS / shells: Windows / bash, powershell
 - Python: C:/Users/user/AppData/Local/Programs/Python/Python314/python.exe (3.14.7)
-- Pins: <!-- TODO PINS_SUMMARY: no source found --> — detail in `docs/ops/INDEX.md`
-- Harness gotchas that bite here: <!-- TODO HARNESS_GOTCHAS: no source found -->
+- Pins: Node 24 (runs `scripts/*.ts` directly), cargo 1.100, Tauri 2, Svelte 5 — detail in `docs/ops/INDEX.md`
+- Engines: the developer's Stockfish and Lc0 under `Documents\ChessBase\`. No Google Drive client: Drive via the connector.
+- Harness gotchas that bite here: cookbook C0003 (Git Bash `$` in paths), C0004 (WebView2, single instance, ports).
 
 ## Docs map <!-- roles: expert coder planner review auditor curator -->
 - `docs/ops/INDEX.md` — setup, env, pins, per-topic ops notes
@@ -79,4 +90,8 @@ Long gates go through `tools/run.sh` with a raised timeout, never a poll loop.
 - `docs/retired/` — everything moved out of the load order
 
 ## Living docs <!-- roles: claude expert planner curator -->
-- (none yet: `doc`: what it answers; when to update it)
+- `README.md`: setup, run commands, backend layout and storage format 2; update when a command, module or file format changes
+- `FONCTIONNALITES.md` (+ `.tr.md`): what the program does, for users; update in the same change as a shipped feature
+- `CHANGELOG.md` (+ `.tr.md`): dated user-facing news, newest first; update at each installer rebuild
+- `src/lib/i18n/README.md`: i18n conventions and fr/en/tr glossaries; update when a convention or term changes
+- `promo/SPEC.md`: validated choices of the promo video; update when the video is redone

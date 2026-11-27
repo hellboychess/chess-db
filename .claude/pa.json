@@ -54,7 +54,10 @@
   "bench": {
     "window_max_pct": 80
   },
-  "external": {"remind": true},
+  "external": {
+    "remind": true
+  },
   "migrated": "3.2",
-  "memory_routed": "3.33.1"
+  "memory_routed": "3.33.1",
+  "intake": "done"
 }

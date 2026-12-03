@@ -7,3 +7,4 @@ T4 | done | diagrams: automatic choice and the manual "Diagramme" marker | - | t
 T5 | done | print command, dialog and entry points | - | tasks/T5.md | logs/T5.md | R1.1-002,R1.1-003
 T8 | done | cap the engine Hash to the machine's memory and show the engine's error message | - | tasks/T8.md | logs/T8.md | R1.1-008
 T9 | done | diagram SVG from the Merida pieces in Pierre's style | - | tasks/T9.md | logs/T9.md | R1.1-008
+T10 | done | remove Typst, print the book as HTML in the skill's layout | - | tasks/T10.md | logs/T10.md | R1.1-001,R1.1-005,R1.1-007,R1.1-008

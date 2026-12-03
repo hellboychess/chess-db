@@ -1184,8 +1184,8 @@ fn print_core(
 
 /// Imprime des parties en PDF dans `path`, l'ouvre et renvoie son chemin. Source : `pgn` (texte
 /// collé) ou les parties choisies de `base` (`selection` absent : toute la base sans les parties
-/// supprimées). Avec `pgn`, `base` + `game` désignent la partie de la base dont l'analyse enregistrée
-/// sert aux diagrammes si ses coups sont ceux de la partie collée. `title` : page de titre (avec `subtitle`) ; plusieurs parties en ont toujours une.
+/// supprimées). Diagrammes : les seuls coups marqués `[#]` (T14). `game` : la partie de la base d'où
+/// vient le texte collé (servait à l'analyse enregistrée, débranchée, voir `print::diagrams::choose`). `title` : page de titre (avec `subtitle`) ; plusieurs parties en ont toujours une.
 /// Avancement : évènements `print-progress`.
 #[tauri::command]
 pub async fn print_games(
@@ -1221,15 +1221,7 @@ pub async fn print_games(
                 parsed.len(),
                 |i| {
                     let g = Game::from_parsed(&parsed[i]).map_err(|e| crate::msg!("backend.cmd.gameError", game = i as u64 + 1, error = e.to_string()))?;
-                    let rv = match (&open, game) {
-                        (Some(open), Some(id)) => {
-                            let db = lock_db(open)?;
-                            crate::print::diagrams::review_matching(&db, id, parsed[i].fen.as_deref(), &parsed[i].moves)
-                        }
-                        _ => None,
-                    };
-                    let set = crate::print::diagrams::choose(&g, rv.as_ref().map(|r| r.positions.as_slice()));
-                    Ok(crate::print::book::from_game_with(&g, lang, &set))
+                    Ok(crate::print::book::from_game_with(&g, lang, &crate::print::diagrams::marked(&g)))
                 },
                 title_ref,
                 sub_ref,
@@ -2891,6 +2883,9 @@ mod tests {
         assert_eq!(used.positions.len(), parsed[0].moves.len() + 1);
         assert!(crate::print::diagrams::review_matching(&db, 0, None, &parsed[0].moves[..2]).is_none());
         assert!(crate::print::diagrams::review_matching(&db, 0, Some("8/8/8/8/8/8/8/K1k5 w - - 0 1"), &parsed[0].moves).is_none());
+        // T14 : partie analysée, aucun coup marqué : aucun diagramme imprimé.
+        let b = crate::print::diagrams::book_for(&db, 0, i18n::Lang::Fr).unwrap();
+        assert!(!b.items.iter().any(|i| matches!(i, crate::print::book::Item::Diagram { .. })));
         drop(db);
         drop(base);
         let _ = std::fs::remove_dir_all(dir.join("base"));

@@ -1,7 +1,6 @@
-//! Choix des diagrammes d'un livre : coups marqués `[#]` (toujours), puis, si la partie a une analyse
-//! enregistrée, 4 à 7 coups aux plus grands écarts de `chances` (erreurs et gaffes d'abord, à 4 demi-coups
-//! au moins l'un de l'autre ; un coup déjà marqué n'est pas repris). Rien d'autre : ni position finale ni
-//! diagramme sans analyse (demande de Pierre, T14). Les indices sont ceux des nœuds de la ligne principale.
+//! Diagrammes d'un livre : les seuls coups de la ligne principale marqués `[#]` (`marked`), avec ou sans
+//! analyse enregistrée (décision de Pierre, T14). Les indices sont ceux des nœuds de la ligne principale.
+//! `choose` et `review_matching` (choix d'après l'analyse) restent, débranchés : voir leur en-tête.
 
 use std::collections::BTreeSet;
 
@@ -33,7 +32,14 @@ pub fn marked(g: &Game) -> BTreeSet<usize> {
         .collect()
 }
 
+// DISABLED: diagrammes choisis par l'analyse — 2026-12-03 / phase 1.1 T14
+// Original intent: pour une partie analysée, 4 à 7 diagrammes aux erreurs et plus grands écarts de `chances`.
+// Why disabled: essai de Pierre (T14) : 4 diagrammes marqués, une dizaine imprimés, invisibles dans la
+//   notation ; il veut ses seuls marqueurs `[#]` (« aucun diagramme d'analyse »).
+// Re-enable if: Pierre demande que l'analyse propose des diagrammes (de préférence en posant des `[#]`
+//   visibles à l'ajout des annotations, sans doubler un coup déjà marqué).
 /// Les nœuds à illustrer. `review[i]` est la position après `i` demi-coups.
+#[allow(dead_code)]
 pub fn choose(g: &Game, review: Option<&[PositionReview]>) -> BTreeSet<usize> {
     let line = main_nodes(g);
     let mut set = marked(g);
@@ -71,22 +77,16 @@ pub fn choose(g: &Game, review: Option<&[PositionReview]>) -> BTreeSet<usize> {
     set
 }
 
-/// Le livre d'une partie de la base : diagrammes choisis d'après son analyse enregistrée (si elle
-/// correspond encore aux coups), sinon marqués seulement.
+/// Le livre d'une partie de la base : diagrammes aux seuls coups marqués `[#]`.
 pub fn book_for(db: &Database, id: u64, lang: Lang) -> Result<Book, String> {
     let g = db.game(id).map_err(|e| e.to_string())?;
-    let rv = stored_review(db, id);
-    let set = choose(&g, rv.as_ref().map(|r| r.positions.as_slice()));
-    Ok(book::from_game_with(&g, lang, &set))
-}
-
-fn stored_review(db: &Database, id: u64) -> Option<review::Review> {
-    let (fen, codes) = db.main_line(id).ok()?;
-    review_matching(db, id, fen.as_deref(), &codes)
+    Ok(book::from_game_with(&g, lang, &marked(&g)))
 }
 
 /// L'analyse enregistrée de la partie `id` si son empreinte est celle de la ligne `fen` + `codes`
 /// (la partie de la base, ou une partie collée dont les coups sont les mêmes), sinon `None`.
+/// DISABLED avec `choose` (voir son en-tête).
+#[allow(dead_code)]
 pub fn review_matching(db: &Database, id: u64, fen: Option<&str>, codes: &[u8]) -> Option<review::Review> {
     let a = db.analysis(id).ok()??;
     if review::fingerprint(fen, codes) != a.fingerprint {

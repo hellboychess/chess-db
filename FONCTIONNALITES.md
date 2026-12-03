@@ -194,6 +194,40 @@ raccourcis clavier de la fenêtre.
 - Profils d'analyse **Rapide**, **Équilibrée** et **Profonde**, ou temps fixe par coup.
 - Export PGN avec les évaluations ([%eval], lu par lichess).
 
+## Intelligence artificielle
+
+**Paramètres › Intelligence artificielle** : la liste des fournisseurs d'IA et celui qui est actif.
+
+- **Fournisseurs proposés** : Anthropic, OpenAI, Mistral, OpenRouter, Gemini, « Autre
+  (compatible OpenAI) » (adresse à saisir) et « Claude (abonnement) ». L'adresse de chaque
+  fournisseur est préremplie et modifiable ; vous pouvez en ajouter plusieurs, un seul est actif.
+- **Clé d'API** : collez-la, puis **Enregistrer la clé**. Une fois enregistrée, elle n'est plus
+  affichée (« clé enregistrée » / « aucune clé »). **Supprimer la clé** l'efface ; supprimer un
+  fournisseur efface aussi sa clé.
+- **Où est la clé** : dans le gestionnaire d'identifiants de Windows, jamais dans un fichier. Les
+  réglages des fournisseurs (nom, adresse, modèle, actif) sont dans `ai.json`, sous
+  `%APPDATA%\com.chessdb.app`, et ne contiennent aucune clé. Pour la voir ou l'enlever à la main :
+  Panneau de configuration › Gestionnaire d'identification › Informations d'identification
+  Windows › Informations d'identification génériques ; l'entrée s'appelle
+  `<identifiant du fournisseur>.chess-db` (par exemple `p-18f3a…-0.chess-db`) ; le nom
+  d'utilisateur est l'identifiant du fournisseur, le service est `chess-db`.
+- **Modèle** : la liste est demandée au fournisseur (**Actualiser la liste**). Chaque modèle
+  indique sa taille de contexte en jetons et son prix par million de jetons (entrée / sortie), pris chez
+  le fournisseur quand il le donne, sinon dans une table de prix publics fournie avec le programme.
+  Si on ne connaît pas le prix, c'est écrit « prix inconnu ».
+- **Tester** : pose une question courte au modèle choisi et affiche sa réponse, le modèle réel et la
+  durée, ou la cause de l'échec (clé refusée, adresse injoignable, délai de 60 s dépassé).
+
+**Claude (abonnement)**
+- Utilise le Claude Code que vous avez installé, dans lequel vous êtes connecté : il faut donc
+  l'installer et vous y connecter d'abord. **Vérifier** indique s'il est trouvé, sa version et si
+  vous êtes connecté.
+- Les limites de votre abonnement s'appliquent ; aucune clé d'API n'est utilisée (les variables
+  d'API éventuelles de votre environnement ne lui sont pas transmises). Le modèle se choisit
+  parmi quatre alias : celui de Claude Code, sonnet, opus, haiku.
+- Chess DB ne voit jamais votre connexion : il lance seulement le programme `claude`, lui donne la
+  question, et lit sa réponse. Il ne lit pas le fichier d'identifiants de Claude Code.
+
 ## Paramètres
 
 Langue et noms d'ouvertures, thème, figurines, couleurs des cases, coordonnées,

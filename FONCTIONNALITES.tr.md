@@ -108,6 +108,36 @@ Programın üç tür penceresi vardır: **Ana sayfa** (veritabanlarınızın lis
 - **Hızlı**, **Dengeli** ve **Derin** analiz profilleri ya da hamle başına sabit süre.
 - Değerlendirmeli PGN dışa aktarma ([%eval], lichess tarafından okunur).
 
+## Yapay zekâ
+
+**Ayarlar › Yapay zekâ**: yapay zekâ sağlayıcılarının listesi ve etkin olan.
+
+- **Sunulan sağlayıcılar**: Anthropic, OpenAI, Mistral, OpenRouter, Gemini, "Diğer
+  (OpenAI uyumlu)" (adresi siz yazarsınız) ve "Claude (abonelik)". Her sağlayıcının adresi önceden
+  doldurulur ve değiştirilebilir; birkaç sağlayıcı ekleyebilirsiniz, yalnızca biri etkindir.
+- **API anahtarı**: yapıştırın, sonra **Anahtarı kaydet**. Kaydedildikten sonra bir daha gösterilmez
+  ("anahtar kayıtlı" / "anahtar yok"). **Anahtarı sil** onu siler; bir sağlayıcıyı silmek anahtarını da siler.
+- **Anahtar nerede**: Windows Kimlik Bilgileri Yöneticisi'nde, asla bir dosyada değil. Sağlayıcı
+  ayarları (ad, adres, model, etkin) `%APPDATA%\com.chessdb.app` altındaki `ai.json` dosyasındadır
+  ve hiçbir anahtar içermez. Elle görmek ya da kaldırmak için: Denetim Masası › Kimlik Bilgileri
+  Yöneticisi › Windows Kimlik Bilgileri › Genel Kimlik Bilgileri; kaydın adı
+  `<sağlayıcı kimliği>.chess-db` biçimindedir (örneğin `p-18f3a…-0.chess-db`); kullanıcı adı
+  sağlayıcının kimliği, hizmet `chess-db`'dir.
+- **Model**: liste sağlayıcıdan istenir (**Listeyi yenile**). Her model, belirteç cinsinden bağlam
+  boyutunu ve milyon belirteç başına fiyatını (girdi / çıktı) gösterir; fiyat sağlayıcı
+  verirse ondan, yoksa programla gelen herkese açık fiyat tablosundan alınır. Fiyat bilinmiyorsa
+  "fiyat bilinmiyor" yazar.
+- **Dene**: seçilen modele kısa bir soru sorar ve yanıtını, gerçek modeli ve süreyi ya da başarısızlığın
+  nedenini gösterir (anahtar reddedildi, adrese ulaşılamadı, 60 sn'lik süre aşıldı).
+
+**Claude (abonelik)**
+- Kurduğunuz ve oturum açtığınız Claude Code'u kullanır: önce onu kurup oturum açmanız gerekir.
+  **Denetle** bulunup bulunmadığını, sürümünü ve oturumun açık olup olmadığını gösterir.
+- Aboneliğinizin sınırları geçerlidir; hiçbir API anahtarı kullanılmaz (ortamınızdaki olası API
+  değişkenleri ona aktarılmaz). Model dört takma addan seçilir: Claude Code'unki, sonnet, opus, haiku.
+- Chess DB oturumunuzu asla görmez: yalnızca `claude` programını başlatır, soruyu verir ve yanıtını
+  okur. Claude Code'un kimlik bilgileri dosyasını okumaz.
+
 ## Ayarlar
 
 Dil ve açılış adları, tema, taş simgeleri, kare renkleri, koordinatlar, taşların hızı, tahtadaki işaretler, en iyi hamlenin oku, sağ tık (hamleyi geri alma ya da çizim), Heumas (derinlik, destekli analiz), piyon terfisinin otomatik vezire yapılması, sütun ya da satır halinde notasyon ve yazı tipi, sesler ve ses düzeyi, kompakt ya da ferah liste, referans veritabanı, otomatik pozisyon dizini, PGN dışa aktarmasında değerlendirmeler, yazdırmada diyagram boyutu.

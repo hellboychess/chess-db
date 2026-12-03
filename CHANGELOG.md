@@ -7,6 +7,13 @@ conservés.
 
 ## 3 décembre 2026
 
+**Intelligence artificielle**
+- Nouvelle section **Paramètres › Intelligence artificielle** : fournisseurs Anthropic, OpenAI, Mistral,
+  OpenRouter, Gemini, tout service compatible OpenAI, et **Claude (abonnement)**.
+- Les clés d'API sont gardées dans le gestionnaire d'identifiants de Windows, jamais dans un fichier.
+- Liste des modèles avec contexte et prix par million de jetons (« prix inconnu » sinon), bouton **Tester**.
+- **Claude (abonnement)** utilise votre Claude Code installé et connecté, avec les limites de votre abonnement.
+
 **Imprimer en PDF ou en Word**
 - **Fichier › Imprimer…** dans la fenêtre Partie (modifications non enregistrées comprises) ;
   dans la fenêtre Base, **Fichier** ou **clic droit** sur la sélection : titre et sous-titre, bloc de

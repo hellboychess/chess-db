@@ -5,6 +5,12 @@ En yeni değişiklikler en üstte. Güncellemek için Chess DB'yi kapatın, ard�
 
 ## 3 Aralık 2026
 
+**Yapay zekâ**
+- Yeni **Ayarlar › Yapay zekâ** bölümü: Anthropic, OpenAI, Mistral, OpenRouter, Gemini, OpenAI uyumlu her hizmet ve **Claude (abonelik)** sağlayıcıları.
+- API anahtarları Windows Kimlik Bilgileri Yöneticisi'nde saklanır, asla bir dosyada değil.
+- Bağlam ve milyon belirteç başına fiyatla model listesi (bilinmiyorsa "fiyat bilinmiyor"), **Dene** düğmesi.
+- **Claude (abonelik)**, kurulu ve oturumu açık Claude Code'unuzu, aboneliğinizin sınırlarıyla kullanır.
+
 **PDF ya da Word olarak yazdırmak**
 - Oyun penceresinde **Dosya › Yazdır…** (kaydedilmemiş değişiklikler dahil); Veritabanı penceresinde seçim için **Dosya** ya da **sağ tık**: başlık ve alt başlık, başlık ilk sayfanın üstünde, ardından oyunlar art arda, bir çizgiyle ayrılmış.
 - Biçim kaydetme kutusunda seçilir: **PDF belgeleri** ya da **Word belgeleri** (.docx, düzenlenebilir, EB Garamond yazı tipi gömülü).

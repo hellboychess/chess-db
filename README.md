@@ -27,6 +27,12 @@ La variable d'environnement `CHESS_DB_DIR` permet d'en utiliser une autre (tests
   `extras.bin` (tags supplémentaires + annotations), `meta.sqlite` (noms, valeurs de tags, FEN).
   Une base au format 1 est mise de côté au démarrage (`…-format-1`) : il faut réimporter.
 - `commands.rs` — commandes Tauri.
+- `ai/` — fournisseurs d'IA (`src-tauri/src/ai/{mod,client,claude_code,models}.rs`) : `mod.rs` garde la liste des
+  fournisseurs dans `ai.json` (dossier de données, sans aucune clé) et les clés dans le gestionnaire d'identifiants de
+  Windows (`KeyringStore`, crate `keyring` 3.6, service `chess-db`, utilisateur = identifiant du fournisseur) ;
+  `client.rs` : client HTTP Anthropic / compatible OpenAI, liste des modèles, bouton Tester ; `models.rs` : table des
+  prix (`data/ai/prices.json`) ; `claude_code.rs` : lance la CLI Claude Code de l'utilisateur (`claude -p`, abonnement,
+  sans clé d'API, consigne par l'entrée standard).
 - `print/` — impression en livre (`src-tauri/src/print/`) : le livre neutre (`book.rs`), le choix des
   diagrammes (`diagrams.rs`), les diagrammes SVG des pièces Merida (`board_svg.rs`), les polices
   (`fonts.rs`), puis deux rendus : HTML (`html.rs`, EB Garamond, deux colonnes) converti en PDF par

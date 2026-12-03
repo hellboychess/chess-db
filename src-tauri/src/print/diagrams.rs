@@ -84,9 +84,15 @@ pub fn book_for(db: &Database, id: u64, lang: Lang) -> Result<Book, String> {
 }
 
 fn stored_review(db: &Database, id: u64) -> Option<review::Review> {
-    let a = db.analysis(id).ok()??;
     let (fen, codes) = db.main_line(id).ok()?;
-    if review::fingerprint(fen.as_deref(), &codes) != a.fingerprint {
+    review_matching(db, id, fen.as_deref(), &codes)
+}
+
+/// L'analyse enregistrée de la partie `id` si son empreinte est celle de la ligne `fen` + `codes`
+/// (la partie de la base, ou une partie collée dont les coups sont les mêmes), sinon `None`.
+pub fn review_matching(db: &Database, id: u64, fen: Option<&str>, codes: &[u8]) -> Option<review::Review> {
+    let a = db.analysis(id).ok()??;
+    if review::fingerprint(fen, codes) != a.fingerprint {
         return None;
     }
     let (afen, acodes, raw) = review::decode(&a.data)?;

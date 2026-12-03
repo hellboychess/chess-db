@@ -1163,6 +1163,9 @@ fn print_core(
     emit: impl Fn(u64, u64, bool),
 ) -> CmdResult<()> {
     use crate::print::book;
+    if count == 0 {
+        return Err(crate::msg!("backend.cmd.printNoGames").to_owned());
+    }
     let total = count as u64;
     emit(0, total, false);
     let mut books = Vec::with_capacity(count);
@@ -1176,14 +1179,15 @@ fn print_core(
         book::books_pdf(&books, title.unwrap_or(""), subtitle.unwrap_or(""))
     }
     .map_err(|e| crate::msg!("backend.cmd.gameError", game = count as u64, error = e))?;
-    std::fs::write(path, pdf).map_err(|e| crate::msg!("backend.cmd.writeFailed", path = path, error = e.to_string()))?;
+    std::fs::write(path, pdf).map_err(|e| crate::msg!("backend.cmd.printWriteFailed", path = path, error = e.to_string()))?;
     emit(total, total, true);
     Ok(())
 }
 
 /// Imprime des parties en PDF dans `path`, l'ouvre et renvoie son chemin. Source : `pgn` (texte
 /// collé) ou les parties choisies de `base` (`selection` absent : toute la base sans les parties
-/// supprimées). `title` : page de titre (avec `subtitle`) ; plusieurs parties en ont toujours une.
+/// supprimées). Avec `pgn`, `base` + `game` désignent la partie de la base dont l'analyse enregistrée
+/// sert aux diagrammes si ses coups sont ceux de la partie collée. `title` : page de titre (avec `subtitle`) ; plusieurs parties en ont toujours une.
 /// Avancement : évènements `print-progress`.
 #[tauri::command]
 pub async fn print_games(
@@ -1192,13 +1196,14 @@ pub async fn print_games(
     base: Option<String>,
     selection: Option<GameSelection>,
     pgn: Option<String>,
+    game: Option<u64>,
     title: Option<String>,
     subtitle: Option<String>,
     path: String,
 ) -> CmdResult<String> {
     let lang = i18n::ui();
-    let open = match (&pgn, &base) {
-        (None, Some(b)) => Some(self::base(&state, b)?),
+    let open = match &base {
+        Some(b) if pgn.is_none() || game.is_some() => Some(self::base(&state, b)?),
         _ => None,
     };
     let label = base.clone().unwrap_or_default();
@@ -1216,7 +1221,15 @@ pub async fn print_games(
                 parsed.len(),
                 |i| {
                     let g = Game::from_parsed(&parsed[i]).map_err(|e| crate::msg!("backend.cmd.gameError", game = i as u64 + 1, error = e.to_string()))?;
-                    Ok(crate::print::book::from_game_with(&g, lang, &crate::print::diagrams::choose(&g, None)))
+                    let rv = match (&open, game) {
+                        (Some(open), Some(id)) => {
+                            let db = lock_db(open)?;
+                            crate::print::diagrams::review_matching(&db, id, parsed[i].fen.as_deref(), &parsed[i].moves)
+                        }
+                        _ => None,
+                    };
+                    let set = crate::print::diagrams::choose(&g, rv.as_ref().map(|r| r.positions.as_slice()));
+                    Ok(crate::print::book::from_game_with(&g, lang, &set))
                 },
                 title_ref,
                 sub_ref,
@@ -1224,9 +1237,9 @@ pub async fn print_games(
                 emit,
             )?;
         } else {
-            let open = open.ok_or_else(|| crate::msg!("backend.cmd.gameNotFound").to_owned())?;
+            let open = open.as_ref().ok_or_else(|| crate::msg!("backend.cmd.gameNotFound").to_owned())?;
             let ids = {
-                let db = lock_db(&open)?;
+                let db = lock_db(open)?;
                 match &selection {
                     Some(sel) => selection_ids(&open, &db, sel)?,
                     None => db.records().filter(|(_, r)| r.flags & FLAG_DELETED == 0).map(|(id, _)| id as u64).collect(),
@@ -1235,7 +1248,7 @@ pub async fn print_games(
             print_core(
                 ids.len(),
                 |i| {
-                    let db = lock_db(&open)?;
+                    let db = lock_db(open)?;
                     crate::print::diagrams::book_for(&db, ids[i], lang).map_err(|e| crate::msg!("backend.cmd.gameError", game = ids[i] + 1, error = e))
                 },
                 title_ref,
@@ -1248,7 +1261,7 @@ pub async fn print_games(
     })
     .await
     .map_err(|e| e.to_string())??;
-    app.opener().open_path(shown.clone(), None::<&str>).map_err(|e| crate::msg!("backend.cmd.reportOpenFailed", path = shown.as_str(), error = e.to_string()))?;
+    app.opener().open_path(shown.clone(), None::<&str>).map_err(|e| crate::msg!("backend.cmd.printOpenFailed", path = shown.as_str(), error = e.to_string()))?;
     Ok(shown)
 }
 
@@ -2825,6 +2838,52 @@ mod tests {
         importer.join().unwrap();
         assert!(!base.importing.load(Ordering::Acquire));
         assert!(lock_db(&base).is_ok());
+    }
+
+    #[test]
+    fn print_zero_games_is_error() {
+        let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.run/1.1/t5/c3/none.pdf");
+        let _ = std::fs::remove_file(&out);
+        let e = print_core(0, |_| unreachable!(), None, None, out.to_str().unwrap(), |_, _, _| {}).unwrap_err();
+        assert!(e.contains("printNoGames"), "{e}");
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn pasted_pgn_uses_stored_review_only_when_moves_match() {
+        use crate::review::{self, Eval, MainLine, RawPosition};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.run/1.1/t5/c3");
+        let _ = std::fs::remove_dir_all(dir.join("base"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pgn = "[White \"A\"]
+[Black \"B\"]
+
+1. e4 e5 2. Nf3 Nc6 *
+
+";
+        let base = open_base(&dir.join("base"));
+        lock(&base.db).import_pgn(pgn.as_bytes(), |_| {}).unwrap();
+        let parsed = crate::parser::parse_all(pgn.as_bytes()).unwrap();
+        let line = MainLine::new(Default::default(), &parsed[0].moves).unwrap();
+        let raw = vec![RawPosition { eval: Eval::Cp(20), depth: 1, line: vec![] }; parsed[0].moves.len() + 1];
+        let rv = review::review(&line, &raw);
+        let a = StoredAnalysis {
+            fingerprint: review::fingerprint(None, &parsed[0].moves),
+            engine: "SF".into(),
+            settings: "{}".into(),
+            date: 1,
+            data: review::encode(None, &parsed[0].moves, &raw, &rv),
+            report: "{}".into(),
+        };
+        let mut db = lock(&base.db);
+        db.save_analyses(&[(0, a)]).unwrap();
+        let used = crate::print::diagrams::review_matching(&db, 0, None, &parsed[0].moves).expect("analyse utilisée");
+        assert_eq!(used.positions.len(), parsed[0].moves.len() + 1);
+        assert!(crate::print::diagrams::review_matching(&db, 0, None, &parsed[0].moves[..2]).is_none());
+        assert!(crate::print::diagrams::review_matching(&db, 0, Some("8/8/8/8/8/8/8/K1k5 w - - 0 1"), &parsed[0].moves).is_none());
+        drop(db);
+        drop(base);
+        let _ = std::fs::remove_dir_all(dir.join("base"));
     }
 
     #[test]

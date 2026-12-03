@@ -19,6 +19,12 @@ export const backend = {
   "backend.engine.unknown": "Bu motor artık motor listesinde değil.",
   "backend.engine.badPosition": "Okunamayan pozisyon: {error}",
 
+  // --- Fournisseurs d'IA (ai/mod.rs) ---
+  "backend.ai.saveFailed": "Yapay zekâ sağlayıcı listesi kaydedilemedi: {error}",
+  "backend.ai.keyStore": "Kimlik bilgisi yöneticisi kullanılamıyor: {error}",
+  "backend.ai.unknown": "Bu sağlayıcı artık yapay zekâ sağlayıcı listesinde değil.",
+  "backend.ai.emptyKey": "API anahtarı boş.",
+
   // --- Bibliothèque des bases (library.rs) ---
   "backend.library.nameEmpty": "Veritabanına bir ad verin.",
   "backend.library.nameTooLong": "Ad çok uzun (en fazla {max} karakter).",

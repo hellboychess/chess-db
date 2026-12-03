@@ -43,6 +43,8 @@ zip = { version = "9.8.1", default-features = false, features = ["deflate"] }
 ttf-parser = "0.25"
 base64 = "0.22"
 resvg = { version = "0.50.0", default-features = false }
+# Clés d'API des fournisseurs d'IA : gestionnaire d'identifiants de Windows.
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 
 # Supprimer une base = la mettre dans la corbeille de Windows.
 [target.'cfg(windows)'.dependencies]

@@ -129,6 +129,8 @@ pub struct AppState {
     pub windows: Mutex<Windows>,
     /// Moteurs UCI de l'utilisateur et analyses en cours, par fenêtre.
     pub engines: Arc<Engines>,
+    /// Fournisseurs d'IA de l'utilisateur et leurs clés (gestionnaire d'identifiants).
+    pub ai: Arc<crate::ai::Providers>,
     /// Fenêtres dont la partie a des modifications non enregistrées (question en quittant).
     pub unsaved: Mutex<std::collections::HashSet<String>>,
     /// Dernières parties copiées d'une liste (Ctrl+C), pour les coller dans une base.
@@ -2131,6 +2133,32 @@ pub async fn save_engines(app: AppHandle, state: State<'_, AppState>, engines: V
     let saved = state.engines.save(engines)?;
     let _ = app.emit(ENGINES_CHANGED_EVENT, ());
     Ok(saved)
+}
+
+// --- Fournisseurs d'IA ---
+
+/// Fournisseurs d'IA de l'utilisateur, avec pour chacun : a-t-il une clé ? (la clé ne sort jamais).
+#[tauri::command]
+pub async fn ai_list_providers(state: State<'_, AppState>) -> CmdResult<Vec<crate::ai::ProviderView>> {
+    Ok(state.ai.list())
+}
+
+/// Remplace la liste des fournisseurs (identifiants attribués aux nouveaux, un seul actif) et la renvoie.
+#[tauri::command]
+pub async fn ai_save_providers(state: State<'_, AppState>, providers: Vec<crate::ai::ProviderConfig>) -> CmdResult<Vec<crate::ai::ProviderView>> {
+    state.ai.save(providers)
+}
+
+/// Enregistre la clé d'API du fournisseur `id` dans le gestionnaire d'identifiants.
+#[tauri::command]
+pub async fn ai_set_key(state: State<'_, AppState>, id: String, key: String) -> CmdResult<()> {
+    state.ai.set_key(&id, &key)
+}
+
+/// Supprime la clé d'API du fournisseur `id`.
+#[tauri::command]
+pub async fn ai_delete_key(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    state.ai.delete_key(&id)
 }
 
 /// Lance le programme `path` le temps de lire son nom et ses options.

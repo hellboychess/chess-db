@@ -19,6 +19,12 @@ export const backend = {
   "backend.engine.unknown": "This engine is no longer in the list of engines.",
   "backend.engine.badPosition": "Unreadable position: {error}",
 
+  // --- Fournisseurs d'IA (ai/mod.rs) ---
+  "backend.ai.saveFailed": "Could not save the AI provider list: {error}",
+  "backend.ai.keyStore": "Credential manager unavailable: {error}",
+  "backend.ai.unknown": "This provider is no longer in the AI provider list.",
+  "backend.ai.emptyKey": "The API key is empty.",
+
   // --- Bibliothèque des bases (library.rs) ---
   "backend.library.nameEmpty": "Give the database a name.",
   "backend.library.nameTooLong": "The name is too long ({max} characters at most).",

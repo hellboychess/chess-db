@@ -20,6 +20,12 @@ export const backend = {
   "backend.engine.unknown": "Ce moteur n'est plus dans la liste des moteurs.",
   "backend.engine.badPosition": "Position illisible : {error}",
 
+  // --- Fournisseurs d'IA (ai/mod.rs) ---
+  "backend.ai.saveFailed": "Impossible d'enregistrer la liste des fournisseurs d'IA : {error}",
+  "backend.ai.keyStore": "Gestionnaire d'identifiants indisponible : {error}",
+  "backend.ai.unknown": "Ce fournisseur n'est plus dans la liste des fournisseurs d'IA.",
+  "backend.ai.emptyKey": "La clé d'API est vide.",
+
   // --- Bibliothèque des bases (library.rs) ---
   "backend.library.nameEmpty": "Donnez un nom à la base.",
   "backend.library.nameTooLong": "Le nom est trop long ({max} caractères au plus).",

@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod commands;
 pub mod engine;
 pub mod heumas;
@@ -85,6 +86,7 @@ pub fn run() {
                 bases: Mutex::new(HashMap::new()),
                 windows: Mutex::new(windows),
                 engines: Arc::new(engine::Engines::load(data_dir.join("engines.json"))),
+                ai: Arc::new(ai::Providers::load(data_dir.join("ai.json"), Box::new(ai::KeyringStore))),
                 unsaved: Mutex::default(),
                 clipboard: Mutex::default(),
                 reviews: Mutex::default(),
@@ -205,6 +207,10 @@ pub fn run() {
             commands::get_position_tree,
             commands::list_engines,
             commands::save_engines,
+            commands::ai_list_providers,
+            commands::ai_save_providers,
+            commands::ai_set_key,
+            commands::ai_delete_key,
             commands::probe_engine,
             commands::system_ram_mb,
             commands::engine_analyse,

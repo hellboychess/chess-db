@@ -6,3 +6,4 @@ C0003 | Git Bash expands $name in Windows path arguments: run benches from Power
 C0004 | Tauri 2 / WebView2 gotchas: no HTML5 DnD, capabilities, single instance, ports | tauri,webview2,windows | 2026-11-28 | pa2/memory | pa2 memory chess-db-roadmap
 C0005 | Svelte 5 and i18n traps: keyed order, PlainKey not checked, Turkish lower() | svelte,i18n | 2026-11-28 | pa2/memory | pa2 memory chess-db-roadmap
 C0006 | UCI engines in game review: neural node budgets, Lc0 tree reuse, timings | engine,uci,review | 2026-11-28 | pa2/memory | pa2 memory chess-db-roadmap
+C0007 | Tauri: new app icon not embedded in exe after tauri icon | tauri,icon,build,windows | 2026-11-28 | - | partner 2026-11-28

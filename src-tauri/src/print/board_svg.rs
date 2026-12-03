@@ -40,7 +40,7 @@ fn pieces() -> &'static HashMap<String, Parts> {
 /// SVG du plateau pour le champ « placement » d'un FEN (blancs en bas).
 pub fn board_svg(fen: &str) -> Result<String, String> {
     let board = fen.split_whitespace().next().unwrap_or("");
-    let bad = || format!("FEN invalide : {fen}");
+    let bad = || crate::msg!("backend.position.badFen", error = fen.to_string());
     let ranks: Vec<&str> = board.split('/').collect();
     if ranks.len() != 8 {
         return Err(bad());

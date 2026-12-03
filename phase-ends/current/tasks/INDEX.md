@@ -6,3 +6,4 @@ T3 | done | book layout: game to Typst source | - | tasks/T3.md | logs/T3.md | R
 T4 | done | diagrams: automatic choice and the manual "Diagramme" marker | - | tasks/T4.md | logs/T4.md | R1.1-002,R1.1-003,R1.1-004
 T5 | done | print command, dialog and entry points | - | tasks/T5.md | logs/T5.md | R1.1-002,R1.1-003
 T8 | done | cap the engine Hash to the machine's memory and show the engine's error message | - | tasks/T8.md | logs/T8.md | R1.1-008
+T9 | done | diagram SVG from the Merida pieces in Pierre's style | - | tasks/T9.md | logs/T9.md | R1.1-008

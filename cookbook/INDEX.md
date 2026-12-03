@@ -7,6 +7,5 @@ C0004 | Tauri 2 / WebView2 gotchas: no HTML5 DnD, capabilities, single instance,
 C0005 | Svelte 5 and i18n traps: keyed order, PlainKey not checked, Turkish lower() | svelte,i18n | 2026-11-28 | pa2/memory | pa2 memory chess-db-roadmap
 C0006 | UCI engines in game review: neural node budgets, Lc0 tree reuse, timings | engine,uci,review | 2026-11-28 | pa2/memory | pa2 memory chess-db-roadmap
 C0007 | Tauri: new app icon not embedded in exe after tauri icon | tauri,icon,build,windows | 2026-11-28 | - | partner 2026-11-28
-C0008 | Typst 0.15 offline World in Rust (embedded fonts, no packages) | typst,pdf,rust,print | 2026-12-03 | 1.1/T1 | -
 C0009 | FigurineCB family names in Typst (silent ¤/¥ fallback) | print,typst,fonts,figurinecb | 2026-12-03 | 1.1/T3 | T3 coder render
-C0010 | Typst: untrusted text as string literals, escape only backslash and quote | print,typst,escaping | 2026-12-03 | 1.1/T3 | T3 book.rs
+gen1.1 | Generation 1.1 entries | see cookbook/gen1.1/INDEX.md

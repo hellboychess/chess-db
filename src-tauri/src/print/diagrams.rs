@@ -1,6 +1,7 @@
 //! Choix des diagrammes d'un livre : coups marqués `[#]` (toujours), puis, si la partie a une analyse
 //! enregistrée, 4 à 7 coups aux plus grands écarts de `chances` (erreurs et gaffes d'abord, à 4 demi-coups
-//! au moins l'un de l'autre), et la position finale. Les indices sont ceux des nœuds de la ligne principale.
+//! au moins l'un de l'autre ; un coup déjà marqué n'est pas repris). Rien d'autre : ni position finale ni
+//! diagramme sans analyse (demande de Pierre, T14). Les indices sont ceux des nœuds de la ligne principale.
 
 use std::collections::BTreeSet;
 
@@ -38,15 +39,11 @@ pub fn choose(g: &Game, review: Option<&[PositionReview]>) -> BTreeSet<usize> {
     let mut set = marked(g);
     let last = line.len() - 1;
     let Some(rv) = review else {
-        if last > 0 {
-            set.insert(line[last]);
-        }
         return set;
     };
     if last == 0 {
         return set;
     }
-    set.insert(line[last]);
     let plies = last.min(rv.len().saturating_sub(1));
     // (grave, écart, demi-coup) : erreurs et gaffes d'abord, puis écart décroissant, puis partie précédente.
     let mut cands: Vec<(bool, f64, usize)> = (1..=plies)
@@ -138,14 +135,12 @@ mod tests {
     }
 
     #[test]
-    fn reviewed_game_gets_4_to_7_spaced_picks_and_final() {
+    fn reviewed_game_gets_4_to_7_spaced_picks_only() {
         let g = game(LONG);
         let last = main_nodes(&g).len() - 1;
         let rv = curve(last);
         let set = choose(&g, Some(&rv));
-        let plies = plies_of(&g, &set);
-        assert!(plies.contains(&last), "position finale");
-        let autos: Vec<usize> = plies.iter().copied().filter(|&p| p != last).collect();
+        let autos = plies_of(&g, &set);
         assert!((4..=7).contains(&autos.len()), "{autos:?}");
         assert!(autos.contains(&9) && autos.contains(&20), "gaffes en premier: {autos:?}");
         for w in autos.windows(2) {
@@ -163,18 +158,31 @@ mod tests {
         assert_eq!(b.items.iter().filter(|i| matches!(i, Item::Diagram { .. })).count(), set.len());
         let Some(Item::Diagram { caption, .. }) = b.items.iter().find(|i| matches!(i, Item::Diagram { .. })) else { panic!() };
         assert_eq!(caption, "Après 1.e4");
-        // sans analyse : le coup marqué et la position finale
-        assert_eq!(plies_of(&g, &choose(&g, None)), [1, last]);
+        // sans analyse : le coup marqué seulement
+        assert_eq!(plies_of(&g, &choose(&g, None)), [1]);
     }
 
     #[test]
-    fn no_review_gets_marked_and_final() {
+    fn no_review_gets_marked_only() {
         let g = game("1. e4 e5 2. Nf3 Nc6 *");
-        assert_eq!(plies_of(&g, &choose(&g, None)), [4]);
+        assert!(choose(&g, None).is_empty());
         let g = game("1. e4 e5 2. Nf3 {[#]} Nc6 *");
-        assert_eq!(plies_of(&g, &choose(&g, None)), [3, 4]);
+        assert_eq!(plies_of(&g, &choose(&g, None)), [3]);
         let g = game("1. e4 e5 2. Nf3 {bon} Nc6 *");
-        assert_eq!(plies_of(&g, &choose(&g, None)), [4]);
+        assert!(choose(&g, None).is_empty());
+    }
+
+    #[test]
+    fn analysis_pick_on_a_marked_move_is_not_doubled() {
+        // gaffe au demi-coup 9, déjà marqué : un seul diagramme là, et 4 à 7 choix d'analyse en plus au plus
+        let g = game("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O {[#]} Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 11. Nbd2 Bb7 12. Bc2 Re8 *");
+        let last = main_nodes(&g).len() - 1;
+        let set = choose(&g, Some(&curve(last)));
+        let plies = plies_of(&g, &set);
+        assert_eq!(plies.iter().filter(|&&p| p == 9).count(), 1);
+        assert!((5..=8).contains(&plies.len()), "{plies:?}");
+        let b = book::from_game_with(&g, Lang::Fr, &set);
+        assert_eq!(b.items.iter().filter(|i| matches!(i, Item::Diagram { .. })).count(), set.len());
     }
 
     #[test]

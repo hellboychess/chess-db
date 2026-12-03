@@ -13,8 +13,8 @@ conservés.
   titre en haut de la première page, puis les parties à la suite, séparées par un filet.
 - Le format se choisit dans la boîte d'enregistrement : **Documents PDF** ou **Documents Word** (.docx,
   modifiable, police EB Garamond incorporée).
-- Mise en page de livre en deux colonnes (EB Garamond), avec 4 à 7 diagrammes choisis d'après
-  l'analyse du moteur pour une partie analysée, plus la position finale.
+- Mise en page de livre en deux colonnes (EB Garamond), avec les diagrammes marqués et, pour une partie
+  analysée, 4 à 7 diagrammes choisis d'après l'analyse du moteur ; aucun autre diagramme.
 - Nouveau marqueur **Diagramme** (barre des signes, clic droit sur un coup) pour imposer un diagramme.
 - **Paramètres › Impression › Taille des diagrammes** : ajustée à la colonne, en pourcentage, ou largeur
   fixe en cm ou en px.

@@ -8,7 +8,7 @@ En yeni değişiklikler en üstte. Güncellemek için Chess DB'yi kapatın, ard�
 **PDF ya da Word olarak yazdırmak**
 - Oyun penceresinde **Dosya › Yazdır…** (kaydedilmemiş değişiklikler dahil); Veritabanı penceresinde seçim için **Dosya** ya da **sağ tık**: başlık ve alt başlık, başlık ilk sayfanın üstünde, ardından oyunlar art arda, bir çizgiyle ayrılmış.
 - Biçim kaydetme kutusunda seçilir: **PDF belgeleri** ya da **Word belgeleri** (.docx, düzenlenebilir, EB Garamond yazı tipi gömülü).
-- İki sütunlu kitap düzeni (EB Garamond); analiz edilmiş bir oyunda motor analizine göre seçilen 4 ile 7 diyagram ve son konum.
+- İki sütunlu kitap düzeni (EB Garamond); işaretlenmiş diyagramlar ve analiz edilmiş bir oyunda motor analizine göre seçilen 4 ile 7 diyagram; başka diyagram yok.
 - Diyagram zorlamak için yeni **Diyagram** işareti (işaretler çubuğu, hamleye sağ tık).
 - **Ayarlar › Yazdırma › Diyagram boyutu**: sütuna uyarlanmış, yüzde olarak ya da cm veya px cinsinden sabit genişlik.
 - FigurineCB yazı tipi kuruluysa ve gömülebiliyorsa figürinlerde kullanılır.

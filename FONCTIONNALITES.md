@@ -161,10 +161,10 @@ raccourcis clavier de la fenêtre.
   d'affichage de Windows (WebView2), sans boîte d'impression.
 - **Mise en page de livre** : A4, texte en deux colonnes, police EB Garamond, figurines dans la
   notation et les commentaires, même mise en page en PDF et en Word.
-- **Diagrammes** : pour une partie déjà analysée par le moteur, 4 à 7 diagrammes choisis
-  automatiquement (les erreurs et les plus gros changements d'évaluation d'abord, espacés d'au moins
-  quelques demi-coups) plus la position finale. Sans analyse enregistrée : les coups marqués, plus la
-  position finale.
+- **Diagrammes** : seulement ceux que vous avez marqués (voir ci-dessous) et, pour une partie déjà
+  analysée par le moteur, 4 à 7 diagrammes choisis par l'analyse (les erreurs et les plus gros
+  changements d'évaluation d'abord, espacés d'au moins quelques demi-coups). Si l'analyse choisit un
+  coup déjà marqué, il n'y a qu'un diagramme. Sans analyse enregistrée : les coups marqués seulement.
 - **Marqueur « Diagramme »** : pour imposer un diagramme après un coup de la ligne principale, bouton
   **Diagramme** de la barre des signes d'annotation, ou **clic droit sur le coup › Diagramme**. Une
   petite icône d'échiquier apparaît dans la notation ; le marqueur est conservé dans la partie

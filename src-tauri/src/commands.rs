@@ -2170,11 +2170,11 @@ pub async fn ai_list_models(state: State<'_, AppState>, id: String) -> CmdResult
         .map_err(|e| e.to_string())?
 }
 
-/// Bouton Tester : une question courte au fournisseur `id`.
+/// Bouton Tester : une question courte au fournisseur `id`, réponse dans la langue `lang` de l'interface.
 #[tauri::command]
-pub async fn ai_test(state: State<'_, AppState>, id: String) -> CmdResult<crate::ai::AiReply> {
+pub async fn ai_test(state: State<'_, AppState>, id: String, lang: String) -> CmdResult<crate::ai::AiReply> {
     let (p, key) = ai_provider(&state, &id)?;
-    tauri::async_runtime::spawn_blocking(move || crate::ai::client::test(&p, key.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || crate::ai::client::test(&p, key.as_deref(), &lang))
         .await
         .map_err(|e| e.to_string())?
 }

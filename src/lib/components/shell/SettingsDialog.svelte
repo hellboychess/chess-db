@@ -3,6 +3,7 @@
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import Board from "$lib/components/board/Board.svelte";
+  import AiSettings from "./AiSettings.svelte";
   import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
   import { getLibrary, inTauri, pickSoundFile } from "$lib/api";
   import { decodeSound, playSound, soundKinds, soundNames } from "$lib/sound";
@@ -315,6 +316,8 @@
           </div>
         {/if}
       </fieldset>
+
+      <AiSettings />
 
       <p class="muted hint">{t("settings.boardSizeHint")}</p>
     </div>

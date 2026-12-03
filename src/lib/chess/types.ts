@@ -758,7 +758,24 @@ export type OnlinePlayerProfile = {
   lastImported: number | null;
 };
 
-// --- Fournisseurs d'IA (ai/client.rs) ---
+// --- Fournisseurs d'IA (ai/mod.rs, ai/client.rs) ---
+
+/** Famille de fournisseur (ProviderKind, sans renommage serde : majuscules). */
+export type ProviderKind = "Anthropic" | "OpenAiCompatible" | "ClaudeCode";
+
+export type ProviderConfig = {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  /** Identifiant du préréglage d'où vient le fournisseur (anthropic, openai…). */
+  preset: string;
+  baseUrl: string;
+  model: string | null;
+  active: boolean;
+};
+
+/** Un fournisseur et s'il a une clé (la clé ne sort jamais du Rust). */
+export type ProviderView = { config: ProviderConfig; hasKey: boolean };
 
 export type PriceSource = { kind: "provider" } | { kind: "table"; date: string } | { kind: "subscription" } | { kind: "unknown" };
 

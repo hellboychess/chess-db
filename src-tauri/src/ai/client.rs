@@ -416,10 +416,16 @@ pub fn list_models(p: &ProviderConfig, key: Option<&str>) -> Result<Vec<ModelInf
     Ok(out)
 }
 
-/// Le bouton Tester : une question courte, réponse `{"reponse": "..."}`.
-pub fn test(p: &ProviderConfig, key: Option<&str>) -> Result<AiReply, String> {
+/// Le bouton Tester : une question courte, réponse `{"reponse": "..."}` dans la langue `lang` de l'interface (code : fr, en, tr).
+pub fn test(p: &ProviderConfig, key: Option<&str>, lang: &str) -> Result<AiReply, String> {
     let schema = json!({"type": "object", "properties": {"reponse": {"type": "string"}}, "required": ["reponse"]});
-    complete_json(p, key, "You are a concise assistant.", "who won the 1972 world chess championship? one short sentence", &schema, 60, SHORT_TIMEOUT)
+    let language = match lang {
+        "fr" => "French",
+        "tr" => "Turkish",
+        _ => "English",
+    };
+    let question = format!("who won the 1972 world chess championship? one short sentence, answer in {language}");
+    complete_json(p, key, "You are a concise assistant.", &question, &schema, 60, SHORT_TIMEOUT)
 }
 
 #[cfg(test)]

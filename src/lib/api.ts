@@ -65,6 +65,8 @@ import type {
   ModelInfo,
   AiReply,
   ClaudeStatus,
+  ProviderConfig,
+  ProviderView,
 } from "$lib/chess/types";
 import { gamePgn } from "$lib/chess/pgn";
 import { settings } from "$lib/settings.svelte";
@@ -90,14 +92,35 @@ const mock = () => import("$lib/mock/database");
 
 // --- Fournisseurs d'IA ---
 
+export async function aiListProviders(): Promise<ProviderView[]> {
+  if (inTauri) return invoke<ProviderView[]>("ai_list_providers");
+  return (await mock()).aiListProviders();
+}
+
+export async function aiSaveProviders(providers: ProviderConfig[]): Promise<ProviderView[]> {
+  if (inTauri) return invoke<ProviderView[]>("ai_save_providers", { providers });
+  return (await mock()).aiSaveProviders(providers);
+}
+
+export async function aiSetKey(id: string, key: string): Promise<void> {
+  if (inTauri) return invoke<void>("ai_set_key", { id, key });
+  return (await mock()).aiSetKey(id, key);
+}
+
+export async function aiDeleteKey(id: string): Promise<void> {
+  if (inTauri) return invoke<void>("ai_delete_key", { id });
+  return (await mock()).aiDeleteKey(id);
+}
+
 export async function aiListModels(id: string): Promise<ModelInfo[]> {
   if (inTauri) return invoke<ModelInfo[]>("ai_list_models", { id });
   return (await mock()).aiListModels(id);
 }
 
-export async function aiTest(id: string): Promise<AiReply> {
-  if (inTauri) return invoke<AiReply>("ai_test", { id });
-  return (await mock()).aiTest(id);
+/** `lang` : langue de l'interface, pour que la réponse du test soit dans cette langue. */
+export async function aiTest(id: string, lang: string): Promise<AiReply> {
+  if (inTauri) return invoke<AiReply>("ai_test", { id, lang });
+  return (await mock()).aiTest(id, lang);
 }
 
 export async function aiClaudeStatus(): Promise<ClaudeStatus> {

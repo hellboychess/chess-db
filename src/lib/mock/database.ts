@@ -53,6 +53,8 @@ import type {
   ModelInfo,
   AiReply,
   ClaudeStatus,
+  ProviderConfig,
+  ProviderView,
 } from "$lib/chess/types";
 import demoGame from "$lib/chess/demo-game.json";
 import type { Locale } from "$lib/i18n/index.svelte";
@@ -1119,12 +1121,47 @@ export async function deleteBase(path: string): Promise<void> {
 
 // --- Fournisseurs d'IA ---
 
+// Fournisseurs en mémoire (ni localStorage ni fichier) : un seul actif, clés seulement « présentes ou non ».
+let aiProviders: ProviderConfig[] = [];
+const aiKeys = new Set<string>();
+let aiNextId = 1;
+
+const aiViews = (): ProviderView[] => aiProviders.map((config) => ({ config: { ...config }, hasKey: aiKeys.has(config.id) }));
+
+export async function aiListProviders(): Promise<ProviderView[]> {
+  await delay();
+  return aiViews();
+}
+
+export async function aiSaveProviders(providers: ProviderConfig[]): Promise<ProviderView[]> {
+  await delay();
+  const list = providers.map((p) => ({ ...p, id: p.id || `p${aiNextId++}` }));
+  // Un seul actif : le premier marqué, sinon le premier de la liste.
+  const active = list.findIndex((p) => p.active);
+  list.forEach((p, i) => (p.active = i === (active < 0 ? 0 : active)));
+  for (const id of [...aiKeys]) if (!list.some((p) => p.id === id)) aiKeys.delete(id);
+  aiProviders = list;
+  return aiViews();
+}
+
+export async function aiSetKey(id: string, key: string): Promise<void> {
+  await delay();
+  if (!key.trim()) throw new Error("La clé d'API est vide.");
+  aiKeys.add(id);
+}
+
+export async function aiDeleteKey(id: string): Promise<void> {
+  await delay();
+  aiKeys.delete(id);
+}
+
 export async function aiListModels(_id: string): Promise<ModelInfo[]> {
   await delay();
   const none = { contextTokens: null, maxOutputTokens: null, priceInPerMtok: null, priceOutPerMtok: null };
   return [
     { id: "modele-a", displayName: "Modèle A", ...none, contextTokens: 200000, priceSource: { kind: "unknown" } },
-    { id: "modele-b", displayName: null, ...none, priceInPerMtok: 3, priceOutPerMtok: 15, priceSource: { kind: "provider" } },
+    { id: "modele-b", displayName: null, ...none, contextTokens: 1000000, priceInPerMtok: 3, priceOutPerMtok: 15, priceSource: { kind: "provider" } },
+    { id: "sonnet", displayName: null, ...none, priceSource: { kind: "subscription" } },
   ];
 }
 
@@ -1133,8 +1170,9 @@ export async function aiClaudeStatus(): Promise<ClaudeStatus> {
   return { found: "C:\Users\demo\.local\bin\claude.exe", version: "2.1.332", loggedIn: true, detail: null };
 }
 
-export async function aiTest(_id: string): Promise<AiReply> {
+export async function aiTest(_id: string, lang: string): Promise<AiReply> {
   await delay();
-  const text = '{"reponse":"Bobby Fischer."}';
+  const reponse = lang === "fr" ? "Bobby Fischer." : lang === "tr" ? "Bobby Fischer kazandı." : "Bobby Fischer won.";
+  const text = JSON.stringify({ reponse });
   return { json: JSON.parse(text), text, model: "modele-a", inputTokens: 20, outputTokens: 8, ms: 420 };
 }

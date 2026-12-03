@@ -161,6 +161,8 @@ française). `en.ts` les réunit en un `Catalog`. Contrôle : `npm run check:i18
 | corbeille | Recycle Bin (Windows) |
 | fenêtre Accueil / Base / Partie | Home / Database / Game window |
 | Paramètres | Settings |
+| fournisseur (d'IA) / clé API | provider / API key |
+| modèle (d'IA) / jetons | model / tokens |
 | Fichier, Édition, Partie, Moteurs, Affichage, Fenêtre, Aide | File, Edit, Game, Engines, View, Window, Help |
 
 ## Turc
@@ -217,6 +219,8 @@ d'ouvertures » (`locales.tr.openings = false`).
 | index des positions / recherche de position | pozisyon dizini / pozisyon arama |
 | moteur / analyse / évaluation / précision | motor / analiz / değerlendirme / doğruluk |
 | Analyser la partie | Oyunu analiz et |
+| fournisseur (d'IA) / clé API | sağlayıcı / API anahtarı |
+| modèle (d'IA) / jetons | model / belirteç |
 | imprécision / erreur / gaffe | yanlışlık / hata / büyük hata (comme chess.com ; le Rust écrit les mêmes) |
 | presse-papiers (base) | Pano |
 | copie de sauvegarde / compactage / doublons | yedek / sıkıştırma / yinelenen oyunlar |

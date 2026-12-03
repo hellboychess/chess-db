@@ -136,4 +136,7 @@ export const backend_commands = {
     "No game of “{name}” has been imported into this database yet.",
   "backend.cmd.onlinePlayerBadDate": "Invalid date: “{date}”.",
   "backend.cmd.onlinePlayerBadResponse": "Unreadable response from the site: {error}",
+  "backend.cmd.printOpenFailed": "Cannot open the PDF “{path}”: {error}",
+  "backend.cmd.printWriteFailed": "Cannot write the PDF “{path}”: {error}",
+  "backend.cmd.printNoGames": "No games to print",
 } as const satisfies Translation<typeof fr>;

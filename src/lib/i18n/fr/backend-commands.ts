@@ -135,4 +135,7 @@ export const backend_commands = {
     "Aucune partie de « {name} » n'a encore été importée dans cette base.",
   "backend.cmd.onlinePlayerBadDate": "Date invalide : « {date} ».",
   "backend.cmd.onlinePlayerBadResponse": "Réponse du site illisible : {error}",
+  "backend.cmd.printOpenFailed": "Impossible d'ouvrir le PDF « {path} » : {error}",
+  "backend.cmd.printWriteFailed": "Impossible d'écrire le PDF « {path} » : {error}",
+  "backend.cmd.printNoGames": "Aucune partie à imprimer",
 } as const satisfies Section<"backend.cmd">;

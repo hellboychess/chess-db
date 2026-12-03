@@ -66,6 +66,7 @@
     clipboardBasePath,
     fillClipboardBase,
     openBaseWindow,
+    printGames,
   } from "$lib/api";
   import { persistedLayout } from "$lib/layout.svelte";
   import { rowHeight, settings } from "$lib/settings.svelte";
@@ -587,6 +588,49 @@
       task = "";
     }
   }
+
+  // --- Imprimer en PDF : un petit dialogue (titre, sous-titre), puis le fichier ---
+  let printOpen = $state(false);
+  let printSel = $state.raw<GameSelection | null>(null);
+  let printTitle = $state("");
+  let printSubtitle = $state("");
+  let printError = $state("");
+  function openPrint(what: "selection" | "list" | "base") {
+    if (!base || busy) return;
+    const sel = what === "selection" ? activeSelection() : what === "list" ? (list?.getAll() ?? null) : null;
+    if (what !== "base" && (!sel || countOf(sel) === 0)) return;
+    printSel = sel;
+    printTitle = info?.name ?? "";
+    printSubtitle = "";
+    printError = "";
+    printOpen = true;
+  }
+  async function doPrint(e?: Event) {
+    e?.preventDefault();
+    if (!base || busy) return;
+    if (!printTitle.trim()) {
+      printError = t("dialogs.print.titleRequired");
+      return;
+    }
+    const path = await pickSaveFile(t("dialogs.print.saveTitle"), fileName(printTitle).replace(/\.pgn$/, ".pdf"), "pdf");
+    if (!path) return;
+    printOpen = false;
+    task = t("dialogs.print.status");
+    try {
+      const r = await printGames(
+        { base, selection: printSel, title: printTitle.trim(), subtitle: printSubtitle.trim() || undefined },
+        path,
+        (p) => {
+          if (!p.finished) task = t("dialogs.print.percent", { percent: pct(p) });
+        },
+      );
+      say(t("dialogs.print.done", { count: r.games, file: path.split(/[\\/]/).pop() ?? path }));
+    } catch (e) {
+      alert(t("dialogs.print.failed"), e);
+    } finally {
+      task = "";
+    }
+  }
   let preview = $state.raw<Game | null>(null);
   let previewError = $state("");
   // Augmenté quand la base change (import, index des positions construit) : la partie
@@ -820,6 +864,7 @@
       ...(!gamesTab ? [] : [{ label: t("base.game.paste"), shortcut: "Ctrl+V", run: () => void paste(), disabled: busy || !base }]),
       { label: t("base.game.copyTo", { count: n }), run: openCopyTo, disabled: busy || n === 0 },
       { label: t("base.game.export", { count: n }), run: () => void exportPgn("selection"), disabled: busy || n === 0 },
+      { label: t("dialogs.print.menuCount", { count: n }), run: () => openPrint("selection"), disabled: busy || n === 0 },
       {
         label: t("base.game.review", { count: n }),
         run: () => void openReview(activeSelection()),
@@ -854,6 +899,11 @@
         },
         { label: t("base.menu.file.exportList"), run: () => void exportPgn("list"), disabled: busy || !base || !gamesTab || !filtered || !total },
         { label: t("base.menu.file.exportBase"), run: () => void exportPgn("base"), disabled: busy || !base || !info?.games },
+        {
+          label: t("dialogs.print.menuCount", { count: selectedCount }),
+          run: () => openPrint("selection"),
+          disabled: busy || !base || !gamesTab || selectedCount === 0,
+        },
         "separator",
         { label: t("base.menu.file.backup"), run: () => void backupNow(), disabled: busy || !base },
         { label: t("base.menu.file.maintenance"), run: () => (maintenanceOpen = true), disabled: !base },
@@ -1425,6 +1475,23 @@
   <p>{alertText}</p>
 </Dialog>
 
+<Dialog title={t("dialogs.print.title")} bind:open={printOpen} width="30rem" closeLabel={t("common.cancel")} closeVariant="secondary">
+  <form id="print-form" class="print-form" onsubmit={doPrint}>
+    <label>
+      {t("dialogs.print.docTitle")}
+      <input type="text" bind:value={printTitle} spellcheck="false" maxlength="200" />
+    </label>
+    <label>
+      {t("dialogs.print.docSubtitle")}
+      <input type="text" bind:value={printSubtitle} spellcheck="false" maxlength="200" />
+    </label>
+    {#if printError}<p class="print-error" role="alert">{printError}</p>{/if}
+  </form>
+  {#snippet actions()}
+    <Button variant="primary" type="submit" form="print-form">{t("dialogs.print.go")}</Button>
+  {/snippet}
+</Dialog>
+
 <ReviewDialog
   bind:open={reviewOpen}
   mode="base"
@@ -1504,6 +1571,30 @@
 </Dialog>
 
 <style>
+  .print-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .print-form label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .print-form input {
+    height: var(--control-h);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font: inherit;
+  }
+  .print-error {
+    margin: 0;
+    color: var(--danger);
+    font-size: var(--text-sm);
+  }
   .list {
     flex: 1;
     min-width: 0;

@@ -757,6 +757,24 @@ export async function exportGames(path: string, sel: GameSelection | null, onPro
   return { games, bytes: games * 900, elapsedMs: 5 * LATENCY_MS };
 }
 
+/** Simulation de l'impression PDF (hors Tauri) : avancement factice, rien n'est écrit. */
+export async function printGames(
+  path: string,
+  sel: GameSelection | null,
+  pgn: string | null,
+  _file: string,
+  onProgress: (p: IndexProgress) => void,
+): Promise<ExportReport> {
+  const games = pgn !== null ? 1 : selectedRows(path, sel).length;
+  console.info("print_games (mock)", { base: path, games });
+  for (let done = 0; done < games; done += Math.max(1, Math.ceil(games / 5))) {
+    onProgress({ base: path, done, total: games, finished: false });
+    await delay();
+  }
+  onProgress({ base: path, done: games, total: games, finished: true });
+  return { games, bytes: games * 4000, elapsedMs: 5 * LATENCY_MS };
+}
+
 export async function pickSaveFile(defaultName: string): Promise<string | null> {
   await delay();
   return `C:\\Users\\Vous\\Documents\\${defaultName}`;

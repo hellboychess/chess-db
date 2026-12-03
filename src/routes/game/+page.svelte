@@ -83,6 +83,7 @@
     showHome,
     windowParams,
     writePgnFile,
+    printGames,
   } from "$lib/api";
   import { evalText, gamePgn } from "$lib/chess/pgn";
   import { GameSession, blankGame } from "$lib/game/session.svelte";
@@ -849,6 +850,28 @@
     }
   }
 
+  /** Imprime en PDF la partie affichée (avec ses changements non enregistrés). */
+  async function printGame() {
+    const game = session.game;
+    if (!game) return;
+    const h = game.header;
+    const known = (s: string) => (s && s !== "?" ? s : "");
+    const name = h.id < 0 && !h.black ? h.white : [known(h.white), known(h.black)].filter(Boolean).join("-");
+    const path = await pickSaveFile(
+      t("dialogs.print.saveTitle"),
+      `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || t("dialogs.print.fallbackName")}.pdf`,
+      "pdf",
+    );
+    if (!path) return;
+    say(t("dialogs.print.status"));
+    try {
+      await printGames(base && currentId !== null ? { pgn: gamePgn(game), base, game: currentId } : { pgn: gamePgn(game) }, path, () => {});
+      say(t("dialogs.print.done", { count: 1, file: path.split(/[\\/]/).pop() ?? path }));
+    } catch (e) {
+      showError(t("dialogs.print.failed"), e);
+    }
+  }
+
   let errorTitle = $state(t("game.error.save"));
   function showError(title: string, e: unknown) {
     errorTitle = title;
@@ -897,6 +920,7 @@
         { label: session.blank ? t("game.saveDots") : t("game.save"), shortcut: "Ctrl+S", run: () => void save(), disabled: !hasGame || saving },
         { label: t("game.saveAs"), shortcut: t("game.key.ctrlShiftS"), run: () => void openHeader("save"), disabled: !hasGame || saving },
         { label: t("game.export"), run: () => void exportGame(), disabled: !hasGame },
+        { label: t("dialogs.print.menu"), run: () => void printGame(), disabled: !hasGame },
         "separator",
         { label: t("game.settingsMenu"), shortcut: "Ctrl+,", run: () => (settingsOpen = true) },
         "separator",

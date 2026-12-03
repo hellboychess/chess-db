@@ -136,4 +136,7 @@ export const backend_commands = {
     "Bu veritabanına henüz “{name}” oyuncusunun hiçbir oyunu aktarılmadı.",
   "backend.cmd.onlinePlayerBadDate": "Geçersiz tarih: “{date}”.",
   "backend.cmd.onlinePlayerBadResponse": "Siteden okunamayan yanıt: {error}",
+  "backend.cmd.printOpenFailed": "PDF açılamıyor “{path}”: {error}",
+  "backend.cmd.printWriteFailed": "PDF yazılamıyor “{path}”: {error}",
+  "backend.cmd.printNoGames": "Yazdırılacak oyun yok",
 } as const satisfies Translation<typeof fr>;

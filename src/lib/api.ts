@@ -347,19 +347,40 @@ export async function exportGames(
   }
 }
 
+/**
+ * Imprime en PDF dans le fichier `path` : les parties d'une base (`base` et `selection`, nul =
+ * toute la base) ou un PGN donné (`pgn`, ex. la partie d'une fenêtre avec ses changements).
+ */
+export async function printGames(
+  src: { base?: string; selection?: GameSelection | null; pgn?: string; game?: number; title?: string; subtitle?: string },
+  path: string,
+  onProgress: (p: IndexProgress) => void,
+): Promise<ExportReport> {
+  const { base = null, selection = null, pgn = null, game = null, title = null, subtitle = null } = src;
+  if (!inTauri) return (await mock()).printGames(base ?? "", selection, pgn, path, onProgress);
+  const stop = await on<IndexProgress>("print-progress", (p) => {
+    if (!base || p.base === base) onProgress(p);
+  });
+  try {
+    return await invoke<ExportReport>("print_games", { base, selection, pgn, game, title, subtitle, path });
+  } finally {
+    stop();
+  }
+}
+
 /** Écrit le PGN d'une partie dans un fichier. */
 export async function writePgnFile(path: string, pgn: string): Promise<void> {
   if (inTauri) return invoke("write_pgn_file", { path, pgn });
 }
 
-/** Choix du fichier PGN à écrire ; `null` si l'utilisateur annule. */
-export async function pickSaveFile(title: string, defaultName: string): Promise<string | null> {
+/** Choix du fichier à écrire (PGN, ou PDF avec `extension`) ; `null` si l'utilisateur annule. */
+export async function pickSaveFile(title: string, defaultName: string, extension: "pgn" | "pdf" = "pgn"): Promise<string | null> {
   if (!inTauri) return (await mock()).pickSaveFile(defaultName);
   const { save } = await import("@tauri-apps/plugin-dialog");
   const path = await save({
     title,
     defaultPath: defaultName,
-    filters: [{ name: t("menus.files.filterPgn"), extensions: ["pgn"] }],
+    filters: [{ name: t(extension === "pdf" ? "dialogs.print.filterPdf" : "menus.files.filterPgn"), extensions: [extension] }],
   });
   return path ?? null;
 }

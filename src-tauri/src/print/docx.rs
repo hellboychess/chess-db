@@ -31,7 +31,11 @@ xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const DECL: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 
-const EBG: &str = "EB Garamond";
+const EBG: &str = "EB Garamond Print";
+// Instances statiques (wght 400/700) d'EB Garamond, renommées : Word n'incorpore pas bien une police variable.
+const EBG_REGULAR: &[u8] = include_bytes!("../../fonts/EBGaramondPrint-Regular.ttf");
+const EBG_ITALIC: &[u8] = include_bytes!("../../fonts/EBGaramondPrint-Italic.ttf");
+const EBG_BOLD: &[u8] = include_bytes!("../../fonts/EBGaramondPrint-Bold.ttf");
 const MATH: &str = "Noto Sans Math";
 const DEJAVU: &str = "DejaVu Sans";
 
@@ -56,7 +60,7 @@ fn faces() -> &'static [Face<'static>; 2] {
     static F: OnceLock<[Face<'static>; 2]> = OnceLock::new();
     F.get_or_init(|| {
         let b = fonts::shipped_bytes();
-        [Face::parse(b[0], 0).expect("EB Garamond"), Face::parse(b[2], 0).expect("Noto Sans Math")]
+        [Face::parse(EBG_REGULAR, 0).expect("EB Garamond"), Face::parse(b[2], 0).expect("Noto Sans Math")]
     })
 }
 
@@ -312,12 +316,18 @@ fn family_of(data: &[u8]) -> String {
         .unwrap_or_else(|| "FigurineCB".to_owned())
 }
 
-/// Les polices incorporées : (famille, italique, octets).
-fn embedded_fonts(cb: Option<&'static [u8]>) -> Vec<(String, bool, &'static [u8])> {
+/// Les polices incorporées : (famille, balise fontTable, octets).
+fn embedded_fonts(cb: Option<&'static [u8]>) -> Vec<(String, &'static str, &'static [u8])> {
     let b = fonts::shipped_bytes();
-    let mut v = vec![(EBG.to_owned(), false, b[0]), (EBG.to_owned(), true, b[1]), (MATH.to_owned(), false, b[2]), (DEJAVU.to_owned(), false, b[3])];
+    let mut v = vec![
+        (EBG.to_owned(), "embedRegular", EBG_REGULAR),
+        (EBG.to_owned(), "embedItalic", EBG_ITALIC),
+        (EBG.to_owned(), "embedBold", EBG_BOLD),
+        (MATH.to_owned(), "embedRegular", b[2]),
+        (DEJAVU.to_owned(), "embedRegular", b[3]),
+    ];
     if let Some(d) = cb {
-        v.push((family_of(d), false, d));
+        v.push((family_of(d), "embedRegular", d));
     }
     v
 }
@@ -391,10 +401,9 @@ fn books_docx_with(
     }
     for fam in &families {
         table.push_str(&format!("<w:font w:name=\"{fam}\"><w:charset w:val=\"00\"/><w:family w:val=\"auto\"/>"));
-        for (name, italic, data) in fonts_list.iter().filter(|(n, _, _)| n == *fam) {
+        for (name, tag, data) in fonts_list.iter().filter(|(n, _, _)| n == *fam) {
             let n = odttf.len() + 1;
             let guid = guid_for(name, n);
-            let tag = if *italic { "embedItalic" } else { "embedRegular" };
             table.push_str(&format!("<w:{tag} r:id=\"rIdFont{n}\" w:fontKey=\"{guid}\"/>"));
             table_rels.push_str(&format!("<Relationship Id=\"rIdFont{n}\" Type=\"{REL}/font\" Target=\"fonts/font{n}.odttf\"/>"));
             odttf.push((format!("word/fonts/font{n}.odttf"), obfuscate(data, &guid)));
@@ -520,9 +529,9 @@ mod tests {
         assert!(String::from_utf8_lossy(part(&parts, "word/footer1.xml")).contains("PAGE"));
         assert!(String::from_utf8_lossy(part(&parts, "word/header1.xml")).contains(">T<"));
         let ft = String::from_utf8_lossy(part(&parts, "word/fontTable.xml")).into_owned();
-        assert!(ft.contains("embedRegular") && ft.contains("embedItalic") && ft.contains("w:fontKey"));
+        assert!(ft.contains("embedRegular") && ft.contains("embedItalic") && ft.contains("embedBold") && ft.contains("w:fontKey"));
         assert!(String::from_utf8_lossy(part(&parts, "word/settings.xml")).contains("embedTrueTypeFonts"));
-        assert_eq!(parts.iter().filter(|(n, _)| n.ends_with(".odttf")).count(), 4);
+        assert_eq!(parts.iter().filter(|(n, _)| n.ends_with(".odttf")).count(), 5);
     }
 
     #[test]
@@ -538,7 +547,7 @@ mod tests {
         let guid = "{00112233-4455-6677-8899-AABBCCDDEEFF}";
         assert_eq!(guid_key(guid)[0], 0xFF);
         assert_eq!(guid_key(guid)[15], 0x00);
-        let f = fonts::shipped_bytes()[0];
+        let f = EBG_REGULAR;
         let o = obfuscate(f, guid);
         assert_ne!(&o[..32], &f[..32]);
         assert_eq!(&o[32..], &f[32..]);

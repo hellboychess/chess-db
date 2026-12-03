@@ -218,7 +218,7 @@ fn items_xml(book: &Book, ctx: &mut Ctx, o: &mut String) {
     o.push_str(&para("Res", "", "", &text_runs(&book.result.replace("1/2-1/2", "½-½"), true)));
 }
 
-/// Titre, filet double, sous-titre, notes ; `sect` ferme la section de la page de titre.
+/// Titre, filet double, sous-titre, notes ; `sect` ferme la section du bloc de titre.
 fn title_block(title: &str, subtitle: &str, notes: &str, top_twips: u32, sect: &str, o: &mut String) {
     let sp = if top_twips > 0 { format!("<w:spacing w:before=\"{top_twips}\" w:after=\"0\" w:line=\"480\" w:lineRule=\"exact\"/>") } else { String::new() };
     o.push_str(&para("Ttl", &sp, "", &text_runs(title, false)));
@@ -264,6 +264,8 @@ fn styles_xml(lang: &str) -> String {
     ));
     o.push_str(&style("Sub", "Book subtitle", &format!("{}<w:jc w:val=\"center\"/>", spacing(0, 0, 290)), "<w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/>"));
     o.push_str(&style("Notes", "Book notes", &format!("{}<w:jc w:val=\"center\"/>", spacing(60, 0, 220)), "<w:i/><w:iCs/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>"));
+    // Filet entre deux parties : ~40 % de la colonne (4564 tw), 0,6 pt, collé à l'en-tête suivant.
+    o.push_str(&style("Sep", "Game separator", &format!("<w:keepNext/><w:pBdr><w:bottom w:val=\"single\" w:sz=\"5\" w:space=\"1\" w:color=\"000000\"/></w:pBdr>{}<w:ind w:left=\"1369\" w:right=\"1369\"/>", spacing(240, 0, 40)), "<w:sz w:val=\"4\"/><w:szCs w:val=\"4\"/>"));
     o.push_str(&style("Res", "Result", &spacing(120, 0, 290), &format!("{bold}<w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/>")));
     o.push_str(&style("GhT", "Game title", &format!("<w:keepNext/>{}", spacing(280, 0, 320)), &format!("{bold}<w:sz w:val=\"26\"/><w:szCs w:val=\"26\"/>")));
     o.push_str(&style("GhS", "Game subtitle", &format!("<w:keepNext/>{}", spacing(0, 0, 262)), ""));
@@ -338,7 +340,7 @@ fn put(z: &mut ZipWriter<Cursor<Vec<u8>>>, name: &str, data: &[u8]) -> Result<()
 }
 
 /// Document DOCX des livres : même logique que `books_html` (une partie sans titre = la mise en page d'une
-/// partie ; sinon page de titre, puis les parties à la suite sous leur en-tête). `diagram_width_cm` : 1 à 8,05.
+/// partie ; sinon bloc de titre en tête de page 1, puis les parties à la suite sous leur en-tête). `diagram_width_cm` : 1 à 8,05.
 pub fn books_docx(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>) -> Result<Vec<u8>, String> {
     books_docx_with(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes())
 }
@@ -367,9 +369,12 @@ fn books_docx_with(
         }
         items_xml(b, &mut ctx, &mut body);
     } else {
-        // Page de titre : sa propre section à une colonne, sans en-tête ni pied (7 cm de haut = 3969 twips).
-        title_block(title.unwrap_or(""), subtitle.unwrap_or(""), "", 3969, &sect_pr("nextPage", 1, false), &mut body);
-        for b in books {
+        // Bloc de titre : section à une colonne, sans en-tête ni pied, close par un saut de section continu.
+        title_block(title.unwrap_or(""), subtitle.unwrap_or(""), "", 0, &sect_pr("nextPage", 1, false), &mut body);
+        for (i, b) in books.iter().enumerate() {
+            if i > 0 {
+                body.push_str(&para("Sep", "", "", ""));
+            }
             body.push_str(&para("GhT", "", "", &text_runs(&b.title, false)));
             body.push_str(&para("GhS", "", "", &text_runs(&b.subtitle, false)));
             if !b.notes.is_empty() {
@@ -378,7 +383,7 @@ fn books_docx_with(
             items_xml(b, &mut ctx, &mut body);
         }
     }
-    let kind = if single { "continuous" } else { "nextPage" };
+    let kind = "continuous"; // selection : le bloc de titre et les colonnes partagent la page 1
     let document = format!("{DECL}<w:document {NS}><w:body>{body}{}</w:body></w:document>", sect_pr(kind, 2, true));
 
     let header = format!("{DECL}<w:hdr {NS}>{}</w:hdr>", para("Header", "", "", &text_runs(head, false)));
@@ -520,6 +525,10 @@ mod tests {
         assert!(ct.contains("wordprocessingml.document.main+xml") && ct.contains("obfuscatedFont"));
         let doc = String::from_utf8_lossy(part(&parts, "word/document.xml")).into_owned();
         assert!(doc.contains("w:cols w:num=\"2\""));
+        // titre en une colonne, puis saut de section continu (pas de saut de page) vers les 2 colonnes
+        let one_col = doc.find("<w:cols w:space=\"708\"/>").unwrap();
+        assert!(doc.rfind("<w:type w:val=\"continuous\"/>").unwrap() > one_col && !doc[one_col..].contains("w:val=\"nextPage\""));
+        assert_eq!(doc.matches("<w:pStyle w:val=\"Sep\"/>").count(), 1, "games-1 separators");
         assert!(doc.contains("w:w=\"11906\" w:h=\"16838\""));
         assert!(doc.contains("Titre &amp; &lt;co&gt;"));
         assert!(doc.contains("½</w:t><w:noBreakHyphen/>"));

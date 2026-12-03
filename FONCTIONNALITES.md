@@ -153,8 +153,8 @@ raccourcis clavier de la fenêtre.
   (modifications non enregistrées comprises), l'enregistre à l'endroit choisi et l'ouvre.
 - **Fenêtre Base** : sélectionnez des parties, puis **Fichier › Imprimer les N parties…** ou
   **clic droit sur une ligne › Imprimer les N parties…**. Une boîte demande le **titre** (obligatoire,
-  par défaut le nom de la base) et un **sous-titre** facultatif ; le document commence par une page de
-  titre, puis les parties se suivent.
+  par défaut le nom de la base) et un **sous-titre** facultatif ; le titre est centré en haut de la
+  première page, puis les parties se suivent en deux colonnes, séparées par un filet.
 - **PDF ou Word** : le format se choisit dans la boîte d'enregistrement, par le type de fichier
   (**Documents PDF** ou **Documents Word**, .docx). Le fichier Word est modifiable ; la police EB Garamond
   y est incorporée, il a donc le même aspect sur tout ordinateur. Le PDF est produit par le moteur

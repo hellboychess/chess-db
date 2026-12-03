@@ -137,7 +137,7 @@ fn css(head: &str, figurinecb: Option<&[u8]>) -> String {
          .title .rule{width:55%;margin:5pt auto 6pt auto;height:1.8pt;border-top:0.8pt solid #000;border-bottom:0.4pt solid #000}\n\
          .title .sub{font-size:12pt;margin:0}\n\
          .title .notes{font-size:9pt;font-style:italic;margin:3pt 0 0 0}\n\
-         .titlepage{break-after:page;padding-top:7cm}\n\
+         .sep{width:40%;margin:12pt auto 0 auto;border-top:0.6pt solid #000;height:0;break-after:avoid}\n\
          .gh{margin:14pt 0 6pt 0;break-inside:avoid;break-after:avoid;text-align:left}\n\
          .gh .t{font-size:13pt;font-weight:700;margin:0}\n\
          .gh .s{font-size:10.5pt;margin:0}\n\
@@ -176,8 +176,8 @@ fn items_html(book: &Book, cb: bool, width_cm: f32, o: &mut String) {
     o.push_str(&format!("<p class=\"result\">{}</p>\n", esc(&book.result.replace("1/2-1/2", "½-½"))));
 }
 
-/// Document HTML des livres : une partie sans titre = la mise en page d'une partie ; sinon page de titre
-/// (avec `subtitle`), puis les parties à la suite sous leur en-tête. `diagram_width_cm` : largeur des diagrammes.
+/// Document HTML des livres : une partie sans titre = la mise en page d'une partie ; sinon bloc de titre
+/// (avec `subtitle`) en tête de page 1, puis les parties à la suite sous leur en-tête. `diagram_width_cm` : largeur des diagrammes.
 pub fn books_html(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>) -> String {
     books_html_with(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes())
 }
@@ -212,9 +212,13 @@ fn books_html_with(
         o.push_str("<div class=\"cols\">\n");
         items_html(b, cb, width, &mut o);
     } else {
-        o.push_str(&format!("<section class=\"titlepage\">{}</section>\n", title_block(title.unwrap_or(""), subtitle.unwrap_or(""), "")));
+        // Bloc de titre pleine largeur en tête de la page 1 (hors des colonnes), parties à la suite en 2 colonnes.
+        o.push_str(&title_block(title.unwrap_or(""), subtitle.unwrap_or(""), ""));
         o.push_str("<div class=\"cols\">\n");
-        for b in books {
+        for (i, b) in books.iter().enumerate() {
+            if i > 0 {
+                o.push_str("<div class=\"sep\"></div>\n"); // filet entre deux parties, jamais après la dernière
+            }
             o.push_str(&format!("<div class=\"gh\"><p class=\"t\">{}</p><p class=\"s\">{}</p>", esc(&b.title), esc(&b.subtitle)));
             if !b.notes.is_empty() {
                 o.push_str(&format!("<p class=\"n\">{}</p>", esc(&b.notes)));
@@ -291,14 +295,18 @@ mod tests {
     }
 
     #[test]
-    fn selection_has_title_page_and_headings() {
+    fn selection_has_title_block_and_headings() {
         let bs = [book("Partie A", vec![]), book("Partie B", vec![])];
         let h = books_html_with(&bs, Some("Mon titre"), Some("Mon sous-titre"), None, None);
-        assert!(h.contains("class=\"titlepage\"") && h.contains("<h1>Mon titre</h1>") && h.contains("Mon sous-titre"));
+        assert!(h.contains("<h1>Mon titre</h1>") && h.contains("Mon sous-titre") && !h.contains("titlepage") && !h.contains("break-after:page"));
+        assert!(h.find("<h1>").unwrap() < h.find("<div class=\"cols\">").unwrap(), "title block above the columns");
+        assert_eq!(h.matches("<div class=\"sep\">").count(), 1);
+        let three = [book("A", vec![]), book("B", vec![]), book("C", vec![])];
+        assert_eq!(books_html_with(&three, Some("T"), None, None, None).matches("<div class=\"sep\">").count(), 2);
         assert!(h.contains("<p class=\"t\">Partie A</p>") && h.contains("<p class=\"t\">Partie B</p>"));
         assert!(h.contains("content:\"Mon titre\""));
         let one = books_html_with(&bs[..1], None, None, None, None);
-        assert!(!one.contains("class=\"titlepage\"") && one.contains("content:\"head\""));
+        assert!(!one.contains("class=\"sep\"") && one.contains("content:\"head\""));
     }
 
     #[test]

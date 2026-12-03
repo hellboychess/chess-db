@@ -88,7 +88,7 @@ Programın üç tür penceresi vardır: **Ana sayfa** (veritabanlarınızın lis
 ## PDF ya da Word olarak yazdırmak
 
 - **Oyun penceresi**: **Dosya › Yazdır…** oyunu ekrandaki haliyle (kaydedilmemiş değişiklikler dahil) bir belgeye dönüştürür, seçtiğiniz yere kaydeder ve açar.
-- **Veritabanı penceresi**: oyunları seçin, sonra **Dosya › N oyunu yazdır…** ya da **bir satıra sağ tıklayıp › N oyunu yazdır…**. Bir kutu **başlık** (zorunlu, varsayılan veritabanının adı) ve isteğe bağlı bir **alt başlık** sorar; belge bir başlık sayfasıyla başlar, ardından oyunlar art arda gelir.
+- **Veritabanı penceresi**: oyunları seçin, sonra **Dosya › N oyunu yazdır…** ya da **bir satıra sağ tıklayıp › N oyunu yazdır…**. Bir kutu **başlık** (zorunlu, varsayılan veritabanının adı) ve isteğe bağlı bir **alt başlık** sorar; başlık ilk sayfanın üstüne ortalanır, ardından oyunlar iki sütunda art arda gelir ve bir çizgiyle ayrılır.
 - **PDF ya da Word**: biçim, kaydetme kutusunda dosya türüyle seçilir (**PDF belgeleri** ya da **Word belgeleri**, .docx). Word dosyası düzenlenebilir; EB Garamond yazı tipi içine gömülüdür, bu yüzden her bilgisayarda aynı görünür. PDF, Windows'un görüntüleme motoru (WebView2) ile, yazdırma kutusu açılmadan üretilir.
 - **Kitap sayfa düzeni**: A4, iki sütun metin, EB Garamond yazı tipi, notasyonda ve yorumlarda figürinler; PDF'de ve Word'de aynı düzen.
 - **Diyagramlar**: motorla zaten analiz edilmiş bir oyunda, otomatik seçilen 4 ile 7 diyagram (önce hatalar ve değerlendirmedeki en büyük değişimler, aralarında en az birkaç yarım hamle olacak şekilde) ve son konum. Kayıtlı analiz yoksa: işaretlenmiş hamleler ve son konum.

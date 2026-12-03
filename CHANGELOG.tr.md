@@ -6,7 +6,7 @@ En yeni değişiklikler en üstte. Güncellemek için Chess DB'yi kapatın, ard�
 ## 3 Aralık 2026
 
 **PDF ya da Word olarak yazdırmak**
-- Oyun penceresinde **Dosya › Yazdır…** (kaydedilmemiş değişiklikler dahil); Veritabanı penceresinde seçim için **Dosya** ya da **sağ tık**: başlık ve alt başlık, başlık sayfası, ardından oyunlar art arda.
+- Oyun penceresinde **Dosya › Yazdır…** (kaydedilmemiş değişiklikler dahil); Veritabanı penceresinde seçim için **Dosya** ya da **sağ tık**: başlık ve alt başlık, başlık ilk sayfanın üstünde, ardından oyunlar art arda, bir çizgiyle ayrılmış.
 - Biçim kaydetme kutusunda seçilir: **PDF belgeleri** ya da **Word belgeleri** (.docx, düzenlenebilir, EB Garamond yazı tipi gömülü).
 - İki sütunlu kitap düzeni (EB Garamond); analiz edilmiş bir oyunda motor analizine göre seçilen 4 ile 7 diyagram ve son konum.
 - Diyagram zorlamak için yeni **Diyagram** işareti (işaretler çubuğu, hamleye sağ tık).

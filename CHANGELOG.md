@@ -9,8 +9,8 @@ conservés.
 
 **Imprimer en PDF ou en Word**
 - **Fichier › Imprimer…** dans la fenêtre Partie (modifications non enregistrées comprises) ;
-  dans la fenêtre Base, **Fichier** ou **clic droit** sur la sélection : titre et sous-titre, page de
-  titre, puis les parties à la suite.
+  dans la fenêtre Base, **Fichier** ou **clic droit** sur la sélection : titre et sous-titre, bloc de
+  titre en haut de la première page, puis les parties à la suite, séparées par un filet.
 - Le format se choisit dans la boîte d'enregistrement : **Documents PDF** ou **Documents Word** (.docx,
   modifiable, police EB Garamond incorporée).
 - Mise en page de livre en deux colonnes (EB Garamond), avec 4 à 7 diagrammes choisis d'après

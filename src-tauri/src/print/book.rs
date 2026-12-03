@@ -36,7 +36,7 @@ pub struct Book {
     pub subtitle: String,
     pub running_head: String,
     pub notes: String,
-    /// Texte d'introduction (vide pour l'instant).
+    /// Texte d'introduction : le commentaire de la position de départ (marques `[#]` et commandes ôtées).
     pub intro: String,
     pub items: Vec<Item>,
     pub result: String,
@@ -208,10 +208,8 @@ pub fn from_game_with(g: &Game, lang: Lang, diagrams: &std::collections::BTreeSe
     let mut items = Vec::new();
     let mut block: Vec<Mv> = Vec::new();
 
+    // Commentaire de la position de départ = introduction de la partie (`Book.intro`), pas un premier `Item::Comment`.
     let (intro, _) = clean_all(&n[0].comments_after);
-    if !intro.is_empty() {
-        items.push(Item::Comment(intro));
-    }
     let mut cur = 0usize;
     while let Some(&c) = n[cur].children.first() {
         let c = c as usize;
@@ -260,7 +258,7 @@ pub fn from_game_with(g: &Game, lang: Lang, diagrams: &std::collections::BTreeSe
         title,
         subtitle,
         notes: notes.join(" · "),
-        intro: String::new(),
+        intro,
         items,
         result: h.result.clone(),
         lang,
@@ -476,6 +474,17 @@ mod tests {
         assert_eq!(caption, "After 1.e4");
         let (t, d) = clean("[#]");
         assert!(t.is_empty() && d);
+    }
+
+    #[test]
+    fn start_comment_is_the_intro_and_captions_stay_the_move() {
+        let g = game("{Partie [%clk 1:00:00] décisive} 1. e4 {[#] Le pion central} e5 *");
+        let b = from_game(&g, Lang::Fr);
+        assert_eq!(b.intro, "Partie décisive");
+        // pas répétée en premier commentaire ; le texte après `[#]` reste un commentaire, la légende reste le coup
+        assert_eq!(moves(&b.items), ["M:1.e4", "C:Le pion central", "D", "M:1...e5"]);
+        let Item::Diagram { caption, .. } = &b.items[2] else { panic!() };
+        assert_eq!(caption, "Après 1.e4");
     }
 
     #[test]

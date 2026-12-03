@@ -189,6 +189,10 @@ fn sep() -> String {
 }
 
 fn items_xml(book: &Book, ctx: &mut Ctx, o: &mut String) {
+    // Introduction de la partie, dans le style des commentaires (partie seule comme sélection).
+    if !book.intro.is_empty() {
+        o.push_str(&para("Comm", "", "", &segs_runs(&comment_segs(&book.intro, book.lang), ctx.cb.as_deref(), false)));
+    }
     for item in &book.items {
         match item {
             Item::Moves(ms) => {
@@ -364,9 +368,6 @@ fn books_docx_with(
     if single {
         let b = &books[0];
         title_block(&b.title, &b.subtitle, &b.notes, 0, &sect_pr("nextPage", 1, false), &mut body);
-        if !b.intro.is_empty() {
-            body.push_str(&para("Comm", "", "", &text_runs(&b.intro, false)));
-        }
         items_xml(b, &mut ctx, &mut body);
     } else {
         // Bloc de titre : section à une colonne, sans en-tête ni pied, close par un saut de section continu.
@@ -584,6 +585,19 @@ mod tests {
                 from_game_with(&g, Lang::Fr, &choose(&g, None))
             })
             .collect()
+    }
+
+    #[test]
+    fn fixture_intro_prints_once_before_the_moves() {
+        let b = games(include_bytes!("testdata/fixture.pgn"));
+        for (bytes, n) in [(books_docx(&b[..1], None, None, None).unwrap(), 1), (books_docx(&[b[0].clone(), b[0].clone()], Some("S"), None, None).unwrap(), 2)] {
+            let doc = String::from_utf8_lossy(part(&unzip(&bytes), "word/document.xml")).into_owned();
+            assert_eq!(doc.matches("Première partie du match").count(), n);
+            let i = doc.find("Première partie du match").unwrap();
+            let p = doc[..i].rfind("<w:p>").or_else(|| doc[..i].rfind("<w:p ")).unwrap();
+            assert!(doc[p..i].contains("w:val=\"Comm\""));
+            assert!(i < doc.find("w:val=\"Moves\"").unwrap());
+        }
     }
 
     /// Écrit `one.docx` (fixture) et `sel.docx` (fixture + 2 parties de twic_10k) dans `$T12_OUT`.

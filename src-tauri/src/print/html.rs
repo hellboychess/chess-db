@@ -156,6 +156,10 @@ fn title_block(title: &str, subtitle: &str, notes: &str) -> String {
 }
 
 fn items_html(book: &Book, cb: bool, width_cm: f32, o: &mut String) {
+    // Introduction de la partie, dans le style des commentaires (partie seule comme sélection).
+    if !book.intro.is_empty() {
+        o.push_str(&format!("<p class=\"comm\">{}</p>\n", segs_html(&comment_segs(&book.intro, book.lang), cb)));
+    }
     for item in &book.items {
         match item {
             Item::Moves(ms) => {
@@ -206,9 +210,6 @@ fn books_html_with(
     if single {
         let b = &books[0];
         o.push_str(&title_block(&b.title, &b.subtitle, &b.notes));
-        if !b.intro.is_empty() {
-            o.push_str(&format!("<p class=\"comm\">{}</p>\n", esc(&b.intro)));
-        }
         o.push_str("<div class=\"cols\">\n");
         items_html(b, cb, width, &mut o);
     } else {
@@ -327,6 +328,19 @@ mod tests {
                 from_game_with(&g, Lang::Fr, &choose(&g, None))
             })
             .collect()
+    }
+
+    #[test]
+    fn fixture_intro_prints_once_before_the_moves() {
+        let b = games(include_bytes!("testdata/fixture.pgn"));
+        assert!(b[0].intro.starts_with("Première partie du match"));
+        for h in [books_html(&b[..1], None, None, None), books_html(&[b[0].clone(), b[0].clone()], Some("S"), None, None)] {
+            let i = h.find("Première partie du match").expect("intro");
+            assert!(h[..i].ends_with("<p class=\"comm\">") && i < h.find("<p class=\"moves\">").unwrap());
+            assert!(h[i..].contains("Cf6") || h[i..].contains("f6"));
+        }
+        let one = books_html(&b[..1], None, None, None);
+        assert_eq!(one.matches("Première partie du match").count(), 1);
     }
 
     /// Écrit `one.html` (fixture) et `sel.html` (fixture + 2 parties de twic_10k) dans `$T10_OUT`.

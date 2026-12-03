@@ -328,7 +328,7 @@ mod tests {
         let out = std::path::PathBuf::from(std::env::var("T10_OUT").expect("T10_OUT"));
         std::fs::create_dir_all(&out).unwrap();
         let fixture = games(include_bytes!("testdata/fixture.pgn"));
-        std::fs::write(out.join("one.html"), books_html(&fixture[..1], None, None, None)).unwrap();
+        std::fs::write(out.join("one.html"), books_html(&fixture[..1], None, None, std::env::var("T10_WIDTH").ok().and_then(|w| w.parse().ok()))).unwrap();
         let twic = std::fs::read("../testdata/twic_10k.pgn").expect("twic_10k.pgn");
         let head = &twic[..twic.len().min(200_000)];
         let cut = String::from_utf8_lossy(head).rfind("\n[Event ").unwrap_or(head.len());

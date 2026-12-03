@@ -111,3 +111,4 @@ Approved: 2026-12-03   Planner: pa-planner   Plan-hash: 47192c5971c43ac4ccc807cc
 - 2026-12-03 claude: T8's in-app check (exe with the oversized Hash engines.json) is owed in T14's developer trial; review-runner error line left as follow-up
 - 2026-12-03 router: T9 next -> done
 - 2026-12-03 router: T10 next -> done
+- 2026-12-03 claude: developer 2026-12-03: T13 diagram size gets three modes: fit column (default), percent of column width, fixed size in cm or px (px = 1/96 in); both outputs honour it; also move blocks justified (done in T11)

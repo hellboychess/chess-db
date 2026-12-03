@@ -1,5 +1,6 @@
 //! Impression PDF (livres) : compile une source Typst en PDF, entièrement hors ligne.
 
+pub mod board_svg;
 pub mod book;
 pub mod diagrams;
 mod fonts;

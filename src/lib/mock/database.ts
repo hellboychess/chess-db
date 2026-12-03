@@ -52,6 +52,11 @@ import type {
   TournamentsPage,
   ModelInfo,
   AiReply,
+  AiLevel,
+  AiStatus,
+  AiEstimate,
+  AiCommented,
+  Review,
   ClaudeStatus,
   ProviderConfig,
   ProviderView,
@@ -1175,4 +1180,60 @@ export async function aiTest(_id: string, lang: string): Promise<AiReply> {
   const reponse = lang === "fr" ? "Bobby Fischer." : lang === "tr" ? "Bobby Fischer kazandı." : "Bobby Fischer won.";
   const text = JSON.stringify({ reponse });
   return { json: JSON.parse(text), text, model: "modele-a", inputTokens: 20, outputTokens: 8, ms: 420 };
+}
+
+// --- Commentaires de partie par l'IA ---
+
+// Fournisseur d'IA fictif actif, avec réglage de la réflexion. Pour tester les autres états depuis la console
+// du navigateur : `__mockAi.provider = null` (aucun fournisseur), `__mockAi.supportsReasoning = false`,
+// `__mockAi.subscription = true` (abonnement, sans coût au jeton).
+export const mockAi: { provider: string | null; supportsReasoning: boolean; subscription: boolean } = {
+  provider: "IA fictive",
+  supportsReasoning: true,
+  subscription: false,
+};
+if (typeof window !== "undefined") (window as unknown as { __mockAi: typeof mockAi }).__mockAi = mockAi;
+
+export async function aiStatus(): Promise<AiStatus> {
+  await delay();
+  return { provider: mockAi.provider, supportsReasoning: mockAi.provider ? mockAi.supportsReasoning : false };
+}
+
+export async function aiEstimateGame(game: Game, _review: Review, level: AiLevel): Promise<AiEstimate> {
+  await delay();
+  if (!mockAi.provider) throw new Error("Aucun fournisseur d'IA n'est actif.");
+  const input = 1500 + game.nodes.length * 60;
+  const [expected, max] = level === "low" ? [11682, 16384] : level === "medium" ? [9663, 24576] : [23724, 32768];
+  const money = (out: number) => (mockAi.subscription ? null : (input * 3 + out * 15) / 1_000_000);
+  return {
+    inputTokens: input,
+    outputTokensExpected: expected,
+    outputTokensMax: max,
+    cost: money(expected),
+    costMax: money(max),
+    priceDate: mockAi.subscription ? null : "2026-11-01",
+    subscription: mockAi.subscription,
+    model: "modele-b",
+  };
+}
+
+export async function aiCommentGame(game: Game, _review: Review, level: AiLevel): Promise<AiCommented> {
+  await delay();
+  if (!mockAi.provider) throw new Error("Aucun fournisseur d'IA n'est actif.");
+  const nodes = game.nodes.map((n) => ({ ...n }));
+  // Un commentaire sur le premier coup joué.
+  const first = nodes[0]?.children[0];
+  if (first !== undefined) nodes[first].commentsAfter = [...(nodes[first].commentsAfter ?? []), "Commentaire fictif de l'IA sur ce coup."];
+  return {
+    game: { ...game, nodes },
+    applied: { written: 1, droppedComments: 2, droppedTheory: 1, droppedNags: 0, droppedVariations: 1, diagrams: 1 },
+    usage: {
+      model: "modele-b",
+      inputTokens: 3200,
+      outputTokens: level === "low" ? 5200 : 9800,
+      thinkingTokens: mockAi.supportsReasoning ? 4100 : null,
+      ms: 7300,
+      reasoningIgnored: !mockAi.supportsReasoning,
+    },
+  };
 }

@@ -47,6 +47,8 @@
   import { endText, givesCheck, moveParts } from "$lib/chess/notation";
   import {
     annotateGame,
+    aiCommentGame,
+    aiEstimateGame,
     attachReview,
     getGameReview,
     onGameReview,
@@ -101,6 +103,8 @@
     GameWindowParams,
     Judgment,
     ReviewSettings,
+    Review,
+    AiLevel,
     ReviewView,
     LegalMove,
     PositionTree,
@@ -108,7 +112,7 @@
   import type { Arrow } from "$lib/components/board/Board.svelte";
   import { moveGlyph, type BoardGlyph } from "$lib/chess/glyphs";
   import { movesLabel, requestPositionSearch } from "$lib/positionSearch";
-  import { t, tParts } from "$lib/i18n/index.svelte";
+  import { fmt, t, tParts } from "$lib/i18n/index.svelte";
 
   const defaults = { boardWidth: 760 };
   const layout = persistedLayout("game", defaults);
@@ -608,6 +612,8 @@
   /** Les annotations de l'analyse ont été ajoutées à la partie affichée. */
   let reviewAnnotated = $state(false);
   let reviewSettings: ReviewSettings | null = null;
+  /** Niveau des commentaires de l'IA demandés avec l'analyse en cours, ou `null`. */
+  let reviewAi: AiLevel | null = null;
   const mainNodes = $derived(mainLine(session.nodes));
   const reviewing = $derived(!!reviewProgress && !reviewProgress.finished);
   const reviewValid = $derived(reviewView ? matchingPlies(reviewView, session.nodes, mainNodes) : 0);
@@ -681,9 +687,23 @@
     reviewDialogOpen = true;
   }
 
-  async function startReview(s: ReviewSettings) {
+  /** Estimation avant l'analyse : la partie avec une analyse vide (les erreurs repérées ajouteront un peu d'entrée). */
+  function estimateAi(level: AiLevel) {
+    const empty = { inaccuracies: 0, mistakes: 0, blunders: 0, acpl: null, accuracy: null, phases: [null, null, null] };
+    const review: Review = {
+      positions: mainNodes.map(() => ({ chances: 0, depth: 0 })),
+      middlegame: null,
+      endgame: null,
+      white: empty,
+      black: empty,
+    };
+    return aiEstimateGame(session.game!, review, level);
+  }
+
+  async function startReview(s: ReviewSettings, ai: AiLevel | null) {
     const game = session.game;
     if (!game) return;
+    reviewAi = ai;
     const moves = mainNodes.slice(1).map((n) => session.nodes[n].uci);
     reviewSettings = s;
     reviewShown = true;
@@ -709,6 +729,9 @@
         void loadReview();
       } else {
         say(ev.view?.saved ? t("game.say.reviewSaved") : t("game.say.reviewDone"));
+        const level = reviewAi;
+        reviewAi = null;
+        if (level && ev.view) void commentWithAi(ev.view.review, level);
         const s = reviewSettings;
         if (s && s.seconds === 0) rememberSpeed(engines.find((e) => e.id === s.engine), s.threads, ev.total, ev.elapsedMs, s.profile);
       }
@@ -759,6 +782,37 @@
     }
   }
 
+  /** Commentaires de l'IA d'après l'analyse du moteur : la partie est remplacée (à enregistrer ensuite, Ctrl+S). */
+  async function commentWithAi(review: Review, level: AiLevel) {
+    const game = session.game;
+    if (!game) return;
+    say(t("game.say.aiRunning"), 600000);
+    try {
+      const { game: commented, applied: a, usage: u } = await aiCommentGame(game, review, level);
+      session.replaceNodes(commented.nodes);
+      const thinking = u.thinkingTokens === null ? "" : t("game.ai.thinking", { count: fmt(u.thinkingTokens) });
+      const n = (v: number | null) => (v === null ? "?" : fmt(v));
+      let line = t("game.ai.result", {
+        model: u.model,
+        written: a.written,
+        comments: a.droppedComments,
+        theory: a.droppedTheory,
+        nags: a.droppedNags,
+        variations: a.droppedVariations,
+        diagrams: a.diagrams,
+        input: n(u.inputTokens),
+        output: n(u.outputTokens),
+        thinking,
+        seconds: fmt(u.ms / 1000, { maximumFractionDigits: 1 }),
+      });
+      if (u.reasoningIgnored) line += " " + t("game.ai.reasoningIgnored");
+      say(line, 30000);
+    } catch (e) {
+      say("");
+      showError(t("game.error.aiComment"), e);
+    }
+  }
+
   /** Bilan : coup suivant de cette sorte pour ce joueur (en boucle). */
   function nextJudged(white: boolean, j: Judgment) {
     const view = reviewView;
@@ -779,10 +833,10 @@
   // --- Presse-papiers ---
   let flash = $state("");
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
-  function say(text: string) {
+  function say(text: string, ms = 2500) {
     flash = text;
     clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => (flash = ""), 2500);
+    flashTimer = setTimeout(() => (flash = ""), ms);
   }
   async function copyFen() {
     const fen = session.node?.fen;
@@ -1469,7 +1523,8 @@
   mode="game"
   {engines}
   positions={mainNodes.length}
-  onstart={(s) => void startReview(s)}
+  aiEstimate={estimateAi}
+  onstart={(s, _workers, _redo, ai) => void startReview(s, ai)}
   onmanage={() => {
     reviewDialogOpen = false;
     enginesOpen = true;

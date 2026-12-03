@@ -197,4 +197,9 @@ export const game = {
   "game.help.copyGame": "Oyunu kopyala (PGN, varyantlar ve yorumlarla)",
   "game.help.paste": "Panodaki oyunu burada aç (bir web sitesinden ya da ChessBase'ten kopyalanmış PGN, ya da bir listeden kopyalanmış oyun)",
   "game.help.windows": "Programın sonraki, önceki penceresi",
+  "game.say.aiRunning": "Yapay zekâ yorumları sürüyor…",
+  "game.ai.thinking": ", {count} düşünme",
+  "game.ai.result": "Yapay zekâ ({model}): {written} yazıldı; atılan: {comments} yorum, {theory} teori, {nags} işaret, {variations} varyant; {diagrams} diyagram; jeton: {input} gönderildi, {output} alındı{thinking}; {seconds} sn. Kaydetmek için Ctrl+S.",
+  "game.ai.reasoningIgnored": "Bu model düşünmeyi ayarlamadı: seçilen düzeyin etkisi olmadı.",
+  "game.error.aiComment": "Yapay zekâ yorumları eklenemiyor",
 } as const satisfies Translation<typeof fr>;

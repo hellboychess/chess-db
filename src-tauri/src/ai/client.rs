@@ -84,8 +84,8 @@ impl Level {
     /// Plafond de jetons de sortie (réflexion + réponse visible) pour ce niveau.
     pub fn max_tokens(self) -> u32 {
         match self {
-            Level::Low => 8192,
-            Level::Medium => 16384,
+            Level::Low => 16384,    // was 8192
+            Level::Medium => 24576, // was 16384
             Level::High => 32768,
         }
     }
@@ -743,7 +743,7 @@ mod tests {
         assert!(sr(ProviderKind::OpenAiCompatible, "other", "https://openrouter.ai/api/v1"));
         assert!(!sr(ProviderKind::OpenAiCompatible, "other", "http://localhost:11434/v1"));
         assert!(!sr(ProviderKind::OpenAiCompatible, "", ""));
-        assert_eq!((Level::Low.max_tokens(), Level::Medium.max_tokens(), Level::High.max_tokens()), (8192, 16384, 32768));
+        assert_eq!((Level::Low.max_tokens(), Level::Medium.max_tokens(), Level::High.max_tokens()), (16384, 24576, 32768)); // was (8192, 16384, 32768)
     }
 
     #[test]

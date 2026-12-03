@@ -8,7 +8,8 @@
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
   import { settings } from "$lib/settings.svelte";
-  import { t, tParts } from "$lib/i18n/index.svelte";
+  import { aiStatus } from "$lib/api";
+  import { fmt, t, tParts } from "$lib/i18n/index.svelte";
   import {
     HASH_SIZES,
     LONG_REVIEW_MS,
@@ -23,7 +24,7 @@
     msPerPosition,
     qualityLabel,
   } from "$lib/review";
-  import type { EngineConfig, ReviewEstimate, ReviewProfile, ReviewSettings } from "$lib/chess/types";
+  import type { AiEstimate, AiLevel, AiStatus, EngineConfig, ReviewEstimate, ReviewProfile, ReviewSettings } from "$lib/chess/types";
 
   type Props = {
     open?: boolean;
@@ -35,10 +36,13 @@
     estimate?: ReviewEstimate | null;
     /** Ce qui est analysé, pour le titre : « 12 parties », « toute la base »… */
     what?: string;
-    onstart: (settings: ReviewSettings, workers: number, redo: boolean) => void;
+    /** Estimation du coût du commentaire par l'IA (fenêtre Partie) ; absente : pas de commentaires de l'IA. */
+    aiEstimate?: (level: AiLevel) => Promise<AiEstimate>;
+    /** `ai` : niveau de réflexion si « Ajouter les commentaires de l'IA » est coché, sinon `null`. */
+    onstart: (settings: ReviewSettings, workers: number, redo: boolean, ai: AiLevel | null) => void;
     onmanage?: () => void;
   };
-  let { open = $bindable(false), mode, engines, positions = 0, estimate = null, what = "", onstart, onmanage }: Props = $props();
+  let { open = $bindable(false), mode, engines, positions = 0, estimate = null, what = "", aiEstimate, onstart, onmanage }: Props = $props();
 
   const uid = $props.id();
   const cores = typeof navigator !== "undefined" && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
@@ -51,6 +55,16 @@
   let hash = $state(256);
   let workers = $state(1);
   let redo = $state(false);
+  let aiOn = $state(false);
+  let aiLevel = $state<AiLevel>("medium");
+  let ai = $state<AiStatus | null>(null);
+  let aiCost = $state<AiEstimate | null>(null);
+  let aiFailed = $state(false);
+  const AI_LEVELS: [AiLevel, "review.ai.low" | "review.ai.medium" | "review.ai.high"][] = [
+    ["low", "review.ai.low"],
+    ["medium", "review.ai.medium"],
+    ["high", "review.ai.high"],
+  ];
 
   /** Choix de qualité à partir des réglages gardés et du moteur : un temps fixe reste, un profil cède au moteur. */
   function resetChoice() {
@@ -71,6 +85,26 @@
       hash = settings.reviewHash;
       workers = Math.min(cores, settings.reviewWorkers);
       redo = false;
+      aiOn = false;
+      aiLevel = settings.aiLevel;
+      aiCost = null;
+      ai = null;
+      if (aiEstimate) void aiStatus().then((s) => (ai = s)).catch(() => (ai = { provider: null, supportsReasoning: false }));
+    });
+  });
+  // Estimation du coût : à l'ouverture (case cochée) et à chaque changement de niveau ; la plus récente seule compte.
+  let aiSeq = 0;
+  $effect(() => {
+    const level = aiLevel;
+    const wanted = open && aiOn && !!ai?.provider && !!aiEstimate;
+    if (!wanted) return;
+    const seq = ++aiSeq;
+    untrack(() => {
+      aiCost = null;
+      aiFailed = false;
+      void aiEstimate!(level)
+        .then((e) => seq === aiSeq && (aiCost = e))
+        .catch(() => seq === aiSeq && (aiFailed = true));
     });
   });
   // Liste des moteurs relue pendant que la fenêtre est ouverte : le moteur choisi reste,
@@ -113,8 +147,10 @@
     settings.reviewHash = hash;
     if (mode === "game") settings.reviewThreads = threads;
     else settings.reviewWorkers = workers;
+    const aiAsked = mode === "game" && aiOn && !!ai?.provider;
+    if (aiAsked) settings.aiLevel = aiLevel;
     open = false;
-    onstart({ engine, seconds, threads: mode === "game" ? threads : 1, hash, profile }, workers, redo);
+    onstart({ engine, seconds, threads: mode === "game" ? threads : 1, hash, profile }, workers, redo, aiAsked ? aiLevel : null);
   }
 </script>
 
@@ -200,6 +236,41 @@
         {/if}
       {/if}
 
+      {#if mode === "game" && aiEstimate}
+        <div class="ai">
+          <label class="check"><input type="checkbox" bind:checked={aiOn} disabled={!ai?.provider} /> {t("review.ai.comment")}</label>
+          {#if ai && !ai.provider}
+            <p class="hint">{t("review.ai.noProvider")}</p>
+          {:else if aiOn && ai}
+            <div class="grid">
+              <label for="{uid}-ailevel">{t("review.ai.level")}</label>
+              <select id="{uid}-ailevel" bind:value={aiLevel} disabled={!ai.supportsReasoning}>
+                {#each AI_LEVELS as [value, label] (value)}<option {value}>{t(label)}</option>{/each}
+              </select>
+            </div>
+            {#if !ai.supportsReasoning}
+              <p class="hint">{t("review.ai.noReasoning")}</p>
+            {/if}
+            <p class="hint" aria-live="polite">
+              {#if aiFailed}
+                {t("review.ai.estimateFailed")}
+              {:else if !aiCost}
+                {t("review.ai.estimating")}
+              {:else}
+                {t("review.ai.tokens", { input: fmt(aiCost.inputTokens), output: fmt(aiCost.outputTokensExpected), max: fmt(aiCost.outputTokensMax) })}
+                {#if aiCost.subscription}
+                  {t("review.ai.subscription")}
+                {:else if aiCost.cost !== null && aiCost.costMax !== null}
+                  {t("review.ai.cost", { cost: fmt(aiCost.cost, { style: "currency", currency: "USD" }), max: fmt(aiCost.costMax, { style: "currency", currency: "USD" }), date: aiCost.priceDate ?? "" })}
+                {:else}
+                  {t("review.ai.noPrice")}
+                {/if}
+              {/if}
+            </p>
+          {/if}
+        </div>
+      {/if}
+
       {#if ready}
         <p class="duration" class:long>
           {#each mode === "game" ? tParts("review.duration.positions", { positions: toDo }) : tParts("review.duration.games", { count: games }) as part}
@@ -249,6 +320,11 @@
   .muted {
     color: var(--text-muted);
     font-size: var(--text-sm);
+  }
+  .ai {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
   }
   .advice {
     font-size: var(--text-sm);

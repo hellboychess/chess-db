@@ -196,4 +196,9 @@ export const game = {
   "game.help.copyGame": "Copier la partie (PGN, avec variantes et commentaires)",
   "game.help.paste": "Ouvrir ici la partie du presse-papiers (PGN copié d'un site, de ChessBase, ou partie copiée d'une liste)",
   "game.help.windows": "Fenêtre suivante, précédente du programme",
+  "game.say.aiRunning": "Commentaires de l'IA en cours…",
+  "game.ai.thinking": ", {count} de réflexion",
+  "game.ai.result": "IA ({model}) : {written} écrits ; écartés : {comments} commentaires, {theory} théorie, {nags} signes, {variations} variantes ; {diagrams} diagrammes ; jetons : {input} envoyés, {output} reçus{thinking} ; {seconds} s. Ctrl+S pour enregistrer.",
+  "game.ai.reasoningIgnored": "Ce modèle n'a pas réglé la réflexion : le niveau choisi n'a pas eu d'effet.",
+  "game.error.aiComment": "Commentaires de l'IA impossibles",
 } as const satisfies Section<"game">;

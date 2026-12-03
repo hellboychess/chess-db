@@ -796,6 +796,48 @@ export type ClaudeStatus = {
   detail: string | null;
 };
 
+/** Niveau de réflexion demandé à l'IA pour commenter une partie. */
+export type AiLevel = "low" | "medium" | "high";
+
+/** Fournisseur d'IA actif et s'il règle la réflexion (`ai_status`). */
+export type AiStatus = { provider: string | null; supportsReasoning: boolean };
+
+/** Coût prévu d'un commentaire de partie (`ai_estimate_game`). */
+export type AiEstimate = {
+  inputTokens: number;
+  outputTokensExpected: number;
+  outputTokensMax: number;
+  /** Dollars pour la sortie attendue ; `null` sans prix connu ou avec un abonnement. */
+  cost: number | null;
+  /** Dollars pour la sortie maximale. */
+  costMax: number | null;
+  priceDate: string | null;
+  /** Claude Code : abonnement, pas de coût au jeton. */
+  subscription: boolean;
+  model: string | null;
+};
+
+/** Ce qui a été écrit dans la partie et ce qui a été écarté (`ai_comment_game`). */
+export type AiApplied = {
+  written: number;
+  droppedComments: number;
+  droppedTheory: number;
+  droppedNags: number;
+  droppedVariations: number;
+  diagrams: number;
+};
+
+export type AiUsage = {
+  model: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  thinkingTokens: number | null;
+  ms: number;
+  reasoningIgnored: boolean;
+};
+
+export type AiCommented = { game: Game; applied: AiApplied; usage: AiUsage };
+
 export type AiReply = {
   json: unknown;
   text: string;

@@ -218,7 +218,8 @@ pub fn parse_envelope(v: &Value, alias: &str, wall_ms: u64) -> Result<AiReply, S
         output_tokens: tokens("output_tokens"),
         ms: v["duration_ms"].as_u64().unwrap_or(wall_ms),
         reasoning_ignored: false,
-        thinking_tokens: None,
+        // Détail de la sortie (`output_tokens_details.thinking_tokens`) quand le CLI le donne.
+        thinking_tokens: v["usage"]["output_tokens_details"].get("thinking_tokens").or_else(|| v["usage"].get("thinking_tokens")).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()),
     })
 }
 
@@ -319,6 +320,14 @@ mod tests {
         assert_eq!(parse_envelope(&v, "haiku", 1).unwrap().input_tokens, Some(5502));
         let v = json!({"is_error": false, "subtype": "success", "result": "{\"a\":1}", "usage": {"cache_read_input_tokens": 7}});
         assert_eq!(parse_envelope(&v, "haiku", 1).unwrap().input_tokens, Some(7));
+    }
+
+    #[test]
+    fn jetons_de_reflexion_quand_presents() {
+        let base = |usage: Value| json!({"is_error": false, "subtype": "success", "result": "{\"a\":1}", "usage": usage});
+        assert_eq!(parse_envelope(&base(json!({"output_tokens": 9, "output_tokens_details": {"thinking_tokens": 4}})), "haiku", 1).unwrap().thinking_tokens, Some(4));
+        assert_eq!(parse_envelope(&base(json!({"thinking_tokens": 6})), "haiku", 1).unwrap().thinking_tokens, Some(6));
+        assert_eq!(parse_envelope(&base(json!({"output_tokens": 9})), "haiku", 1).unwrap().thinking_tokens, None);
     }
 
     #[cfg(windows)]

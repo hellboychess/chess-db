@@ -64,6 +64,11 @@ import type {
   VerifyReport,
   ModelInfo,
   AiReply,
+  AiLevel,
+  AiStatus,
+  AiEstimate,
+  AiCommented,
+  Review,
   ClaudeStatus,
   ProviderConfig,
   ProviderView,
@@ -957,6 +962,24 @@ const mockReview = () => import("$lib/mock/review");
  * cette fenêtre ; progression et résultat par `onGameReview`. Si c'est la partie `id` de
  * `base` et que ses coups n'ont pas changé, l'analyse y est enregistrée.
  */
+/** Fournisseur d'IA actif (nom, réglage de la réflexion), pour la fenêtre d'analyse. */
+export async function aiStatus(): Promise<AiStatus> {
+  if (inTauri) return invoke<AiStatus>("ai_status");
+  return (await mock()).aiStatus();
+}
+
+/** Coût prévu du commentaire de la partie par l'IA, avant l'appel. */
+export async function aiEstimateGame(game: Game, review: Review, level: AiLevel): Promise<AiEstimate> {
+  if (inTauri) return invoke<AiEstimate>("ai_estimate_game", { pgn: gamePgn(game), review, level });
+  return (await mock()).aiEstimateGame(game, review, level);
+}
+
+/** La partie commentée par l'IA d'après l'analyse du moteur, avec ce qui a été écrit ou écarté. */
+export async function aiCommentGame(game: Game, review: Review, level: AiLevel): Promise<AiCommented> {
+  if (inTauri) return invoke<AiCommented>("ai_comment_game", { pgn: gamePgn(game), review, level });
+  return (await mock()).aiCommentGame(game, review, level);
+}
+
 export async function startGameReview(
   base: string | null,
   id: number | null,

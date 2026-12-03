@@ -4,7 +4,7 @@
 
 import { isPieceSetId, type PieceSetId } from "$lib/chess/pieces";
 import type { FigurineStyle } from "$lib/chess/notation";
-import type { ReviewProfile } from "$lib/chess/types";
+import type { AiLevel, ReviewProfile } from "$lib/chess/types";
 import type { LanguageSetting, Locale, PlainKey } from "$lib/i18n/index.svelte";
 
 const KEY = "chess-db.settings";
@@ -93,6 +93,8 @@ export type Settings = {
   reviewWorkers: number;
   /** Durée mesurée d'une position en qualité Standard avec un cœur, en ms, par moteur (durée estimée). */
   reviewSpeed: Record<string, number>;
+  /** Dernier niveau de réflexion choisi pour les commentaires de l'IA. */
+  aiLevel: AiLevel;
 };
 
 export type DiagramMode = "fit" | "percent" | "cm" | "px";
@@ -166,6 +168,7 @@ export const defaults: Settings = {
   reviewHash: 256,
   reviewWorkers: 1,
   reviewSpeed: {},
+  aiLevel: "medium",
 };
 
 /** Hauteur d'une ligne de la liste de parties, en px. */
@@ -257,6 +260,7 @@ function load(): Settings {
     reviewHash: intIn(raw.reviewHash, 1, 65536, defaults.reviewHash),
     reviewWorkers: intIn(raw.reviewWorkers, 1, 64, defaults.reviewWorkers),
     reviewSpeed: loadSpeeds(raw.reviewSpeed),
+    aiLevel: oneOf(raw.aiLevel, ["low", "medium", "high"] as const, defaults.aiLevel),
   };
 }
 

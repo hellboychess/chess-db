@@ -1283,10 +1283,10 @@ mod tests {
     #[test]
     fn estimation_des_jetons() {
         // 9 + 6 = 15 caractères : 9 jetons à 1,8 caractère par jeton (8,33 arrondi au-dessus) ; 4 + 0 : 3.
-        assert_eq!(estimate_tokens("système!!", "usager", Level::Medium), (9, 9663, 16384));
+        assert_eq!(estimate_tokens("système!!", "usager", Level::Medium), (9, 9663, 24576)); // max was 16384
         assert_eq!(estimate_tokens("", "", Level::High), (0, 23724, 32768));
         // Attendu plafonné au maximum du niveau.
-        assert_eq!(estimate_tokens("", "", Level::Low), (0, 8192, 8192));
+        assert_eq!(estimate_tokens("", "", Level::Low), (0, 11682, 16384)); // was (0, 8192, 8192)
         // Les caractères comptent, pas les octets : « é » vaut 1.
         assert_eq!(estimate_tokens("éééé", "", Level::Low).0, 3);
     }
@@ -1613,7 +1613,7 @@ mod tests {
         })
         .unwrap();
         let (system, user, max, timeout, reasoning) = seen.into_inner().unwrap();
-        assert_eq!((system.as_str(), max, timeout, reasoning), (prompts(Lang::Fr).0, 16384, std::time::Duration::from_secs(180), Some(Level::Medium)));
+        assert_eq!((system.as_str(), max, timeout, reasoning), (prompts(Lang::Fr).0, 24576, std::time::Duration::from_secs(180), Some(Level::Medium)));
         assert!(user.starts_with(&prompts(Lang::Fr).1));
         assert_eq!(out.applied.written, 2);
         assert_eq!(out.game.nodes[0].comments_after.last().map(String::as_str), Some("Une partie courte."));

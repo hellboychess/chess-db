@@ -197,4 +197,9 @@ export const game = {
   "game.help.copyGame": "Copy game (PGN, with variations and comments)",
   "game.help.paste": "Open the game from the clipboard here (PGN copied from a website, from ChessBase, or a game copied from a list)",
   "game.help.windows": "Next, previous program window",
+  "game.say.aiRunning": "AI comments in progress…",
+  "game.ai.thinking": ", {count} reasoning",
+  "game.ai.result": "AI ({model}): {written} written; dropped: {comments} comments, {theory} theory, {nags} signs, {variations} variations; {diagrams} diagrams; tokens: {input} sent, {output} received{thinking}; {seconds} s. Ctrl+S to save.",
+  "game.ai.reasoningIgnored": "This model did not adjust reasoning: the chosen level had no effect.",
+  "game.error.aiComment": "Cannot add the AI's comments",
 } as const satisfies Translation<typeof fr>;

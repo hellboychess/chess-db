@@ -26,7 +26,8 @@
 
 // Commentaire : alinéa de 1,2 em en première ligne.
 #let comm(c) = block(above: 0pt, below: 0pt, width: 100%, {
-  set par(first-line-indent: (amount: 1.2em, all: true))
+  // first-line-indent ne s'applique pas ici (contenu seul dans un bloc) : retrait explicite
+  h(1.2em)
   c
 })
 

@@ -16,7 +16,7 @@ import { t, type PlainKey } from "$lib/i18n/index.svelte";
 export type FigurineStyle = "unicode" | "figurinecb";
 
 /** Morceau de texte affiché ; `cb` : à dessiner avec la police FigurineCB. */
-export type Part = { text: string; cb?: boolean; title?: string };
+export type Part = { text: string; cb?: boolean; title?: string; diagram?: boolean };
 
 /** Un signe : son équivalent Unicode, son caractère dans FigurineCB et son sens (clé de traduction). */
 type Sign = { u: string; cb?: string; title: PlainKey };
@@ -118,6 +118,12 @@ const PRIVATE_ALL = /[-]/g;
 
 /** Texte de commentaire découpé : signes ChessBase traduits, le reste tel quel. */
 export function commentParts(text: string, style: FigurineStyle): Part[] {
+  // `[#]` : marqueur « Diagramme », montré par une petite icône à la place du texte.
+  if (text.includes("[#]"))
+    return text.split("[#]").flatMap((s, i) => [
+      ...(i ? [{ text: "", diagram: true, title: t("notation.diagram") }] : []),
+      ...(s ? commentParts(s, style) : []),
+    ]);
   if (!PRIVATE.test(text)) return [{ text }];
   const parts: Part[] = [];
   let last = 0;

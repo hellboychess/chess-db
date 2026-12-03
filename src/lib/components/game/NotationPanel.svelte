@@ -132,6 +132,7 @@
       );
     }
     out.push(
+      ...(n > 0 ? [{ label: t("notation.diagram"), checked: session.hasDiagram(n), run: () => session.toggleDiagram(n) }] : []),
       {
         label: n > 0 ? t("notation.comment.after") : t("notation.comment.before"),
         shortcut: t("notation.shortcut.comment"),
@@ -204,7 +205,7 @@
     if (!game) return;
     commentNode = n;
     commentMode = "after";
-    commentText = session.commentAfter(n);
+    commentText = session.commentAfter(n).split("[#]").join(" ").replace(/\s+/g, " ").trim();
     commentOpen = true;
     tick().then(() => commentField?.select());
   }
@@ -222,7 +223,7 @@
 
   function saveComment() {
     if (commentMode === "before") session.setCommentBefore(commentNode, commentText);
-    else session.setCommentAfter(commentNode, commentText);
+    else session.setCommentAfter(commentNode, session.hasDiagram(commentNode) ? `${commentText} [#]` : commentText);
     commentOpen = false;
   }
 

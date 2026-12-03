@@ -49,6 +49,7 @@ export const notation = {
   "notation.signs.otherTitle": "Diğer işaretler: tek hamle, en iyisi, şu fikirle, yenilik, inisiyatif, saldırı…",
   "notation.signs.more": "Diğer",
   "notation.signs.clear": "Hamlenin işaretlerini kaldır",
+  "notation.diagram": "Diyagram",
   "notation.sign.withSymbol": "{title} ({sign})",
 
   // --- Commentaires ---

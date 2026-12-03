@@ -48,6 +48,7 @@ export const notation = {
   "notation.signs.otherTitle": "Autres signes : seul coup, meilleur est, avec l'idée, nouveauté, initiative, attaque…",
   "notation.signs.more": "Autres",
   "notation.signs.clear": "Retirer les signes du coup",
+  "notation.diagram": "Diagramme",
   "notation.sign.withSymbol": "{title} ({sign})",
 
   // --- Commentaires ---

@@ -49,6 +49,7 @@ export const notation = {
   "notation.signs.otherTitle": "Other symbols: only move, best is, with the idea, novelty, initiative, attack…",
   "notation.signs.more": "Other",
   "notation.signs.clear": "Remove the symbols from the move",
+  "notation.diagram": "Diagram",
   "notation.sign.withSymbol": "{title} ({sign})",
 
   // --- Commentaires ---

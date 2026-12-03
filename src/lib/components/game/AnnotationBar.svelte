@@ -8,6 +8,7 @@
   import ToolButton from "$lib/components/ui/ToolButton.svelte";
   import { MOVE_NAG_CODES, nagSign, OTHER_NAG_CODES, POSITION_NAG_CODES, type FigurineStyle } from "$lib/chess/notation";
   import type { GameSession } from "$lib/game/session.svelte";
+  import Signs from "./Signs.svelte";
   import { t } from "$lib/i18n/index.svelte";
 
   type Props = {
@@ -22,6 +23,7 @@
   const nags = $derived(session.nodes[n]?.nags ?? []);
   /** Pas de signe avant le premier coup. */
   const noMove = $derived(!session.game || n <= 0);
+  const diagram = $derived(session.hasDiagram(n));
   const has = (code: number) => nags.includes(code) || (code === 8 && nags.includes(7));
 
   const sign = (code: number) => {
@@ -87,6 +89,15 @@
       >
     {/each}
   </span>
+  <button
+    type="button"
+    class="tool sign diagram"
+    disabled={noMove}
+    aria-pressed={diagram}
+    title={t("notation.diagram")}
+    onclick={() => session.toggleDiagram(n)}
+    ><Signs parts={[{ text: "", diagram: true, title: t("notation.diagram") }]} />{t("notation.diagram")}</button
+  >
   <button
     type="button"
     class="tool more"

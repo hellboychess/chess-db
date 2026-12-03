@@ -372,6 +372,18 @@ export class GameSession {
     });
   }
 
+  /** Le coup `n` porte le marqueur manuel « Diagramme » (`[#]` dans son commentaire après). */
+  hasDiagram(n: number): boolean {
+    return n > 0 && this.commentAfter(n).includes("[#]");
+  }
+
+  /** Pose ou retire `[#]` dans le commentaire après le coup `n`, le reste du texte est gardé. */
+  toggleDiagram(n: number) {
+    if (n <= 0) return;
+    const text = this.commentAfter(n);
+    this.setCommentAfter(n, this.hasDiagram(n) ? text.split("[#]").join(" ") : `${text} [#]`);
+  }
+
   /**
    * Champ qui porte le commentaire « avant le coup n ». En PGN il est le même texte que le
    * commentaire après le coup précédent p, sauf quand des variantes s'impriment entre p et n.

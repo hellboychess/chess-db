@@ -206,6 +206,7 @@ pub fn run() {
             commands::list_engines,
             commands::save_engines,
             commands::probe_engine,
+            commands::system_ram_mb,
             commands::engine_analyse,
             commands::engine_stop,
             commands::get_index_status,

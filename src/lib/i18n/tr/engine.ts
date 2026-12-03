@@ -44,6 +44,8 @@ export const engine = {
   "engine.panel.infoAdd": "ayarlardan bir tane ekleyin",
   "engine.panel.infoOff": "bu bilgisayarda",
   "engine.panel.infoFailed": "bir hata nedeniyle durdu",
+  "engine.panel.infoFailedWith": "bir hata nedeniyle durdu: {message}",
+  "engine.hashReduced": "Bu değer RAM'in yarısını aşıyor: {mb} MB'a düşürülecek.",
   "engine.panel.infoMate": "tahtada mat",
   "engine.panel.infoStalemate": "tahtada pat",
   "engine.panel.depth": "Derinlik {depth}",

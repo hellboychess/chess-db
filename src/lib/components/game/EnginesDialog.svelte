@@ -4,7 +4,7 @@
   // « Enregistrer » ; la liste est commune à toutes les fenêtres.
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
-  import { listEngines, pickEngineFile, probeEngine, saveEngines } from "$lib/api";
+  import { listEngines, pickEngineFile, probeEngine, saveEngines, systemRamMb } from "$lib/api";
   import { isCommonOption, optionHelp } from "$lib/engineOptions";
   import { PROFILE_HELP, PROFILE_LABELS, PROFILES } from "$lib/review";
   import { t } from "$lib/i18n/index.svelte";
@@ -28,6 +28,18 @@
   let busy = $state(false);
   let error = $state("");
   let loadedFor = false;
+  /** Mémoire vive en Mo (null si inconnue) : l'option Hash est ramenée à la moitié au lancement. */
+  let ram = $state<number | null>(null);
+  systemRamMb().then((mb) => (ram = mb)).catch(() => {});
+  const hashCap = (o: UciOption) => {
+    if (o.name.toLowerCase() !== "hash" || ram === null) return o.max;
+    const half = Math.max(1, Math.floor(ram / 2));
+    return o.max === null ? half : Math.min(o.max, half);
+  };
+  const overCap = (o: UciOption) => {
+    const cap = hashCap(o);
+    return o.name.toLowerCase() === "hash" && cap !== null && Number(value(o)) > cap ? cap : null;
+  };
 
   $effect(() => {
     if (!open) {
@@ -144,8 +156,9 @@
       <span class="help" role="button" tabindex="0" title={t(optionHelp(o.name))} aria-label={t(optionHelp(o.name))}>?</span>
     </span>
     {#if o.kind === "spin"}
-      <input type="number" min={o.min} max={o.max} value={value(o)} onchange={(e) => setNumber(o, e.currentTarget.value)} />
-      <span class="range muted tabular">{o.min ?? ""} – {o.max ?? ""}</span>
+      <input type="number" min={o.min} max={hashCap(o)} value={value(o)} onchange={(e) => setNumber(o, e.currentTarget.value)} />
+      <span class="range muted tabular">{o.min ?? ""} – {hashCap(o) ?? ""}</span>
+      {#if overCap(o) !== null}<span class="warn">{t("engine.hashReduced", { mb: overCap(o) ?? 0 })}</span>{/if}
     {:else if o.kind === "check"}
       <input type="checkbox" checked={value(o) === "true"} onchange={(e) => set(o, String(e.currentTarget.checked))} />
     {:else if o.kind === "combo"}
@@ -408,6 +421,10 @@
   }
   .range {
     font-size: var(--text-xs);
+  }
+  .warn {
+    font-size: var(--text-xs);
+    color: var(--warning);
   }
   .options-head {
     display: flex;

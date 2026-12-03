@@ -43,6 +43,8 @@ export const engine = {
   "engine.panel.infoAdd": "ajoutez-en un dans les réglages",
   "engine.panel.infoOff": "sur cet ordinateur",
   "engine.panel.infoFailed": "arrêté sur une erreur",
+  "engine.panel.infoFailedWith": "arrêté sur une erreur : {message}",
+  "engine.hashReduced": "Cette valeur dépasse la moitié de la mémoire vive : elle sera ramenée à {mb} Mo.",
   "engine.panel.infoMate": "mat sur l'échiquier",
   "engine.panel.infoStalemate": "pat sur l'échiquier",
   "engine.panel.depth": "Profondeur {depth}",

@@ -700,6 +700,12 @@ export async function probeEngine(path: string): Promise<EngineInfo> {
   return (await mockEngine()).probeEngine(path);
 }
 
+/** Mémoire vive de la machine en Mo ; null si inconnue (pas de plafond). */
+export async function systemRamMb(): Promise<number | null> {
+  if (inTauri) return invoke<number | null>("system_ram_mb");
+  return null;
+}
+
 /**
  * Analyse `fen` avec le moteur `engine` et `lines` lignes, à la place de la position
  * précédente de cette fenêtre ; l'analyse arrive par `onEngineAnalysis`.

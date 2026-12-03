@@ -278,7 +278,7 @@ pub struct Runner {
 impl Runner {
     /// Lance le moteur avec ses options choisies, `threads` cœurs, `hash` Mo et une ligne.
     pub fn start(config: &EngineConfig, threads: u32, hash: u32) -> Result<Runner, String> {
-        let (child, stdin, mut out) = engine::spawn(&config.path)?;
+        let (child, stdin, mut out, _) = engine::spawn(&config.path)?;
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let mut buf = Vec::new();
@@ -306,7 +306,8 @@ impl Runner {
                 r.send(&format!("setoption name {exact} value {value}"));
             }
         }
-        for (key, value) in [("threads", threads.max(1)), ("hash", hash.max(1)), ("multipv", 1)] {
+        let hash = engine::clamp_hash(hash as u64, engine::system_ram_mb());
+        for (key, value) in [("threads", threads.max(1) as u64), ("hash", hash), ("multipv", 1)] {
             if let Some(exact) = known.get(key) {
                 r.send(&format!("setoption name {exact} value {value}"));
             }

@@ -244,7 +244,52 @@ fn pv_moves(pos: &Chess, pv: &[String]) -> Vec<LegalMove> {
 
 // --- Processus ---
 
-pub(crate) fn spawn(path: &str) -> Result<(Child, ChildStdin, BufReader<ChildStdout>), String> {
+/// Dernières lignes de diagnostic du moteur : (dernière ligne de stderr, dernière ligne de stdout hors UCI).
+pub(crate) type Diag = Arc<Mutex<(String, String)>>;
+
+/// Texte à montrer quand le moteur s'arrête : stderr d'abord, sinon la dernière ligne hors UCI.
+pub(crate) fn diag_message(d: &Diag) -> Option<String> {
+    let g = lock(d);
+    [&g.0, &g.1].into_iter().find(|s| !s.is_empty()).cloned()
+}
+
+/// Vrai si la ligne de stdout n'est pas du protocole UCI (message libre du moteur).
+pub(crate) fn is_free_text(line: &str) -> bool {
+    let word = line.split_whitespace().next().unwrap_or("");
+    !matches!(word, "" | "uciok" | "readyok" | "id" | "option" | "info" | "bestmove" | "copyprotection" | "registration")
+}
+
+/// Mémoire vive de la machine en Mo ; `None` si inconnue (pas de plafond alors).
+#[cfg(windows)]
+pub fn system_ram_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: `MEMORYSTATUSEX` est une structure de nombres ; `dwLength` est renseigné avant l'appel.
+    unsafe {
+        let mut st: MEMORYSTATUSEX = std::mem::zeroed();
+        st.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        (GlobalMemoryStatusEx(&mut st) != 0).then(|| st.ullTotalPhys / (1024 * 1024))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn system_ram_mb() -> Option<u64> {
+    None
+}
+
+/// Plafonne la mémoire `Hash` (Mo) à la moitié de la RAM, au moins 1 ; sans RAM connue, telle quelle (au moins 1).
+pub fn clamp_hash(mb: u64, ram_mb: Option<u64>) -> u64 {
+    ram_mb.map_or(mb, |r| mb.min(r / 2)).max(1)
+}
+
+/// Même plafond pour une valeur d'option texte ; une valeur illisible reste telle quelle.
+fn clamp_hash_value(value: &str) -> String {
+    match value.trim().parse::<u64>() {
+        Ok(mb) => clamp_hash(mb, system_ram_mb()).to_string(),
+        Err(_) => value.to_owned(),
+    }
+}
+
+pub(crate) fn spawn(path: &str) -> Result<(Child, ChildStdin, BufReader<ChildStdout>, Diag), String> {
     let p = Path::new(path);
     if !p.is_file() {
         return Err(crate::msg!("backend.engine.notFound", path = path));
@@ -254,7 +299,7 @@ pub(crate) fn spawn(path: &str) -> Result<(Child, ChildStdin, BufReader<ChildStd
     if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
         cmd.current_dir(dir);
     }
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -264,7 +309,23 @@ pub(crate) fn spawn(path: &str) -> Result<(Child, ChildStdin, BufReader<ChildStd
     let mut child = cmd.spawn().map_err(|e| crate::msg!("backend.engine.launchFailed", error = e.to_string()))?;
     let stdin = child.stdin.take().ok_or(crate::msg!("backend.engine.noStdin"))?;
     let stdout = child.stdout.take().ok_or(crate::msg!("backend.engine.noStdout"))?;
-    Ok((child, stdin, BufReader::new(stdout)))
+    let diag: Diag = Arc::default();
+    if let Some(stderr) = child.stderr.take() {
+        let d = Arc::clone(&diag);
+        thread::spawn(move || {
+            let mut err = BufReader::new(stderr);
+            let mut buf = Vec::new();
+            // Le flux doit être lu jusqu'au bout, sinon le moteur se bloque sur un tampon plein.
+            while matches!(err.read_until(b'\n', &mut buf), Ok(n) if n > 0) {
+                let line = String::from_utf8_lossy(&buf).trim().to_owned();
+                buf.clear();
+                if !line.is_empty() {
+                    lock(&d).0 = line;
+                }
+            }
+        });
+    }
+    Ok((child, stdin, BufReader::new(stdout), diag))
 }
 
 /// Lit une ligne du moteur (sans fin de ligne) ; `None` à la fin du flux.
@@ -292,7 +353,7 @@ pub(crate) fn finish(child: &mut Child) {
 
 /// Lance le programme, lui demande qui il est et quelles options il a, puis l'arrête.
 pub fn probe(path: &str) -> Result<EngineInfo, String> {
-    let (mut child, mut stdin, mut out) = spawn(path)?;
+    let (mut child, mut stdin, mut out, _) = spawn(path)?;
     let _ = writeln!(stdin, "uci");
     let _ = stdin.flush();
     let (tx, rx) = mpsc::channel();
@@ -406,6 +467,7 @@ impl Shared {
                     continue;
                 }
                 if let Some(exact) = self.known.get(&key).cloned() {
+                    let value = if key == "hash" { clamp_hash_value(value) } else { value.clone() };
                     self.send(&format!("setoption name {exact} value {value}"));
                 }
             }
@@ -480,7 +542,7 @@ pub struct Analysis {
 impl Analysis {
     /// Lance le moteur ; ses lignes seront envoyées par `emit`.
     pub fn start(config: EngineConfig, emit: Emit) -> Result<Self, String> {
-        let (child, mut stdin, mut out) = spawn(&config.path)?;
+        let (child, mut stdin, mut out, diag) = spawn(&config.path)?;
         writeln!(stdin, "uci").and_then(|_| stdin.flush()).map_err(|e| crate::msg!("backend.engine.noAnswer", error = e.to_string()))?;
         let shared = Arc::new(Mutex::new(Shared {
             engine_id: config.id.clone(),
@@ -502,15 +564,20 @@ impl Analysis {
         thread::spawn(move || {
             let mut buf = Vec::new();
             while let Some(line) = read_line(&mut out, &mut buf) {
+                if is_free_text(&line) {
+                    lock(&diag).1 = line.clone();
+                }
                 lock(&reader_shared).on_line(&line);
             }
+            // Le fil de stderr peut finir un peu après stdout.
+            thread::sleep(Duration::from_millis(50));
             // Fin du flux : le moteur s'est arrêté. Si ce n'était pas demandé, on le dit.
             let mut s = lock(&reader_shared);
             if !s.closed {
                 s.closed = true;
                 let mut ev = s.current.as_ref().map(|c| c.event.clone()).unwrap_or_default();
                 ev.engine = s.engine_id.clone();
-                ev.error = Some(crate::msg!("backend.engine.stopped").into());
+                ev.error = Some(diag_message(&diag).unwrap_or_else(|| crate::msg!("backend.engine.stopped").into()));
                 drop(s);
                 reader_emit(&ev);
             }
@@ -665,6 +732,15 @@ mod tests {
     use super::*;
 
     const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+    #[test]
+    fn plafond_du_hash() {
+        assert_eq!(clamp_hash(2_500_000, Some(16384)), 8192);
+        assert_eq!(clamp_hash(256, Some(16384)), 256);
+        assert_eq!(clamp_hash(0, Some(1)), 1);
+        assert_eq!(clamp_hash(2_500_000, None), 2_500_000);
+        assert!(is_free_text("Failed to allocate 8MB") && !is_free_text("info string x") && !is_free_text("uciok"));
+    }
 
     #[test]
     fn lecture_des_options() {

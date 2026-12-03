@@ -175,7 +175,7 @@
         {:else if !on}
           {t("engine.panel.infoOff")}
         {:else if failure}
-          {t("engine.panel.infoFailed")}
+          {t("engine.panel.infoFailedWith", { message: failure })}
         {:else if current?.end}
           {current.end === "mat" ? t("engine.panel.infoMate") : t("engine.panel.infoStalemate")}
         {:else if current && current.depth}

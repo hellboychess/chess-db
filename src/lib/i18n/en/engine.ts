@@ -44,6 +44,8 @@ export const engine = {
   "engine.panel.infoAdd": "add one in the settings",
   "engine.panel.infoOff": "on this computer",
   "engine.panel.infoFailed": "stopped on an error",
+  "engine.panel.infoFailedWith": "stopped on an error: {message}",
+  "engine.hashReduced": "This value is above half of the RAM: it will be reduced to {mb} MB.",
   "engine.panel.infoMate": "checkmate on the board",
   "engine.panel.infoStalemate": "stalemate on the board",
   "engine.panel.depth": "Depth {depth}",

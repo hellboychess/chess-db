@@ -2145,6 +2145,12 @@ pub async fn probe_engine(path: String) -> CmdResult<EngineInfo> {
         .map_err(|e| crate::msg!("backend.cmd.engineReadInterrupted", error = e.to_string()))?
 }
 
+/// Mémoire vive de la machine en Mo (`null` si inconnue) : plafond de l'option `Hash` des moteurs.
+#[tauri::command]
+pub fn system_ram_mb() -> Option<u64> {
+    engine::system_ram_mb()
+}
+
 /// Analyse la position `fen` avec le moteur `engine` pour la fenêtre qui le demande
 /// (son moteur est lancé ou relancé au besoin) ; l'analyse arrive par `engine-analysis`.
 #[tauri::command]

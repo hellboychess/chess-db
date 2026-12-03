@@ -101,7 +101,7 @@ fn clean(raw: &str) -> (String, bool) {
 }
 
 /// Plusieurs commentaires d'un même nœud, nettoyés puis joints par une espace.
-pub(super) fn clean_all(list: &[String]) -> (String, bool) {
+pub(crate) fn clean_all(list: &[String]) -> (String, bool) {
     let mut texts = Vec::new();
     let mut diag = false;
     for c in list {

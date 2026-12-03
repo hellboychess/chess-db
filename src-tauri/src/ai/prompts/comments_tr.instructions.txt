@@ -1,0 +1,11 @@
+İşte motor tarafından zaten analiz edilmiş bir satranç oyunu. Yönergelerine uyarak yorumla (en çok 15 yorum, her biri 400 karakter; 2 ile 5 cümlelik, 600 karakterlik bir giriş; 10 yarım hamlelik varyantlar; en çok 3 diyagram).
+
+Verilerin okunuşu:
+- "Oyun" bölümü: oyuncular (Elo'larıyla), turnuva, yer, tarih, tur, sonuç, açılış, "Bilinen teori" (1'den K'ye kadar olan yarım hamleler açılış teorisidir: motor o hamleyi yargılamadıkça yorumlama), oyuncu başına "Motor doğruluğu" (0 ile 100) ve varsa "Mevcut giriş" (oyunda zaten var: tekrarlama). Bilinmeyen alanlar yoktur.
+- "Hamleler" bölümü: her yarım hamle için bir satır, "<ply> <numaralı hamle> <değerlendirme>" biçiminde; ardından "|" ile ayrılmış notlar, yalnızca varsa.
+  - ply, yukarıda tanımlanan sıradır (1 = oyunun ilk hamlesi). Hamle İngilizce gösterimdedir (K Q R B N): 12.Nf3 Beyaz'ın 12. hamlesi, 12...Nf6 Siyah'ın 12. hamlesidir.
+  - Değerlendirme, motorun o hamleden sonraki, Beyaz'ın bakış açısından, piyon cinsinden değerlendirmesidir: +0.35 Beyaz üstün, -1.20 Siyah üstün, 0.00 eşit; #3: Beyaz 3 hamlede mat eder; #-2: Siyah 2 hamlede mat eder; "mat" ya da "berabere": oyun böyle biter. Değerlendirme yoksa motor o yarım hamleyi analiz etmemiştir.
+  - Notlar: "teori" (bilinen açılışın yarım hamlesi); motorun o hamle hakkındaki yargısı (Yanlışlık, Hata ya da Büyük hata); "en iyi" ve ardından motorun oynanan hamle yerine tercih ettiği hamle; hamlede ya da konumda zaten bulunan işaretler (!, ?, !!, ??, !?, ?!, =, ∞, +=, =+, +/-, -/+, +-, -+); [#]: bu yarım hamlede bir diyagram zaten öngörülmüş; mevcut yorum, tırnak içinde; "varyant" ve ardından o hamleden önceki konumdan başlayan mevcut bir varyant.
+- "Kritik anlar" bölümü (varsa): oyunun döndüğü, teori dışındaki en çok 8 yarım hamle. Her satır yarım hamleyi, hamleyi, önceki ve sonraki değerlendirmeyi ("önce -> sonra") ve motorun bir hattı varsa "motor hattı"nı verir: oynanan hamle yerine en iyi devamı (en çok 8 yarım hamle), o hamleden önceki konumdan. Bu anlar birer ipucudur, zorunluluk değildir: başka yarım hamleleri de yorumlayabilirsin.
+
+Bu oyunu yorumla.

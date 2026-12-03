@@ -1,0 +1,11 @@
+Voici une partie d'échecs déjà analysée par le moteur. Commente-la en suivant tes consignes (au plus 15 commentaires de 400 caractères, une introduction de 2 à 5 phrases et 600 caractères, des variantes de 10 demi-coups, au plus 3 diagrammes).
+
+Comment lire les données :
+- Section « Partie » : les joueurs (avec leur Elo), le tournoi, le lieu, la date, la ronde, le résultat, l'ouverture, « Théorie connue » (les demi-coups 1 à K sont de la théorie d'ouverture : ne les commente pas, sauf jugement du moteur sur ce coup), « Précision du moteur » par joueur (0 à 100) et, s'il existe, « Introduction existante » (déjà dans la partie : ne la répète pas). Les champs inconnus sont absents.
+- Section « Coups » : une ligne par demi-coup, de la forme « <ply> <coup numéroté> <évaluation> », puis des notes séparées par « | », présentes seulement quand elles existent.
+  - Le ply est l'index défini plus haut (1 = premier coup de la partie). Le coup est en notation anglaise (K Q R B N) : 12.Nf3 est le 12e coup des Blancs, 12...Nf6 le 12e coup des Noirs.
+  - L'évaluation est celle du moteur après ce coup, du point de vue des Blancs, en pions : +0.35 avantage des Blancs, -1.20 avantage des Noirs, 0.00 égalité ; #3 : les Blancs font mat en 3 coups ; #-2 : les Noirs font mat en 2 coups ; « mat » ou « nulle » : la partie se termine ainsi. Sans évaluation, le moteur n'a pas analysé ce demi-coup.
+  - Notes : « théorie » (demi-coup de l'ouverture connue) ; le jugement du moteur sur ce coup (Imprécision, Erreur ou Gaffe) ; « meilleur » suivi du coup que le moteur préférait à la place du coup joué ; les signes déjà présents sur le coup ou la position (!, ?, !!, ??, !?, ?!, =, ∞, +=, =+, +/-, -/+, +-, -+) ; [#] : un diagramme est déjà prévu sur ce demi-coup ; le commentaire existant, entre guillemets ; « variante » suivi d'une variante existante, qui part de la position avant ce coup.
+- Section « Moments clés » (si elle est présente) : les 8 demi-coups au plus où la partie a basculé, hors théorie. Chaque ligne donne le demi-coup, le coup, l'évaluation avant puis après (« avant -> après ») et, quand le moteur en a une, « ligne du moteur » : sa meilleure suite à la place du coup joué (8 demi-coups au plus), depuis la position avant ce coup. Ces moments sont des pistes, pas une obligation : tu peux commenter d'autres demi-coups.
+
+Commente cette partie.

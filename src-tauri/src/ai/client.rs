@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use ureq::Agent;
 
 use super::{ProviderConfig, ProviderKind};
+use crate::i18n::Lang;
 
 /// Délai des appels courts (liste des modèles, bouton Tester).
 pub const SHORT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -308,6 +309,16 @@ fn refuses_format(status: u16, body: &str) -> bool {
     status == 400 && (b.contains("response_format") || b.contains("json_schema"))
 }
 
+/// Consigne donnée quand le schéma n'est pas transmis au fournisseur, dans la langue `lang`
+/// (le mot « JSON » y figure, ce que certains fournisseurs exigent).
+fn schema_instruction(lang: Lang, schema: &Value) -> String {
+    match lang {
+        Lang::Fr => format!("Réponds uniquement par un objet JSON conforme à ce schéma JSON : {schema}"),
+        Lang::En => format!("Answer only with a JSON object matching this JSON schema: {schema}"),
+        Lang::Tr => format!("Yalnızca bu JSON şemasına uyan bir JSON nesnesiyle yanıt ver: {schema}"),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn openai(p: &ProviderConfig, key: Option<&str>, model: &str, system: &str, user: &str, schema: &Value, max_tokens: u32, timeout: Duration) -> Result<AiReply, String> {
     let started = Instant::now();
@@ -320,7 +331,7 @@ fn openai(p: &ProviderConfig, key: Option<&str>, model: &str, system: &str, user
         let system = if format == Format::Schema {
             system.to_owned()
         } else {
-            format!("{system}\n\nRéponds uniquement par un objet JSON conforme à ce schéma JSON : {schema}")
+            format!("{system}\n\n{}", schema_instruction(crate::i18n::ui(), &schema))
         };
         let mut body = json!({
             "model": model,
@@ -526,6 +537,18 @@ mod tests {
         assert_eq!(body_of(&seen, 1)["response_format"]["type"], "json_object");
         assert!(body_of(&seen, 1)["messages"][0]["content"].as_str().unwrap().contains("JSON"));
         assert!(body_of(&seen, 2).get("response_format").is_none());
+    }
+
+    #[test]
+    fn consigne_du_schema_dans_la_langue() {
+        let s = json!({"type": "object"});
+        for lang in [Lang::Fr, Lang::En, Lang::Tr] {
+            let t = schema_instruction(lang, &s);
+            assert!(t.contains("JSON") && t.contains(&s.to_string()), "{t}");
+        }
+        assert!(schema_instruction(Lang::Fr, &s).starts_with("Réponds"));
+        assert!(schema_instruction(Lang::En, &s).starts_with("Answer only"));
+        assert!(schema_instruction(Lang::Tr, &s).starts_with("Yalnızca"));
     }
 
     #[test]

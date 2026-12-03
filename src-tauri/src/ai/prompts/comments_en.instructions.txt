@@ -1,0 +1,11 @@
+Here is a chess game already analysed by the engine. Comment on it following your instructions (at most 15 comments of 400 characters, an introduction of 2 to 5 sentences and 600 characters, variations of 10 plies, at most 3 diagrams).
+
+How to read the data:
+- "Game" section: the players (with their Elo), the event, the site, the date, the round, the result, the opening, "Known theory" (plies 1 to K are opening theory: do not comment on them, unless the engine judged that move), "Engine accuracy" per player (0 to 100) and, if there is one, "Existing introduction" (already in the game: do not repeat it). Unknown fields are absent.
+- "Moves" section: one line per ply, shaped "<ply> <numbered move> <evaluation>", then notes separated by "|", present only when they exist.
+  - The ply is the index defined above (1 = first move of the game). The move is in English notation (K Q R B N): 12.Nf3 is White's 12th move, 12...Nf6 is Black's 12th move.
+  - The evaluation is the engine's, after that move, from White's point of view, in pawns: +0.35 White is better, -1.20 Black is better, 0.00 equal; #3: White mates in 3 moves; #-2: Black mates in 2 moves; "checkmate" or "draw": the game ends that way. With no evaluation, the engine did not analyse that ply.
+  - Notes: "theory" (ply of the known opening); the engine's judgment of that move (Inaccuracy, Mistake or Blunder); "best" followed by the move the engine preferred to the move played; the symbols already present on the move or the position (!, ?, !!, ??, !?, ?!, =, ∞, +=, =+, +/-, -/+, +-, -+); [#]: a diagram is already planned on that ply; the existing comment, in quotation marks; "variation" followed by an existing variation, starting from the position before that move.
+- "Key moments" section (if present): at most 8 plies, outside theory, where the game turned. Each line gives the ply, the move, the evaluation before then after ("before -> after") and, when the engine has one, "engine line": its best continuation instead of the move played (at most 8 plies), from the position before that move. These moments are leads, not an obligation: you may comment on other plies.
+
+Comment on this game.

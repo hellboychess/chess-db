@@ -98,11 +98,14 @@ fn shipped_faces() -> &'static str {
     })
 }
 
-fn css(head: &str, families: &[String]) -> String {
+fn css(head: &str, figurinecb: Option<&[u8]>) -> String {
     let mut o = String::from(shipped_faces());
-    if !families.is_empty() {
-        let srcs: Vec<String> = families.iter().map(|f| format!("local(\"{}\")", css_str(f))).collect();
-        o.push_str(&format!("@font-face{{font-family:\"FigurineCB\";src:{}}}\n", srcs.join(",")));
+    if let Some(data) = figurinecb {
+        // `local("FigurineCB TimeSP")` n'est pas trouvé par Edge (T10) : fichier incorporé.
+        o.push_str(&format!(
+            "@font-face{{font-family:\"FigurineCB\";src:url(data:font/ttf;base64,{}) format(\"truetype\")}}\n",
+            STANDARD.encode(data)
+        ));
         o.push_str(".fig{font-family:\"FigurineCB\"}\n");
     } else {
         o.push_str(".fig{font-family:\"DejaVu Sans\";font-weight:400}\n");
@@ -175,7 +178,7 @@ fn items_html(book: &Book, cb: bool, width_cm: f32, o: &mut String) {
 /// Document HTML des livres : une partie sans titre = la mise en page d'une partie ; sinon page de titre
 /// (avec `subtitle`), puis les parties à la suite sous leur en-tête. `diagram_width_cm` : largeur des diagrammes.
 pub fn books_html(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>) -> String {
-    books_html_with(books, title, subtitle, diagram_width_cm, &fonts::figurinecb_families())
+    books_html_with(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes())
 }
 
 fn books_html_with(
@@ -183,9 +186,9 @@ fn books_html_with(
     title: Option<&str>,
     subtitle: Option<&str>,
     diagram_width_cm: Option<f32>,
-    figurinecb_families: &[String],
+    figurinecb: Option<&[u8]>,
 ) -> String {
-    let cb = !figurinecb_families.is_empty();
+    let cb = figurinecb.is_some();
     let width = diagram_width_cm.unwrap_or(MAX_DIAGRAM_CM).clamp(1.0, MAX_DIAGRAM_CM);
     let lang = match books.first().map(|b| b.lang).unwrap_or(Lang::En) {
         Lang::Fr => "fr",
@@ -197,7 +200,7 @@ fn books_html_with(
     let mut o = format!(
         "<!DOCTYPE html>\n<html lang=\"{lang}\"><head><meta charset=\"utf-8\"><title>{}</title>\n<style>\n{}</style></head><body>\n",
         esc(head),
-        css(head, figurinecb_families)
+        css(head, figurinecb)
     );
     if single {
         let b = &books[0];
@@ -252,20 +255,20 @@ mod tests {
     fn escapes_title_comment_and_caption() {
         let raw = "a & b < c > d \"q\"";
         let b = book(raw, vec![Item::Comment(raw.into()), Item::Diagram { fen: "8/8/8/8/8/8/8/8 w - - 0 1".into(), caption: raw.into() }]);
-        let h = books_html_with(&[b], None, None, None, &[]);
+        let h = books_html_with(&[b], None, None, None, None);
         let e = "a &amp; b &lt; c &gt; d &quot;q&quot;";
         assert!(h.contains(&format!("<h1>{e}</h1>")));
         assert!(h.contains(&format!("<p class=\"comm\">{e}</p>")));
         assert!(h.contains(&format!("<figcaption>{e}</figcaption>")));
         assert!(!h.contains("a & b"));
-        let t = books_html_with(&[book("x", vec![])], Some("t\\\"</style>"), None, None, &[]);
+        let t = books_html_with(&[book("x", vec![])], Some("t\\\"</style>"), None, None, None);
         assert!(t.contains("content:\"t\\\\\\\"\\3C /style>\""));
     }
 
     #[test]
     fn moves_are_one_bold_block_in_order() {
         let b = book("t", vec![Item::Moves(vec![mv("1.", "e4"), mv("", "e5"), mv("2...", "c5")])]);
-        let h = books_html_with(&[b], None, None, None, &[]);
+        let h = books_html_with(&[b], None, None, None, None);
         assert!(h.contains(&format!("<p class=\"moves\">1.e4{SEP}e5{SEP}2...c5</p>")));
         assert_eq!(h.matches("class=\"moves\"").count(), 1);
     }
@@ -273,34 +276,34 @@ mod tests {
     #[test]
     fn thin_space_is_u202f() {
         let b = book("t", vec![Item::Comment("Quoi ? Oui !".into())]);
-        let h = books_html_with(&[b], None, None, None, &[]);
+        let h = books_html_with(&[b], None, None, None, None);
         assert!(h.contains("Quoi\u{202f}? Oui\u{202f}!"));
     }
 
     #[test]
     fn figurines_differ_with_figurinecb() {
         let b = book("t", vec![Item::Moves(vec![mv("1.", "Nf3")])]);
-        let with = books_html_with(&[b.clone()], None, None, None, &["FigurineCB TimeSP".into()]);
-        let without = books_html_with(&[b], None, None, None, &[]);
-        assert!(with.contains("<span class=\"fig\">¤</span>f3") && with.contains("local(\"FigurineCB TimeSP\")"));
-        assert!(without.contains("<span class=\"fig\">♘</span>f3") && !without.contains("local("));
+        let with = books_html_with(&[b.clone()], None, None, None, Some(b"abc".as_slice()));
+        let without = books_html_with(&[b], None, None, None, None);
+        assert!(with.contains("<span class=\"fig\">¤</span>f3") && with.contains("font-family:\"FigurineCB\";src:url(data:font/ttf;base64,YWJj)"));
+        assert!(without.contains("<span class=\"fig\">♘</span>f3") && !without.contains("\"FigurineCB\""));
     }
 
     #[test]
     fn selection_has_title_page_and_headings() {
         let bs = [book("Partie A", vec![]), book("Partie B", vec![])];
-        let h = books_html_with(&bs, Some("Mon titre"), Some("Mon sous-titre"), None, &[]);
+        let h = books_html_with(&bs, Some("Mon titre"), Some("Mon sous-titre"), None, None);
         assert!(h.contains("class=\"titlepage\"") && h.contains("<h1>Mon titre</h1>") && h.contains("Mon sous-titre"));
         assert!(h.contains("<p class=\"t\">Partie A</p>") && h.contains("<p class=\"t\">Partie B</p>"));
         assert!(h.contains("content:\"Mon titre\""));
-        let one = books_html_with(&bs[..1], None, None, None, &[]);
+        let one = books_html_with(&bs[..1], None, None, None, None);
         assert!(!one.contains("class=\"titlepage\"") && one.contains("content:\"head\""));
     }
 
     #[test]
     fn diagram_width_is_given_and_clamped() {
         let items = || vec![Item::Diagram { fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(), caption: "c".into() }];
-        let w = |x: Option<f32>| books_html_with(&[book("t", items())], None, None, x, &[]);
+        let w = |x: Option<f32>| books_html_with(&[book("t", items())], None, None, x, None);
         assert!(w(Some(5.0)).contains("<svg width=\"5cm\" height=\"5cm\" "));
         assert!(w(Some(20.0)).contains("<svg width=\"8.05cm\""));
         assert!(w(None).contains("<svg width=\"8.05cm\""));

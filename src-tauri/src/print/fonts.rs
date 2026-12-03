@@ -120,18 +120,16 @@ fn embedding(face: &Face) -> (String, bool) {
     (format!("{perm}, contours incorporables: {outlines}"), ok)
 }
 
-/// Les familles FigurineCB utilisables (vide si absente ou non incorporable).
-pub fn figurinecb_families() -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for f in figurinecb_scan().iter().filter(|f| f.embeddable) {
-        for fam in &f.families {
-            if !out.contains(fam) {
-                out.push(fam.clone());
-            }
-        }
-    }
-    out
+/// Le fichier FigurineCB à incorporer (TimeSP de préférence), s'il est installé et incorporable.
+/// `local()` ne trouve pas FigurineCB dans Edge (T10) : on incorpore les octets.
+pub fn figurinecb_bytes() -> Option<&'static [u8]> {
+    let ok: Vec<&FigurineCbFound> = figurinecb_scan().iter().filter(|f| f.embeddable).collect();
+    ok.iter()
+        .find(|f| f.families.iter().any(|n| n.contains("TimeSP")))
+        .or(ok.first())
+        .map(|f| f.bytes.as_slice())
 }
+
 
 #[cfg(test)]
 mod tests {

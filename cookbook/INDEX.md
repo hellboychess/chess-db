@@ -9,3 +9,4 @@ C0006 | UCI engines in game review: neural node budgets, Lc0 tree reuse, timings
 C0007 | Tauri: new app icon not embedded in exe after tauri icon | tauri,icon,build,windows | 2026-11-28 | - | partner 2026-11-28
 C0009 | FigurineCB family names in Typst (silent ¤/¥ fallback) | print,typst,fonts,figurinecb | 2026-12-03 | 1.1/T3 | T3 coder render
 gen1.1 | Generation 1.1 entries | see cookbook/gen1.1/INDEX.md
+C0008 | Edge/WebView2: hyphens:auto does not hyphenate French; use ragged right | print,css,webview2,edge,hyphenation | 2026-12-03 | 1.1/T10 | T10 Edge render

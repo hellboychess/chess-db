@@ -5,6 +5,7 @@
 ## Developer remarks (trial)
 - R1 (binding): diagrams only `[#]` + analysis picks; no final position, none without analysis; analysis pick on a marked move not doubled. Fixed T14.c3 467927f (diagrams.rs, docs fr/tr). Exe rebuilt 13:55, 19,064,320 B.
 - R2 (binding, supersedes R1): still ~10 diagrams for 4 marked (stored analysis picks). Pierre: no analysis diagrams at all. Print = `marked` only; `choose`/`review_matching` DISABLED (header in diagrams.rs). T14.c4. Exe rebuild owed (exe running).
+- R2 clarified (binding: → summary, for phase 1.3): printed diagrams = Pierre's `[#]` marks + later the AI-comments (1.3) diagrams, written as `[#]` in the game, never on a move already marked. Engine review adds none.
 ## Not done
 - Page 3 of sample PDF not looked at; DOCX title block + separator never rendered (owed in Word trial).
 - Exe rebuilt 2026-12-03 13:26: src-tauri/target/release/chess-db.exe 19,064,832 B (19.06 MB; Typst build was 44.77 MB). Build log .run/1.1/logs/t14-build*. 1 lib warning.

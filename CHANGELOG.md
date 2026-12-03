@@ -7,14 +7,23 @@ conservés.
 
 ## 3 décembre 2026
 
-**Imprimer en PDF**
+**Imprimer en PDF ou en Word**
 - **Fichier › Imprimer…** dans la fenêtre Partie (modifications non enregistrées comprises) ;
   dans la fenêtre Base, **Fichier** ou **clic droit** sur la sélection : titre et sous-titre, page de
   titre, puis les parties à la suite.
+- Le format se choisit dans la boîte d'enregistrement : **Documents PDF** ou **Documents Word** (.docx,
+  modifiable, police EB Garamond incorporée).
 - Mise en page de livre en deux colonnes (EB Garamond), avec 4 à 7 diagrammes choisis d'après
-  l'analyse du moteur, plus la position finale.
+  l'analyse du moteur pour une partie analysée, plus la position finale.
 - Nouveau marqueur **Diagramme** (barre des signes, clic droit sur un coup) pour imposer un diagramme.
+- **Paramètres › Impression › Taille des diagrammes** : ajustée à la colonne, en pourcentage, ou largeur
+  fixe en cm ou en px.
 - Figurines FigurineCB si la police est installée et incorporable.
+
+**Moteurs**
+- La mémoire **Hash** d'un moteur est plafonnée à la moitié de la mémoire vive de l'ordinateur : une
+  valeur trop grande n'empêche plus le moteur de démarrer.
+- Quand un moteur s'arrête sur une erreur, son message est affiché dans le panneau du moteur.
 
 ## 28 novembre 2026
 

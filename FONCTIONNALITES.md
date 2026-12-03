@@ -147,16 +147,20 @@ raccourcis clavier de la fenêtre.
   Elo moyen, joueurs notables.
 - Nom de l'**ouverture** (classification lichess) en tête de la notation.
 
-## Imprimer en PDF
+## Imprimer en PDF ou en Word
 
-- **Fenêtre Partie** : **Fichier › Imprimer…** crée un PDF de la partie telle qu'elle est à l'écran
+- **Fenêtre Partie** : **Fichier › Imprimer…** crée un document de la partie telle qu'elle est à l'écran
   (modifications non enregistrées comprises), l'enregistre à l'endroit choisi et l'ouvre.
 - **Fenêtre Base** : sélectionnez des parties, puis **Fichier › Imprimer les N parties…** ou
   **clic droit sur une ligne › Imprimer les N parties…**. Une boîte demande le **titre** (obligatoire,
-  par défaut le nom de la base) et un **sous-titre** facultatif ; le PDF commence par une page de
+  par défaut le nom de la base) et un **sous-titre** facultatif ; le document commence par une page de
   titre, puis les parties se suivent.
+- **PDF ou Word** : le format se choisit dans la boîte d'enregistrement, par le type de fichier
+  (**Documents PDF** ou **Documents Word**, .docx). Le fichier Word est modifiable ; la police EB Garamond
+  y est incorporée, il a donc le même aspect sur tout ordinateur. Le PDF est produit par le moteur
+  d'affichage de Windows (WebView2), sans boîte d'impression.
 - **Mise en page de livre** : A4, texte en deux colonnes, police EB Garamond, figurines dans la
-  notation et les commentaires.
+  notation et les commentaires, même mise en page en PDF et en Word.
 - **Diagrammes** : pour une partie déjà analysée par le moteur, 4 à 7 diagrammes choisis
   automatiquement (les erreurs et les plus gros changements d'évaluation d'abord, espacés d'au moins
   quelques demi-coups) plus la position finale. Sans analyse enregistrée : les coups marqués, plus la
@@ -165,8 +169,11 @@ raccourcis clavier de la fenêtre.
   **Diagramme** de la barre des signes d'annotation, ou **clic droit sur le coup › Diagramme**. Une
   petite icône d'échiquier apparaît dans la notation ; le marqueur est conservé dans la partie
   (`[#]` dans le commentaire après le coup).
+- **Taille des diagrammes** : **Paramètres › Impression › Taille des diagrammes** : ajustée à la
+  colonne (par défaut), un pourcentage de la colonne, ou une largeur fixe en cm ou en px. Une largeur
+  fixe plus grande que la colonne est ramenée à la largeur de la colonne (8,05 cm).
 - **Figurines** : la police **FigurineCB** est utilisée si elle est installée sur l'ordinateur et si sa
-  licence permet de l'incorporer dans un PDF ; sinon, la police fournie avec le programme.
+  licence permet de l'incorporer dans le PDF ; sinon, la police fournie avec le programme.
 
 ## Moteurs et analyse
 
@@ -181,6 +188,11 @@ raccourcis clavier de la fenêtre.
   enregistrée dans la base et réaffichée sans relancer le moteur.
 - Analyse d'une **sélection** ou d'une **base entière**, avec la durée estimée avant de
   lancer.
+- **Mémoire (Hash)** d'un moteur plafonnée à la moitié de la mémoire vive de l'ordinateur : une valeur
+  trop grande est ramenée à ce plafond au lancement (la fenêtre des moteurs le signale), au lieu de
+  empêcher le moteur de démarrer.
+- Si un moteur s'arrête sur une erreur, son message est affiché dans le panneau du moteur
+  (« arrêté sur une erreur : … »).
 - Profils d'analyse **Rapide**, **Équilibrée** et **Profonde**, ou temps fixe par coup.
 - Export PGN avec les évaluations ([%eval], lu par lichess).
 
@@ -191,4 +203,4 @@ vitesse des pièces, signes sur l'échiquier, flèche du meilleur coup, clic dro
 (reprendre le coup ou dessiner), Heumas (profondeur, analyse assistée), promotion
 automatique en dame, notation en
 colonnes ou en ligne et sa police, sons et volume, liste compacte ou aérée, base de
-référence, index des positions automatique, évaluations dans l'export PGN.
+référence, index des positions automatique, évaluations dans l'export PGN, taille des diagrammes à l'impression.

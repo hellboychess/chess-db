@@ -85,13 +85,15 @@ Programın üç tür penceresi vardır: **Ana sayfa** (veritabanlarınızın lis
 - **Açılış ağacı**: pozisyonda oynanan hamleler, oyun sayısı, skor, ortalama Elo ve dikkat çeken oyuncular.
 - Notasyonun başında **açılış** adı (lichess sınıflandırması).
 
-## PDF olarak yazdırmak
+## PDF ya da Word olarak yazdırmak
 
-- **Oyun penceresi**: **Dosya › Yazdır…** oyunu ekrandaki haliyle (kaydedilmemiş değişiklikler dahil) bir PDF'ye dönüştürür, seçtiğiniz yere kaydeder ve açar.
-- **Veritabanı penceresi**: oyunları seçin, sonra **Dosya › N oyunu yazdır…** ya da **bir satıra sağ tıklayıp › N oyunu yazdır…**. Bir kutu **başlık** (zorunlu, varsayılan veritabanının adı) ve isteğe bağlı bir **alt başlık** sorar; PDF bir başlık sayfasıyla başlar, ardından oyunlar art arda gelir.
-- **Kitap sayfa düzeni**: A4, iki sütun metin, EB Garamond yazı tipi, notasyonda ve yorumlarda figürinler.
+- **Oyun penceresi**: **Dosya › Yazdır…** oyunu ekrandaki haliyle (kaydedilmemiş değişiklikler dahil) bir belgeye dönüştürür, seçtiğiniz yere kaydeder ve açar.
+- **Veritabanı penceresi**: oyunları seçin, sonra **Dosya › N oyunu yazdır…** ya da **bir satıra sağ tıklayıp › N oyunu yazdır…**. Bir kutu **başlık** (zorunlu, varsayılan veritabanının adı) ve isteğe bağlı bir **alt başlık** sorar; belge bir başlık sayfasıyla başlar, ardından oyunlar art arda gelir.
+- **PDF ya da Word**: biçim, kaydetme kutusunda dosya türüyle seçilir (**PDF belgeleri** ya da **Word belgeleri**, .docx). Word dosyası düzenlenebilir; EB Garamond yazı tipi içine gömülüdür, bu yüzden her bilgisayarda aynı görünür. PDF, Windows'un görüntüleme motoru (WebView2) ile, yazdırma kutusu açılmadan üretilir.
+- **Kitap sayfa düzeni**: A4, iki sütun metin, EB Garamond yazı tipi, notasyonda ve yorumlarda figürinler; PDF'de ve Word'de aynı düzen.
 - **Diyagramlar**: motorla zaten analiz edilmiş bir oyunda, otomatik seçilen 4 ile 7 diyagram (önce hatalar ve değerlendirmedeki en büyük değişimler, aralarında en az birkaç yarım hamle olacak şekilde) ve son konum. Kayıtlı analiz yoksa: işaretlenmiş hamleler ve son konum.
 - **"Diyagram" işareti**: ana hattaki bir hamlenin ardından diyagram zorlamak için, açıklama işaretleri çubuğundaki **Diyagram** düğmesi ya da **hamleye sağ tıklayıp › Diyagram**. Notasyonda küçük bir tahta simgesi görünür; işaret oyunda saklanır (hamleden sonraki yorumda `[#]`).
+- **Diyagram boyutu**: **Ayarlar › Yazdırma › Diyagram boyutu**: sütuna uyarlanmış (varsayılan), sütunun bir yüzdesi ya da cm veya px cinsinden sabit genişlik. Sütundan geniş bir sabit genişlik sütun genişliğine (8,05 cm) indirilir.
 - **Figürinler**: **FigurineCB** yazı tipi bilgisayarda kuruluysa ve lisansı PDF'ye gömülmesine izin veriyorsa kullanılır; aksi halde programla gelen yazı tipi.
 
 ## Motorlar ve analiz
@@ -101,9 +103,11 @@ Programın üç tür penceresi vardır: **Ana sayfa** (veritabanlarınızın lis
 - **Tehdit** (x tuşu): rakibin, sıra ona geçseydi oynayacağı en iyi hamle.
 - lichess tarzında **bir oyunun tamamının analizi**: tahtanın altında değerlendirme eğrisi, her oyuncunun yanlışlıkları, hataları ve büyük hataları, doğruluk oranı. En iyi hamle, bir açıklamayla birlikte varyant olarak eklenir. Analiz veritabanına kaydedilir ve motoru yeniden çalıştırmadan tekrar gösterilir.
 - Bir **seçimin** ya da bir **bütün veritabanının** analizi; başlamadan önce tahmini süre gösterilir.
+- Bir motorun **belleği (Hash)** bilgisayarın RAM'inin yarısıyla sınırlanır: çok büyük bir değer başlatılırken bu sınıra indirilir (motorlar penceresi bunu uyarır); böylece motor başlayamaz hale gelmez.
+- Bir motor bir hatayla durursa, mesajı motor panelinde gösterilir ("hatayla durdu: …").
 - **Hızlı**, **Dengeli** ve **Derin** analiz profilleri ya da hamle başına sabit süre.
 - Değerlendirmeli PGN dışa aktarma ([%eval], lichess tarafından okunur).
 
 ## Ayarlar
 
-Dil ve açılış adları, tema, taş simgeleri, kare renkleri, koordinatlar, taşların hızı, tahtadaki işaretler, en iyi hamlenin oku, sağ tık (hamleyi geri alma ya da çizim), Heumas (derinlik, destekli analiz), piyon terfisinin otomatik vezire yapılması, sütun ya da satır halinde notasyon ve yazı tipi, sesler ve ses düzeyi, kompakt ya da ferah liste, referans veritabanı, otomatik pozisyon dizini, PGN dışa aktarmasında değerlendirmeler.
+Dil ve açılış adları, tema, taş simgeleri, kare renkleri, koordinatlar, taşların hızı, tahtadaki işaretler, en iyi hamlenin oku, sağ tık (hamleyi geri alma ya da çizim), Heumas (derinlik, destekli analiz), piyon terfisinin otomatik vezire yapılması, sütun ya da satır halinde notasyon ve yazı tipi, sesler ve ses düzeyi, kompakt ya da ferah liste, referans veritabanı, otomatik pozisyon dizini, PGN dışa aktarmasında değerlendirmeler, yazdırmada diyagram boyutu.

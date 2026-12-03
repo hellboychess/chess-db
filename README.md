@@ -27,7 +27,13 @@ La variable d'environnement `CHESS_DB_DIR` permet d'en utiliser une autre (tests
   `extras.bin` (tags supplémentaires + annotations), `meta.sqlite` (noms, valeurs de tags, FEN).
   Une base au format 1 est mise de côté au démarrage (`…-format-1`) : il faut réimporter.
 - `commands.rs` — commandes Tauri.
-- `print/` — impression PDF : mise en page en livre (Typst, EB Garamond), choix des diagrammes, polices.
+- `print/` — impression en livre (`src-tauri/src/print/`) : le livre neutre (`book.rs`), le choix des
+  diagrammes (`diagrams.rs`), les diagrammes SVG des pièces Merida (`board_svg.rs`), les polices
+  (`fonts.rs`), puis deux rendus : HTML (`html.rs`, EB Garamond, deux colonnes) converti en PDF par
+  `PrintToPdf` de WebView2 dans une fenêtre cachée (`pdf.rs`, Windows seulement), et Word (`docx.rs`, OOXML écrit à la main,
+  diagrammes en PNG via `resvg`). Le format suit l'extension choisie à l'enregistrement (`.docx` ou PDF).
+  Le moteur PDF pour Linux reste à faire : ailleurs que sous Windows, l'impression PDF répond
+  « pas disponible » ; Word fonctionne partout.
 
 ```bash
 cd src-tauri

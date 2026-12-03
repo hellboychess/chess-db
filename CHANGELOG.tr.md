@@ -5,11 +5,17 @@ En yeni değişiklikler en üstte. Güncellemek için Chess DB'yi kapatın, ard�
 
 ## 3 Aralık 2026
 
-**PDF olarak yazdırmak**
+**PDF ya da Word olarak yazdırmak**
 - Oyun penceresinde **Dosya › Yazdır…** (kaydedilmemiş değişiklikler dahil); Veritabanı penceresinde seçim için **Dosya** ya da **sağ tık**: başlık ve alt başlık, başlık sayfası, ardından oyunlar art arda.
-- İki sütunlu kitap düzeni (EB Garamond); motor analizine göre seçilen 4 ile 7 diyagram ve son konum.
+- Biçim kaydetme kutusunda seçilir: **PDF belgeleri** ya da **Word belgeleri** (.docx, düzenlenebilir, EB Garamond yazı tipi gömülü).
+- İki sütunlu kitap düzeni (EB Garamond); analiz edilmiş bir oyunda motor analizine göre seçilen 4 ile 7 diyagram ve son konum.
 - Diyagram zorlamak için yeni **Diyagram** işareti (işaretler çubuğu, hamleye sağ tık).
+- **Ayarlar › Yazdırma › Diyagram boyutu**: sütuna uyarlanmış, yüzde olarak ya da cm veya px cinsinden sabit genişlik.
 - FigurineCB yazı tipi kuruluysa ve gömülebiliyorsa figürinlerde kullanılır.
+
+**Motorlar**
+- Bir motorun **Hash** belleği bilgisayarın RAM'inin yarısıyla sınırlanır: çok büyük bir değer artık motorun başlamasını engellemez.
+- Bir motor bir hatayla durduğunda, mesajı motor panelinde gösterilir.
 
 ## 28 Kasım 2026
 

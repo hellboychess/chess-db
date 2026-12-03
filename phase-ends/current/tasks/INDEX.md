@@ -2,3 +2,4 @@
 <!-- T<n> | <status> | <title> | <tags> | tasks/T<n>.md | logs/T<n>.md | <research ids, comma-separated> -->
 T1 | done | embed Typst and compile a PDF in-process | - | tasks/T1.md | logs/T1.md | R1.1-005
 T2 | done | print fonts, FigurineCB check and the glyph-coverage test | - | tasks/T2.md | logs/T2.md | R1.1-005,R1.1-003
+T3 | done | book layout: game to Typst source | - | tasks/T3.md | logs/T3.md | R1.1-001,R1.1-003

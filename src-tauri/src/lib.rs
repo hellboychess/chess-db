@@ -7,6 +7,7 @@ pub mod online;
 pub mod links;
 pub mod parser;
 pub mod position;
+pub mod print;
 pub mod review;
 pub mod storage;
 pub mod windows;

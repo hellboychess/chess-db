@@ -52,6 +52,7 @@ import type {
   TournamentsPage,
   ModelInfo,
   AiReply,
+  ClaudeStatus,
 } from "$lib/chess/types";
 import demoGame from "$lib/chess/demo-game.json";
 import type { Locale } from "$lib/i18n/index.svelte";
@@ -1125,6 +1126,11 @@ export async function aiListModels(_id: string): Promise<ModelInfo[]> {
     { id: "modele-a", displayName: "Modèle A", ...none, contextTokens: 200000, priceSource: { kind: "unknown" } },
     { id: "modele-b", displayName: null, ...none, priceInPerMtok: 3, priceOutPerMtok: 15, priceSource: { kind: "provider" } },
   ];
+}
+
+export async function aiClaudeStatus(): Promise<ClaudeStatus> {
+  await delay();
+  return { found: "C:\Users\demo\.local\bin\claude.exe", version: "2.1.332", loggedIn: true, detail: null };
 }
 
 export async function aiTest(_id: string): Promise<AiReply> {

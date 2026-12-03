@@ -772,6 +772,13 @@ export type ModelInfo = {
   priceSource: PriceSource;
 };
 
+export type ClaudeStatus = {
+  found: string | null;
+  version: string | null;
+  loggedIn: boolean | null;
+  detail: string | null;
+};
+
 export type AiReply = {
   json: unknown;
   text: string;

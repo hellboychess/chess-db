@@ -64,6 +64,7 @@ import type {
   VerifyReport,
   ModelInfo,
   AiReply,
+  ClaudeStatus,
 } from "$lib/chess/types";
 import { gamePgn } from "$lib/chess/pgn";
 import { settings } from "$lib/settings.svelte";
@@ -97,6 +98,11 @@ export async function aiListModels(id: string): Promise<ModelInfo[]> {
 export async function aiTest(id: string): Promise<AiReply> {
   if (inTauri) return invoke<AiReply>("ai_test", { id });
   return (await mock()).aiTest(id);
+}
+
+export async function aiClaudeStatus(): Promise<ClaudeStatus> {
+  if (inTauri) return invoke<ClaudeStatus>("ai_claude_status");
+  return (await mock()).aiClaudeStatus();
 }
 
 // --- Bibliothèque ---

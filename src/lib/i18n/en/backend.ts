@@ -31,7 +31,11 @@ export const backend = {
   "backend.ai.rateLimit": "Too many requests or quota reached: {detail}",
   "backend.ai.httpError": "Provider error (code {status}): {detail}",
   "backend.ai.badReply": "Unreadable reply, not JSON: {text}",
-  "backend.ai.claudeCodeSoon": "Claude Code is not available yet.",
+  "backend.ai.claudeNotInstalled": "Claude Code is not installed on this computer.",
+  "backend.ai.claudeLoggedOut": "Claude Code is not logged in: run `claude` in a terminal, then /login.",
+  "backend.ai.claudeUnknown": "Cannot tell whether Claude Code is logged in.",
+  "backend.ai.claudeError": "Claude Code returned an error: {detail}",
+  "backend.ai.claudeExit": "Claude Code stopped (code {code}): {detail}",
   "backend.ai.noModelChosen": "No model is chosen for this provider.",
   "backend.ai.noBaseUrl": "The provider address is empty.",
 

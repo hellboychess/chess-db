@@ -79,7 +79,7 @@ fn redact(text: &str, key: Option<&str>) -> String {
     }
 }
 
-fn first_chars(s: &str, n: usize) -> String {
+pub(super) fn first_chars(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
@@ -212,7 +212,7 @@ fn first_balanced(text: &str) -> Option<Value> {
 }
 
 /// JSON pur, sinon bloc ```json, sinon premier objet équilibré.
-fn extract_json(text: &str) -> Option<Value> {
+pub(super) fn extract_json(text: &str) -> Option<Value> {
     if let Ok(v) = serde_json::from_str::<Value>(text.trim()) {
         return Some(v);
     }
@@ -254,8 +254,11 @@ pub fn complete_json(
 ) -> Result<AiReply, String> {
     let model = p.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(str::to_owned);
     match p.kind {
-        // L'exécuteur de Claude Code vient avec la tâche suivante.
-        ProviderKind::ClaudeCode => Err(crate::msg!("backend.ai.claudeCodeSoon").into()),
+        // Claude Code : la CLI de l'utilisateur, sans clé (abonnement).
+        ProviderKind::ClaudeCode => {
+            let exe = super::claude_code::find_claude().ok_or_else(|| String::from(crate::msg!("backend.ai.claudeNotInstalled")))?;
+            super::claude_code::run(&exe, model.as_deref(), system, user, schema, timeout)
+        }
         ProviderKind::Anthropic => {
             let model = model.ok_or_else(|| String::from(crate::msg!("backend.ai.noModelChosen")))?;
             anthropic(p, key, &model, system, user, schema, max_tokens, timeout)
@@ -365,7 +368,21 @@ pub fn list_models(p: &ProviderConfig, key: Option<&str>) -> Result<Vec<ModelInf
     let anthropic = match p.kind {
         ProviderKind::Anthropic => true,
         ProviderKind::OpenAiCompatible => false,
-        ProviderKind::ClaudeCode => return Err(crate::msg!("backend.ai.claudeCodeSoon").into()),
+        // Alias fixes de la CLI (pas de liste en ligne) ; le contexte vient de la table si une ligne correspond.
+        ProviderKind::ClaudeCode => {
+            return Ok(["default", "sonnet", "opus", "haiku"]
+                .iter()
+                .map(|id| ModelInfo {
+                    id: (*id).to_owned(),
+                    display_name: None,
+                    context_tokens: super::models::price_for(id).and_then(|r| r.context),
+                    max_output_tokens: None,
+                    price_in_per_mtok: None,
+                    price_out_per_mtok: None,
+                    price_source: PriceSource::Subscription,
+                })
+                .collect())
+        }
     };
     let b = base(p)?;
     let url = if anthropic { format!("{b}/v1/models?limit=1000") } else { format!("{b}/models") };
@@ -612,8 +629,10 @@ mod tests {
     }
 
     #[test]
-    fn claude_code_pas_encore() {
-        let e = run(&cfg(ProviderKind::ClaudeCode, ""), None).unwrap_err();
-        assert!(e.contains("backend.ai.claudeCodeSoon"), "{e}");
+    fn claude_code_alias_fixes() {
+        let m = list_models(&cfg(ProviderKind::ClaudeCode, ""), None).unwrap();
+        let ids: Vec<&str> = m.iter().map(|x| x.id.as_str()).collect();
+        assert_eq!(ids, ["default", "sonnet", "opus", "haiku"]);
+        assert!(m.iter().all(|x| x.price_source == PriceSource::Subscription));
     }
 }

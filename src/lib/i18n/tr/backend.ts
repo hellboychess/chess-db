@@ -31,7 +31,11 @@ export const backend = {
   "backend.ai.rateLimit": "Çok fazla istek ya da kota doldu: {detail}",
   "backend.ai.httpError": "Sağlayıcı hatası (kod {status}): {detail}",
   "backend.ai.badReply": "Okunamayan yanıt, JSON değil: {text}",
-  "backend.ai.claudeCodeSoon": "Claude Code henüz kullanılamıyor.",
+  "backend.ai.claudeNotInstalled": "Claude Code bu bilgisayarda kurulu değil.",
+  "backend.ai.claudeLoggedOut": "Claude Code oturum açmamış: bir terminalde `claude` komutunu çalıştırın, sonra /login yazın.",
+  "backend.ai.claudeUnknown": "Claude Code oturumunun açık olup olmadığı anlaşılamıyor.",
+  "backend.ai.claudeError": "Claude Code bir hata döndürdü: {detail}",
+  "backend.ai.claudeExit": "Claude Code durdu (kod {code}): {detail}",
   "backend.ai.noModelChosen": "Bu sağlayıcı için model seçilmedi.",
   "backend.ai.noBaseUrl": "Sağlayıcı adresi boş.",
 

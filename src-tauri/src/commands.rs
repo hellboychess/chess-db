@@ -2179,6 +2179,14 @@ pub async fn ai_test(state: State<'_, AppState>, id: String) -> CmdResult<crate:
         .map_err(|e| e.to_string())?
 }
 
+/// Claude Code est-il installé et connecté ? (lit seulement la sortie de la CLI)
+#[tauri::command]
+pub async fn ai_claude_status() -> CmdResult<crate::ai::claude_code::ClaudeStatus> {
+    tauri::async_runtime::spawn_blocking(crate::ai::claude_code::claude_status)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Le fournisseur `id` et sa clé (lue ici, jamais renvoyée à l'interface).
 fn ai_provider(state: &AppState, id: &str) -> CmdResult<(crate::ai::ProviderConfig, Option<String>)> {
     let p = state.ai.get(id).ok_or_else(|| crate::msg!("backend.ai.unknown"))?;

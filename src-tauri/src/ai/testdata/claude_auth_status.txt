@@ -1,0 +1,5 @@
+Login method: Claude Pro account
+Organization: user@example.com's Organization
+Email: user@example.com
+Anthropic base URL: https://api.anthropic.com
+Sign-in ends: between 2026-12-15 and 2026-12-18 (2026-12-18T13:31:19.055Z)

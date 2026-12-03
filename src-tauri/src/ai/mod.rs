@@ -6,6 +6,7 @@
 //! Les modules du client HTTP, de Claude Code et de la liste des modèles viendront
 //! s'ajouter à côté de celui-ci.
 
+pub mod claude_code;
 pub mod client;
 pub mod models;
 

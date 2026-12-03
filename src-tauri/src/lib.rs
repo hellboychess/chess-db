@@ -213,6 +213,7 @@ pub fn run() {
             commands::ai_delete_key,
             commands::ai_list_models,
             commands::ai_test,
+            commands::ai_claude_status,
             commands::probe_engine,
             commands::system_ram_mb,
             commands::engine_analyse,

@@ -5,9 +5,7 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use typst::foundations::Bytes;
-use typst::layout::Abs;
-use typst::text::{Font, FontInstance, FontVariations};
+use ttf_parser::{name_id, Face};
 
 const SHIPPED: [&[u8]; 4] = [
     include_bytes!("../../fonts/EBGaramond.ttf"),
@@ -25,12 +23,30 @@ pub struct FigurineCbFound {
     /// `permissions()` d'OS/2 et drapeau « contours incorporables » (bit 0x0200 absent).
     pub fs_type: String,
     pub embeddable: bool,
-    pub fonts: Vec<Font>,
+    /// Noms de famille des faces FigurineCB du fichier (sans doublon), pour `local("…")`.
+    pub families: Vec<String>,
+    /// Octets du fichier (pour les tests de glyphes).
+    pub bytes: Vec<u8>,
 }
 
-/// Polices embarquées dans l'exécutable.
-pub fn shipped() -> Vec<Font> {
-    SHIPPED.iter().flat_map(|d| Font::iter(Bytes::new(*d))).collect()
+/// Les 4 fichiers embarqués dans l'exécutable (EB Garamond, son italique, Noto Sans Math, DejaVu Sans).
+pub fn shipped_bytes() -> [&'static [u8]; 4] {
+    SHIPPED
+}
+
+/// Les noms de famille (id 1 et 16) d'une face.
+fn face_families(face: &Face) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in face.names() {
+        if (n.name_id == name_id::FAMILY || n.name_id == name_id::TYPOGRAPHIC_FAMILY) && n.is_unicode() {
+            if let Some(f) = n.to_string() {
+                if !out.contains(&f) {
+                    out.push(f);
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(windows)]
@@ -68,48 +84,53 @@ pub fn figurinecb_scan() -> &'static [FigurineCbFound] {
                     continue;
                 }
                 let Ok(data) = std::fs::read(&path) else { continue };
-                let fonts: Vec<Font> = Font::iter(Bytes::new(data))
-                    .filter(|f| f.info().family.to_ascii_lowercase().starts_with("figurinecb"))
-                    .collect();
-                if fonts.is_empty() {
-                    continue;
+                let mut families: Vec<String> = Vec::new();
+                let mut verdict: Option<(String, bool)> = None;
+                for i in 0..ttf_parser::fonts_in_collection(&data).unwrap_or(1) {
+                    let Ok(face) = Face::parse(&data, i) else { continue };
+                    let fams: Vec<String> =
+                        face_families(&face).into_iter().filter(|f| f.to_ascii_lowercase().starts_with("figurinecb")).collect();
+                    if fams.is_empty() {
+                        continue;
+                    }
+                    verdict.get_or_insert_with(|| embedding(&face));
+                    for f in fams {
+                        if !families.contains(&f) {
+                            families.push(f);
+                        }
+                    }
                 }
-                let (fs_type, embeddable) = embedding(&fonts[0]);
-                found.push(FigurineCbFound { path, fs_type, embeddable, fonts });
+                let Some((fs_type, embeddable)) = verdict else { continue };
+                found.push(FigurineCbFound { path, fs_type, embeddable, families, bytes: data });
             }
         }
         found
     })
 }
 
-/// Instance par défaut d'une police : `Font::ttf()` n'existe que sur l'instance (typst 0.15).
-fn instance(font: &Font) -> FontInstance {
-    font.clone().instantiate(font.info().variant, Abs::pt(12.0), &FontVariations::default())
-}
-
 /// Restreint (bit 0x0002) ou bitmap seul (bit 0x0200) : on n'a pas le droit d'incorporer les contours.
-fn embedding(font: &Font) -> (String, bool) {
-    let inst = instance(font);
-    let Some(os2) = inst.ttf().tables().os2 else {
+fn embedding(face: &Face) -> (String, bool) {
+    let Some(os2) = face.tables().os2 else {
         return ("sans table OS/2".into(), true);
     };
-    // Le type `Permissions` de ttf-parser n'est pas réexporté par typst : on compare son nom.
+    // On compare le nom du verdict `Permissions`.
     let perm = os2.permissions().map_or("invalide".to_string(), |p| format!("{p:?}"));
     let outlines = os2.is_outline_embedding_allowed();
     let ok = perm != "Restricted" && perm != "invalide" && outlines;
     (format!("{perm}, contours incorporables: {outlines}"), ok)
 }
 
-/// Les polices FigurineCB utilisables (vide si absente ou non incorporable).
-pub fn figurinecb_embeddable() -> Vec<Font> {
-    figurinecb_scan().iter().filter(|f| f.embeddable).flat_map(|f| f.fonts.clone()).collect()
-}
-
-/// Liste finale : FigurineCB d'abord (figurines et signes) quand elle est utilisable, puis les polices embarquées.
-pub fn resolved() -> Vec<Font> {
-    let mut fonts = figurinecb_embeddable();
-    fonts.extend(shipped());
-    fonts
+/// Les familles FigurineCB utilisables (vide si absente ou non incorporable).
+pub fn figurinecb_families() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in figurinecb_scan().iter().filter(|f| f.embeddable) {
+        for fam in &f.families {
+            if !out.contains(fam) {
+                out.push(fam.clone());
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -168,14 +189,18 @@ mod tests {
         inner.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()
     }
 
-    fn has_glyph(fonts: &[Font], c: char) -> bool {
-        fonts.iter().any(|f| instance(f).ttf().glyph_index(c).is_some())
+    /// Un des fichiers (toutes leurs faces) a-t-il un glyphe pour `c` ?
+    fn has_glyph(files: &[&[u8]], c: char) -> bool {
+        files.iter().any(|d| {
+            (0..ttf_parser::fonts_in_collection(d).unwrap_or(1))
+                .any(|i| Face::parse(d, i).map_or(false, |f| f.glyph_index(c).is_some()))
+        })
     }
 
     #[test]
     fn notation_signs_have_glyphs() {
-        let shipped = shipped();
-        assert_eq!(shipped.len(), 4, "quatre polices embarquées attendues");
+        let shipped: Vec<&[u8]> = shipped_bytes().to_vec();
+        assert!(shipped.iter().all(|d| Face::parse(d, 0).is_ok()), "quatre polices embarquées lisibles attendues");
 
         // (clé, u, cb) : pièces, puis NAG de position / autres NAG retenus par les menus.
         let mut signs = sign_entries("const PIECES");
@@ -213,7 +238,7 @@ mod tests {
         for f in figurinecb_scan() {
             println!("FigurineCB trouvée: {} fsType: {} incorporable: {}", f.path.display(), f.fs_type, f.embeddable);
         }
-        let cb = figurinecb_embeddable();
+        let cb: Vec<&[u8]> = figurinecb_scan().iter().filter(|f| f.embeddable).map(|f| f.bytes.as_slice()).collect();
         if cb.is_empty() {
             println!("FigurineCB non utilisable sur cette machine (absente ou non incorporable) : moitié `cb` ignorée");
             return;

@@ -138,4 +138,5 @@ export const backend_commands = {
   "backend.cmd.printOpenFailed": "Impossible d'ouvrir le PDF « {path} » : {error}",
   "backend.cmd.printWriteFailed": "Impossible d'écrire le PDF « {path} » : {error}",
   "backend.cmd.printNoGames": "Aucune partie à imprimer",
+  "backend.cmd.printNotAvailable": "L'impression PDF n'est pas encore disponible",
 } as const satisfies Section<"backend.cmd">;

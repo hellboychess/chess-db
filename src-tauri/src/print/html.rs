@@ -1,0 +1,336 @@
+//! Rendu HTML d'un ou de plusieurs livres : la mise en page de `build_livre.py` (A4, EB Garamond 10,5 pt,
+//! deux colonnes sans filet, coups groupés en gras, commentaires en alinéa, variantes en retrait,
+//! diagrammes en SVG en ligne). Tout texte est échappé ; le titre courant l'est en chaîne CSS.
+
+use std::sync::OnceLock;
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+
+use super::board_svg::board_svg;
+use super::book::{comment_segs, mv_segs, var_items, Book, Item, Seg};
+use super::fonts;
+use crate::i18n::Lang;
+
+/// Largeur maximale d'un diagramme, en cm (une colonne).
+const MAX_DIAGRAM_CM: f32 = 8.05;
+
+/// Séparation des coups : une espace ordinaire puis une espace de 0,3 em (`.sp`).
+const SEP: &str = " <span class=\"sp\"></span>";
+
+fn esc(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '"' => o.push_str("&quot;"),
+            _ => o.push(c),
+        }
+    }
+    o
+}
+
+/// Contenu d'une chaîne CSS : `\`, `"`, `<` (pas de `</style`) et fins de ligne.
+fn css_str(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => o.push_str("\\\\"),
+            '"' => o.push_str("\\\""),
+            '<' => o.push_str("\\3C "),
+            '\n' | '\r' => o.push(' '),
+            _ => o.push(c),
+        }
+    }
+    o
+}
+
+fn fig_char(c: char, cb: bool) -> char {
+    match (cb, c) {
+        (true, 'K') => '¢',
+        (true, 'Q') => '£',
+        (true, 'R') => '¦',
+        (true, 'B') => '¥',
+        (true, 'N') => '¤',
+        (false, 'K') => '♔',
+        (false, 'Q') => '♕',
+        (false, 'R') => '♖',
+        (false, 'B') => '♗',
+        _ => '♘',
+    }
+}
+
+fn segs_html(segs: &[Seg], cb: bool) -> String {
+    let mut o = String::new();
+    for s in segs {
+        match s {
+            Seg::Text(t) => o.push_str(&esc(t)),
+            Seg::Fig(c) => {
+                o.push_str("<span class=\"fig\">");
+                o.push(fig_char(*c, cb));
+                o.push_str("</span>");
+            }
+            Seg::Thin => o.push('\u{202f}'),
+        }
+    }
+    o
+}
+
+/// Les `@font-face` des 4 polices embarquées (calculés une fois).
+fn shipped_faces() -> &'static str {
+    static CSS: OnceLock<String> = OnceLock::new();
+    CSS.get_or_init(|| {
+        let b = fonts::shipped_bytes();
+        let face = |name: &str, style: &str, weight: &str, data: &[u8]| {
+            format!(
+                "@font-face{{font-family:\"{name}\";font-style:{style};font-weight:{weight};src:url(data:font/ttf;base64,{}) format(\"truetype\")}}\n",
+                STANDARD.encode(data)
+            )
+        };
+        let mut o = String::new();
+        o.push_str(&face("EB Garamond", "normal", "400 800", b[0]));
+        o.push_str(&face("EB Garamond", "italic", "400 800", b[1]));
+        o.push_str(&face("Noto Sans Math", "normal", "400", b[2]));
+        o.push_str(&face("DejaVu Sans", "normal", "400", b[3]));
+        o
+    })
+}
+
+fn css(head: &str, families: &[String]) -> String {
+    let mut o = String::from(shipped_faces());
+    if !families.is_empty() {
+        let srcs: Vec<String> = families.iter().map(|f| format!("local(\"{}\")", css_str(f))).collect();
+        o.push_str(&format!("@font-face{{font-family:\"FigurineCB\";src:{}}}\n", srcs.join(",")));
+        o.push_str(".fig{font-family:\"FigurineCB\"}\n");
+    } else {
+        o.push_str(".fig{font-family:\"DejaVu Sans\";font-weight:400}\n");
+    }
+    let margin_box = "font:10.5pt \"EB Garamond\",\"Noto Sans Math\",\"DejaVu Sans\",serif;vertical-align:bottom;padding-bottom:0.9cm";
+    o.push_str(&format!(
+        "@page{{size:A4;margin:2.3cm 2cm 2.4cm 2cm;@top-left{{content:counter(page);text-align:left;{margin_box}}}@top-center{{content:\"{}\";{margin_box}}}}}\n\
+         @page:first{{@top-left{{content:none}}@top-center{{content:none}}}}\n",
+        css_str(head)
+    ));
+    o.push_str(
+        "html{font:10.5pt/1.25 \"EB Garamond\",\"Noto Sans Math\",\"DejaVu Sans\",serif;font-variant-numeric:lining-nums}\n\
+         body{margin:0}\n\
+         /* Edge n'a pas de césure française (testé T10) : fer à gauche */\n\
+         body{hyphens:manual;text-align:left}\n\
+         p{margin:0;text-indent:0}\n\
+         .cols{column-count:2;column-gap:9mm;column-rule:none}\n\
+         .sp{display:inline-block;width:0.3em}\n\
+         .moves{font-weight:700;font-size:11.4pt;line-height:14.5pt;text-align:left;margin:6pt 0}\n\
+         .comm{text-indent:1.2em;margin:0}\n\
+         .var{padding-left:1.2em;margin:2pt 0 0 0;text-align:left}\n\
+         figure.diag{text-align:center;margin:6pt 0;break-inside:avoid}\n\
+         figure.diag svg{display:block;margin:0 auto}\n\
+         figure.diag figcaption{margin-top:4pt;font-style:italic;font-size:9pt}\n\
+         .result{font-weight:700;font-size:12pt;margin-top:6pt}\n\
+         .title{text-align:center;margin-bottom:10pt}\n\
+         .title h1{font-size:20pt;line-height:24pt;font-weight:700;margin:0}\n\
+         .title .rule{width:55%;margin:5pt auto 6pt auto;height:1.8pt;border-top:0.8pt solid #000;border-bottom:0.4pt solid #000}\n\
+         .title .sub{font-size:12pt;margin:0}\n\
+         .title .notes{font-size:9pt;font-style:italic;margin:3pt 0 0 0}\n\
+         .titlepage{break-after:page;padding-top:7cm}\n\
+         .gh{margin:14pt 0 6pt 0;break-inside:avoid;break-after:avoid;text-align:left}\n\
+         .gh .t{font-size:13pt;font-weight:700;margin:0}\n\
+         .gh .s{font-size:10.5pt;margin:0}\n\
+         .gh .n{font-size:9pt;font-style:italic;margin:0}\n",
+    );
+    o
+}
+
+fn title_block(title: &str, subtitle: &str, notes: &str) -> String {
+    let mut o = format!("<div class=\"title\"><h1>{}</h1><div class=\"rule\"></div><p class=\"sub\">{}</p>", esc(title), esc(subtitle));
+    if !notes.is_empty() {
+        o.push_str(&format!("<p class=\"notes\">{}</p>", esc(notes)));
+    }
+    o.push_str("</div>\n");
+    o
+}
+
+fn items_html(book: &Book, cb: bool, width_cm: f32, o: &mut String) {
+    for item in &book.items {
+        match item {
+            Item::Moves(ms) => {
+                let v: Vec<String> = ms.iter().map(|m| segs_html(&mv_segs(m), cb)).collect();
+                o.push_str(&format!("<p class=\"moves\">{}</p>\n", v.join(SEP)));
+            }
+            Item::Comment(c) => o.push_str(&format!("<p class=\"comm\">{}</p>\n", segs_html(&comment_segs(c, book.lang), cb))),
+            Item::Variation(toks) => {
+                let v: Vec<String> = var_items(toks, book.lang).iter().map(|s| segs_html(s, cb)).collect();
+                o.push_str(&format!("<p class=\"var\">{}</p>\n", v.join(SEP)));
+            }
+            Item::Diagram { fen, caption } => {
+                let svg = board_svg(fen).unwrap_or_default().replacen("<svg ", &format!("<svg width=\"{width_cm}cm\" height=\"{width_cm}cm\" "), 1);
+                o.push_str(&format!("<figure class=\"diag\">{svg}<figcaption>{}</figcaption></figure>\n", esc(caption)));
+            }
+        }
+    }
+    o.push_str(&format!("<p class=\"result\">{}</p>\n", esc(&book.result)));
+}
+
+/// Document HTML des livres : une partie sans titre = la mise en page d'une partie ; sinon page de titre
+/// (avec `subtitle`), puis les parties à la suite sous leur en-tête. `diagram_width_cm` : largeur des diagrammes.
+pub fn books_html(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>) -> String {
+    books_html_with(books, title, subtitle, diagram_width_cm, &fonts::figurinecb_families())
+}
+
+fn books_html_with(
+    books: &[Book],
+    title: Option<&str>,
+    subtitle: Option<&str>,
+    diagram_width_cm: Option<f32>,
+    figurinecb_families: &[String],
+) -> String {
+    let cb = !figurinecb_families.is_empty();
+    let width = diagram_width_cm.unwrap_or(MAX_DIAGRAM_CM).clamp(1.0, MAX_DIAGRAM_CM);
+    let lang = match books.first().map(|b| b.lang).unwrap_or(Lang::En) {
+        Lang::Fr => "fr",
+        Lang::En => "en",
+        Lang::Tr => "tr",
+    };
+    let single = books.len() == 1 && title.is_none();
+    let head = if single { books[0].running_head.as_str() } else { title.unwrap_or("") };
+    let mut o = format!(
+        "<!DOCTYPE html>\n<html lang=\"{lang}\"><head><meta charset=\"utf-8\"><title>{}</title>\n<style>\n{}</style></head><body>\n",
+        esc(head),
+        css(head, figurinecb_families)
+    );
+    if single {
+        let b = &books[0];
+        o.push_str(&title_block(&b.title, &b.subtitle, &b.notes));
+        if !b.intro.is_empty() {
+            o.push_str(&format!("<p class=\"comm\">{}</p>\n", esc(&b.intro)));
+        }
+        o.push_str("<div class=\"cols\">\n");
+        items_html(b, cb, width, &mut o);
+    } else {
+        o.push_str(&format!("<section class=\"titlepage\">{}</section>\n", title_block(title.unwrap_or(""), subtitle.unwrap_or(""), "")));
+        o.push_str("<div class=\"cols\">\n");
+        for b in books {
+            o.push_str(&format!("<div class=\"gh\"><p class=\"t\">{}</p><p class=\"s\">{}</p>", esc(&b.title), esc(&b.subtitle)));
+            if !b.notes.is_empty() {
+                o.push_str(&format!("<p class=\"n\">{}</p>", esc(&b.notes)));
+            }
+            o.push_str("</div>\n");
+            items_html(b, cb, width, &mut o);
+        }
+    }
+    o.push_str("</div>\n</body></html>\n");
+    o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::parse_all;
+    use crate::print::book::{from_game_with, Mv};
+    use crate::print::diagrams::choose;
+    use crate::storage::Game;
+
+    fn mv(num: &str, san: &str) -> Mv {
+        Mv { num: num.into(), san: san.into(), nags: String::new() }
+    }
+
+    fn book(title: &str, items: Vec<Item>) -> Book {
+        Book {
+            title: title.into(),
+            subtitle: "sub".into(),
+            running_head: "head".into(),
+            notes: String::new(),
+            intro: String::new(),
+            items,
+            result: "*".into(),
+            lang: Lang::Fr,
+        }
+    }
+
+    #[test]
+    fn escapes_title_comment_and_caption() {
+        let raw = "a & b < c > d \"q\"";
+        let b = book(raw, vec![Item::Comment(raw.into()), Item::Diagram { fen: "8/8/8/8/8/8/8/8 w - - 0 1".into(), caption: raw.into() }]);
+        let h = books_html_with(&[b], None, None, None, &[]);
+        let e = "a &amp; b &lt; c &gt; d &quot;q&quot;";
+        assert!(h.contains(&format!("<h1>{e}</h1>")));
+        assert!(h.contains(&format!("<p class=\"comm\">{e}</p>")));
+        assert!(h.contains(&format!("<figcaption>{e}</figcaption>")));
+        assert!(!h.contains("a & b"));
+        let t = books_html_with(&[book("x", vec![])], Some("t\\\"</style>"), None, None, &[]);
+        assert!(t.contains("content:\"t\\\\\\\"\\3C /style>\""));
+    }
+
+    #[test]
+    fn moves_are_one_bold_block_in_order() {
+        let b = book("t", vec![Item::Moves(vec![mv("1.", "e4"), mv("", "e5"), mv("2...", "c5")])]);
+        let h = books_html_with(&[b], None, None, None, &[]);
+        assert!(h.contains(&format!("<p class=\"moves\">1.e4{SEP}e5{SEP}2...c5</p>")));
+        assert_eq!(h.matches("class=\"moves\"").count(), 1);
+    }
+
+    #[test]
+    fn thin_space_is_u202f() {
+        let b = book("t", vec![Item::Comment("Quoi ? Oui !".into())]);
+        let h = books_html_with(&[b], None, None, None, &[]);
+        assert!(h.contains("Quoi\u{202f}? Oui\u{202f}!"));
+    }
+
+    #[test]
+    fn figurines_differ_with_figurinecb() {
+        let b = book("t", vec![Item::Moves(vec![mv("1.", "Nf3")])]);
+        let with = books_html_with(&[b.clone()], None, None, None, &["FigurineCB TimeSP".into()]);
+        let without = books_html_with(&[b], None, None, None, &[]);
+        assert!(with.contains("<span class=\"fig\">¤</span>f3") && with.contains("local(\"FigurineCB TimeSP\")"));
+        assert!(without.contains("<span class=\"fig\">♘</span>f3") && !without.contains("local("));
+    }
+
+    #[test]
+    fn selection_has_title_page_and_headings() {
+        let bs = [book("Partie A", vec![]), book("Partie B", vec![])];
+        let h = books_html_with(&bs, Some("Mon titre"), Some("Mon sous-titre"), None, &[]);
+        assert!(h.contains("class=\"titlepage\"") && h.contains("<h1>Mon titre</h1>") && h.contains("Mon sous-titre"));
+        assert!(h.contains("<p class=\"t\">Partie A</p>") && h.contains("<p class=\"t\">Partie B</p>"));
+        assert!(h.contains("content:\"Mon titre\""));
+        let one = books_html_with(&bs[..1], None, None, None, &[]);
+        assert!(!one.contains("class=\"titlepage\"") && one.contains("content:\"head\""));
+    }
+
+    #[test]
+    fn diagram_width_is_given_and_clamped() {
+        let items = || vec![Item::Diagram { fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(), caption: "c".into() }];
+        let w = |x: Option<f32>| books_html_with(&[book("t", items())], None, None, x, &[]);
+        assert!(w(Some(5.0)).contains("<svg width=\"5cm\" height=\"5cm\" "));
+        assert!(w(Some(20.0)).contains("<svg width=\"8.05cm\""));
+        assert!(w(None).contains("<svg width=\"8.05cm\""));
+    }
+
+    fn games(pgn: &[u8]) -> Vec<Book> {
+        parse_all(pgn)
+            .expect("lecture")
+            .iter()
+            .map(|p| {
+                let g = Game::from_parsed(p).expect("partie");
+                from_game_with(&g, Lang::Fr, &choose(&g, None))
+            })
+            .collect()
+    }
+
+    /// Écrit `one.html` (fixture) et `sel.html` (fixture + 2 parties de twic_10k) dans `$T10_OUT`.
+    #[test]
+    #[ignore]
+    fn write_samples() {
+        let out = std::path::PathBuf::from(std::env::var("T10_OUT").expect("T10_OUT"));
+        std::fs::create_dir_all(&out).unwrap();
+        let fixture = games(include_bytes!("testdata/fixture.pgn"));
+        std::fs::write(out.join("one.html"), books_html(&fixture[..1], None, None, None)).unwrap();
+        let twic = std::fs::read("../testdata/twic_10k.pgn").expect("twic_10k.pgn");
+        let head = &twic[..twic.len().min(200_000)];
+        let cut = String::from_utf8_lossy(head).rfind("\n[Event ").unwrap_or(head.len());
+        let mut sel = fixture;
+        sel.extend(games(&head[..cut]).into_iter().take(2));
+        assert_eq!(sel.len(), 3);
+        std::fs::write(out.join("sel.html"), books_html(&sel, Some("Sélection"), Some("Trois parties"), None)).unwrap();
+    }
+}

@@ -139,4 +139,5 @@ export const backend_commands = {
   "backend.cmd.printOpenFailed": "PDF açılamıyor “{path}”: {error}",
   "backend.cmd.printWriteFailed": "PDF yazılamıyor “{path}”: {error}",
   "backend.cmd.printNoGames": "Yazdırılacak oyun yok",
+  "backend.cmd.printNotAvailable": "PDF yazdırma henüz kullanılamıyor",
 } as const satisfies Translation<typeof fr>;

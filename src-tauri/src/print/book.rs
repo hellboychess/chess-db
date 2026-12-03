@@ -1,12 +1,9 @@
-//! Livre imprimable d'une partie : un modèle neutre (`Book`) construit depuis l'arbre des coups, puis une
-//! source Typst (`to_typst`) qui reprend la mise en page `layout.typ` (coups groupés, commentaires,
-//! variantes en une ligne, diagrammes). Tout texte est écrit en chaîne Typst : seuls `\` et `"` sont échappés.
+//! Livre imprimable d'une partie : un modèle neutre (`Book`) construit depuis l'arbre des coups, et les
+//! morceaux de texte imprimables (`Seg`) que les rendus (HTML, puis DOCX) mettent en forme.
 
 use crate::i18n::Lang;
 use crate::parser::tree::MoveNode;
 use crate::storage::Game;
-
-const LAYOUT: &str = include_str!("layout.typ");
 
 /// Un coup prêt à imprimer : préfixe de numéro (`12.`, `12...` ou vide), SAN anglais, signes (NAG).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -270,17 +267,17 @@ pub fn from_game_with(g: &Game, lang: Lang, diagrams: &std::collections::BTreeSe
     }
 }
 
-// --- Typst ---------------------------------------------------------------------------------------
+// --- Morceaux imprimables ---------------------------------------------------------------------------------------
 
 /// Morceau de texte imprimé : texte brut, figurine (lettre anglaise de pièce) ou espace fine insécable.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Seg {
+pub(crate) enum Seg {
     Text(String),
     Fig(char),
     Thin,
 }
 
-fn push_text(segs: &mut Vec<Seg>, s: &str) {
+pub(crate) fn push_text(segs: &mut Vec<Seg>, s: &str) {
     if s.is_empty() {
         return;
     }
@@ -292,7 +289,7 @@ fn push_text(segs: &mut Vec<Seg>, s: &str) {
 }
 
 /// SAN anglais : lettres de pièces en figurines, `O-O` en `0-0`.
-fn san_segs(san: &str) -> Vec<Seg> {
+pub(crate) fn san_segs(san: &str) -> Vec<Seg> {
     let san = san.replace("O-O-O", "0-0-0").replace("O-O", "0-0");
     let mut segs = Vec::new();
     for c in san.chars() {
@@ -306,7 +303,7 @@ fn san_segs(san: &str) -> Vec<Seg> {
 }
 
 /// Lettre de pièce écrite dans la langue de l'interface -> lettre anglaise (fr R D T F C, en K Q R B N, tr Ş V K F A).
-fn piece_letter(lang: Lang, c: char) -> Option<char> {
+pub(crate) fn piece_letter(lang: Lang, c: char) -> Option<char> {
     let table: [(char, char); 5] = match lang {
         Lang::Fr => [('R', 'K'), ('D', 'Q'), ('T', 'R'), ('F', 'B'), ('C', 'N')],
         Lang::En => [('K', 'K'), ('Q', 'Q'), ('R', 'R'), ('B', 'B'), ('N', 'N')],
@@ -327,7 +324,7 @@ fn move_follows(r: &[char]) -> bool {
 }
 
 /// Typographie française : espaces insécables avant `:`, dans les guillemets, après `env.`, fine avant `; ! ?`.
-fn french_punct(text: &str) -> Vec<Seg> {
+pub(crate) fn french_punct(text: &str) -> Vec<Seg> {
     let mut segs = Vec::new();
     let chars: Vec<char> = text.chars().collect();
     let mut buf = String::new();
@@ -360,7 +357,7 @@ fn french_punct(text: &str) -> Vec<Seg> {
 }
 
 /// Commentaire : `O-O` en `0-0`, références de coups (lettres de la langue) en figurines, ponctuation française.
-fn comment_segs(text: &str, lang: Lang) -> Vec<Seg> {
+pub(crate) fn comment_segs(text: &str, lang: Lang) -> Vec<Seg> {
     let text = text.replace("O-O-O", "0-0-0").replace("O-O", "0-0");
     let pieces = if lang == Lang::Fr { french_punct(&text) } else { vec![Seg::Text(text)] };
     let mut out = Vec::new();
@@ -381,29 +378,7 @@ fn comment_segs(text: &str, lang: Lang) -> Vec<Seg> {
     out
 }
 
-/// Chaîne littérale Typst : seuls `\` et `"` sont échappés.
-fn lit(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-/// Contenu Typst `[#"…"#fig("K")…]` d'une suite de morceaux.
-fn content(segs: &[Seg]) -> String {
-    let mut o = String::from("[");
-    for s in segs {
-        match s {
-            Seg::Text(t) => {
-                o.push('#');
-                o.push_str(&lit(t));
-            }
-            Seg::Fig(c) => o.push_str(&format!("#fig(\"{c}\")")),
-            Seg::Thin => o.push_str("#h(0.17em)"),
-        }
-    }
-    o.push(']');
-    o
-}
-
-fn mv_segs(m: &Mv) -> Vec<Seg> {
+pub(crate) fn mv_segs(m: &Mv) -> Vec<Seg> {
     let mut segs = Vec::new();
     push_text(&mut segs, &m.num);
     segs.extend(san_segs(&m.san));
@@ -412,7 +387,7 @@ fn mv_segs(m: &Mv) -> Vec<Seg> {
 }
 
 /// Les éléments d'une variante : un par coup ou commentaire, parenthèses collées au voisin.
-fn var_items(toks: &[VarTok], lang: Lang) -> Vec<Vec<Seg>> {
+pub(crate) fn var_items(toks: &[VarTok], lang: Lang) -> Vec<Vec<Seg>> {
     let mut items: Vec<Vec<Seg>> = Vec::new();
     let mut pending = String::new();
     for t in toks {
@@ -437,85 +412,6 @@ fn var_items(toks: &[VarTok], lang: Lang) -> Vec<Vec<Seg>> {
         items.push(segs);
     }
     items
-}
-
-/// Source Typst du livre : `layout.typ` puis les appels `#coups`, `#comm`, `#vari`, `#diag`, `#resultat`.
-pub fn to_typst(book: &Book, figurinecb: bool) -> String {
-    let lang = match book.lang {
-        Lang::Fr => "fr",
-        Lang::En => "en",
-        Lang::Tr => "tr",
-    };
-    let mut o = format!("#let figurinecb = {figurinecb}\n");
-    o.push_str(LAYOUT);
-    o.push_str(&format!(
-        "\n#show: livre.with(lang: {}, head: {}, title: {}, subtitle: {}, notes: {}, intro: {})\n",
-        lit(lang),
-        lit(&book.running_head),
-        lit(&book.title),
-        lit(&book.subtitle),
-        lit(&book.notes),
-        lit(&book.intro),
-    ));
-    items_typst(book, &mut o);
-    o
-}
-
-/// Les appels `#coups`, `#comm`, `#vari`, `#diag`, `#resultat` d'un livre.
-fn items_typst(book: &Book, o: &mut String) {
-    for item in &book.items {
-        match item {
-            Item::Moves(ms) => {
-                let args: Vec<String> = ms.iter().map(|m| content(&mv_segs(m))).collect();
-                o.push_str(&format!("#coups({})\n", args.join(", ")));
-            }
-            Item::Comment(c) => o.push_str(&format!("#comm({})\n", content(&comment_segs(c, book.lang)))),
-            Item::Variation(toks) => {
-                let args: Vec<String> = var_items(toks, book.lang).iter().map(|s| content(s)).collect();
-                o.push_str(&format!("#vari({})\n", args.join(", ")));
-            }
-            Item::Diagram { fen, caption } => {
-                o.push_str(&format!("#diag({}, {})\n", lit(fen), lit(caption)));
-            }
-        }
-    }
-    o.push_str(&format!("#resultat({})\n", lit(&book.result)));
-}
-
-/// Source Typst de plusieurs parties : page de titre (`title`, `subtitle`), puis les parties à la suite,
-/// sans saut de page, chacune sous son en-tête.
-pub fn books_typst(books: &[Book], title: &str, subtitle: &str, figurinecb: bool) -> String {
-    let lang = match books.first().map(|b| b.lang).unwrap_or(Lang::En) {
-        Lang::Fr => "fr",
-        Lang::En => "en",
-        Lang::Tr => "tr",
-    };
-    let mut o = format!("#let figurinecb = {figurinecb}\n");
-    o.push_str(LAYOUT);
-    o.push_str(&format!(
-        "\n#show: livre.with(lang: {}, head: {}, title: {}, subtitle: {}, notes: \"\", intro: \"\")\n#pagebreak()\n",
-        lit(lang),
-        lit(title),
-        lit(title),
-        lit(subtitle),
-    ));
-    for b in books {
-        o.push_str(&format!("#entete({}, {}, {})\n", lit(&b.title), lit(&b.subtitle), lit(&b.notes)));
-        items_typst(b, &mut o);
-    }
-    o
-}
-
-/// PDF de plusieurs parties en une seule compilation (voir `books_typst`).
-pub fn books_pdf(books: &[Book], title: &str, subtitle: &str) -> Result<Vec<u8>, String> {
-    let cb = !super::fonts::figurinecb_embeddable().is_empty();
-    super::compile_pdf(&books_typst(books, title, subtitle, cb))
-}
-
-/// PDF d'un livre (FigurineCB utilisée seulement si elle est installée et incorporable).
-pub fn book_pdf(book: &Book) -> Result<Vec<u8>, String> {
-    let cb = !super::fonts::figurinecb_embeddable().is_empty();
-    super::compile_pdf(&to_typst(book, cb))
 }
 
 #[cfg(test)]
@@ -592,46 +488,5 @@ mod tests {
         assert_eq!(comment_segs("Şe2 ve Af3", Lang::Tr), [fig('K'), t("e2 ve "), fig('N'), t("f3")]);
         assert_eq!(comment_segs("env. 5 : oui !", Lang::Fr), [t("env.\u{a0}5\u{a0}: oui"), Seg::Thin, t("!")]);
         assert_eq!(san_segs("Nbxd7+"), [fig('N'), t("bxd7+")]);
-    }
-
-    #[test]
-    fn escaping_survives_and_compiles() {
-        let raw = "q \" b \\ # $ * _ [ ] @ < > `x` / ~ -";
-        let book = Book {
-            title: "T \"x\" \\ #".into(),
-            subtitle: "s".into(),
-            running_head: "r".into(),
-            notes: "n".into(),
-            intro: String::new(),
-            items: vec![Item::Moves(vec![Mv { num: "1.".into(), san: "e4".into(), nags: String::new() }]), Item::Comment(raw.into())],
-            result: "*".into(),
-            lang: Lang::En,
-        };
-        let src = to_typst(&book, false);
-        assert!(src.contains(&format!("#{}", lit(raw))));
-        assert!(src.contains("q \\\" b \\\\ # $ * _ [ ] @ < > `x` / ~ -"));
-        let pdf = super::super::compile_pdf(&src).expect("compile");
-        assert!(pdf.starts_with(b"%PDF"));
-    }
-
-    #[test]
-    fn fixture_game_makes_a_pdf() {
-        let pgn = include_str!("testdata/fixture.pgn");
-        let g = game(pgn);
-        let b = from_game_with(&g, Lang::Fr, &crate::print::diagrams::choose(&g, None));
-        assert!(b.items.iter().any(|i| matches!(i, Item::Diagram { .. })));
-        let nested = b.items.iter().any(|i| match i {
-            Item::Variation(v) => v.contains(&VarTok::Open),
-            _ => false,
-        });
-        assert!(nested, "variante imbriquée attendue");
-        let src = to_typst(&b, false);
-        assert!(!src.contains("%clk") && !src.contains("%eval"));
-        assert!(src.contains("#fig(\"N\")"));
-        let pdf = book_pdf(&b).expect("compile");
-        assert!(pdf.starts_with(b"%PDF"));
-        if let Ok(out) = std::env::var("T3_PDF_OUT") {
-            std::fs::write(out, &pdf).expect("écriture du PDF");
-        }
     }
 }

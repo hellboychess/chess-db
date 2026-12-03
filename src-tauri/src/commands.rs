@@ -1162,7 +1162,6 @@ fn print_core(
     path: &str,
     emit: impl Fn(u64, u64, bool),
 ) -> CmdResult<()> {
-    use crate::print::book;
     if count == 0 {
         return Err(crate::msg!("backend.cmd.printNoGames").to_owned());
     }
@@ -1173,15 +1172,10 @@ fn print_core(
         books.push(make(i)?);
         emit(i as u64 + 1, total, false);
     }
-    let pdf = if books.len() == 1 && title.is_none() {
-        book::book_pdf(&books[0])
-    } else {
-        book::books_pdf(&books, title.unwrap_or(""), subtitle.unwrap_or(""))
-    }
-    .map_err(|e| crate::msg!("backend.cmd.gameError", game = count as u64, error = e))?;
-    std::fs::write(path, pdf).map_err(|e| crate::msg!("backend.cmd.printWriteFailed", path = path, error = e.to_string()))?;
-    emit(total, total, true);
-    Ok(())
+    // Le rendu PDF (T11) n'est pas encore branché : le HTML est construit, puis l'impression est refusée.
+    let _html = crate::print::html::books_html(&books, title, subtitle, None);
+    let _ = (path, &emit);
+    Err(crate::msg!("backend.cmd.printNotAvailable").to_owned())
 }
 
 /// Imprime des parties en PDF dans `path`, l'ouvre et renvoie son chemin. Source : `pgn` (texte
@@ -2914,7 +2908,7 @@ mod tests {
         assert_eq!(ids.len(), 3);
         let out = dir.join("three.pdf");
         let events = std::cell::RefCell::new(Vec::new());
-        print_core(
+        let err = print_core(
             ids.len(),
             |i| {
                 let db = lock_db(&base)?;
@@ -2925,10 +2919,10 @@ mod tests {
             out.to_str().unwrap(),
             |d, t, f| events.borrow_mut().push((d, t, f)),
         )
-        .unwrap();
-        let pdf = std::fs::read(&out).unwrap();
-        assert!(pdf.starts_with(b"%PDF"));
-        assert_eq!(events.borrow().last(), Some(&(3, 3, true)));
+        .unwrap_err();
+        // Le rendu PDF n'est pas branché (T11) : le HTML se construit, puis l'impression est refusée.
+        assert!(err.contains("backend.cmd.printNotAvailable"));
+        assert_eq!(events.borrow().last(), Some(&(3, 3, false)));
         drop(base);
         let _ = std::fs::remove_dir_all(dir.join("base"));
     }

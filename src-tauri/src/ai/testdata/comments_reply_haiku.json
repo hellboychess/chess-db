@@ -1,0 +1,74 @@
+{
+  "comments": [
+    {
+      "diagram": false,
+      "nag_move": null,
+      "nag_position": null,
+      "ply": 16,
+      "text": "8...Qf6 attaque le cavalier e5 et vise le pion f2. Les Blancs doivent trouver une réponse précise, et la fuite 9.Ng4 ? est la mauvaise, comme le montre la suite de la partie.",
+      "variation": []
+    },
+    {
+      "diagram": true,
+      "nag_move": 2,
+      "nag_position": 17,
+      "ply": 17,
+      "text": "9.Ng4 ? chasse la dame, mais le cavalier quitte le centre sans soutien. Après 9...Qg6 la dame attaque ce cavalier sur la colonne g : le retrait fait perdre un temps aux Blancs. Le moteur préfère 9.a3, qui garde la structure.",
+      "variation": [
+        "a3",
+        "c5",
+        "b3",
+        "c4",
+        "bxc4",
+        "a6",
+        "c3",
+        "a5"
+      ]
+    },
+    {
+      "diagram": false,
+      "nag_move": null,
+      "nag_position": null,
+      "ply": 30,
+      "text": "15...O-O-O place la tour d8 sur la colonne d. Après 15.fxe3 la structure blanche est fragilisée, et les Noirs rapprochent leur roi de l'abri tout en activant leurs tours.",
+      "variation": []
+    },
+    {
+      "diagram": false,
+      "nag_move": null,
+      "nag_position": null,
+      "ply": 41,
+      "text": "21.Qxa7+ ramasse un pion avec échec, mais la dame s'éloigne de la défense du roi blanc. Après 21...Kc8 les Noirs ont mis leur roi à l'abri et gardent l'initiative sur l'aile roi.",
+      "variation": []
+    },
+    {
+      "diagram": false,
+      "nag_move": null,
+      "nag_position": null,
+      "ply": 44,
+      "text": "22...Rh6 prépare Rg6 contre le pion g3 et l'ouverture de la diagonale du fou clair. Les Noirs visent la faiblesse blanche sur l'aile roi, sans contre-jeu sérieux pour les Blancs.",
+      "variation": []
+    },
+    {
+      "diagram": true,
+      "nag_move": 4,
+      "nag_position": 19,
+      "ply": 45,
+      "text": "23.g3 ?? ouvre la diagonale h1-a8 vers le roi et affaiblit f3 et h3. Le moteur préfère 23.a3. Après 23...Bf3+ le fou exploite la diagonale, la tour prend ensuite en g3 et la défense blanche s'écroule.",
+      "variation": [
+        "a3",
+        "c5",
+        "b3"
+      ]
+    },
+    {
+      "diagram": true,
+      "nag_move": 1,
+      "nag_position": 19,
+      "ply": 56,
+      "text": "28...Rxf1# : la dame noire en h3 couvre la tour f1, donc le roi blanc ne peut pas la prendre, et il n'a aucune case de fuite. C'est mat.",
+      "variation": []
+    }
+  ],
+  "intro": "Dans cette défense Schliemann, les Noirs récupèrent le pion e4 et la partie reste équilibrée jusqu'au 8e coup. Le tournant est 9.Ng4 ?, qui laisse le cavalier isolé et fait perdre du temps aux Blancs. Après 23.g3 ??, la diagonale vers le roi s'ouvre et les Noirs enchaînent jusqu'à un mat."
+}

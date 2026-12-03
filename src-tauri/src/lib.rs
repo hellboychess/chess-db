@@ -239,6 +239,9 @@ pub fn run() {
             commands::attach_review,
             commands::delete_game_review,
             commands::annotate_game,
+            commands::ai_status,
+            commands::ai_estimate_game,
+            commands::ai_comment_game,
             commands::base_review_estimate,
             commands::start_base_review,
         ])

@@ -24,6 +24,7 @@ export const backend = {
   "backend.ai.saveFailed": "Impossible d'enregistrer la liste des fournisseurs d'IA : {error}",
   "backend.ai.keyStore": "Gestionnaire d'identifiants indisponible : {error}",
   "backend.ai.unknown": "Ce fournisseur n'est plus dans la liste des fournisseurs d'IA.",
+  "backend.ai.noActive": "Aucun fournisseur d'IA n'est actif : choisissez-en un dans Paramètres > Intelligence artificielle.",
   "backend.ai.emptyKey": "La clé d'API est vide.",
   "backend.ai.timeout": "Le fournisseur n'a pas répondu à temps.",
   "backend.ai.connect": "Impossible de joindre le fournisseur : {error}",

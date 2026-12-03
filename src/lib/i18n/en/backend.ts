@@ -23,6 +23,7 @@ export const backend = {
   "backend.ai.saveFailed": "Could not save the AI provider list: {error}",
   "backend.ai.keyStore": "Credential manager unavailable: {error}",
   "backend.ai.unknown": "This provider is no longer in the AI provider list.",
+  "backend.ai.noActive": "No AI provider is active: pick one in Settings > Artificial intelligence.",
   "backend.ai.emptyKey": "The API key is empty.",
   "backend.ai.timeout": "The provider did not answer in time.",
   "backend.ai.connect": "Cannot reach the provider: {error}",

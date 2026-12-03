@@ -598,7 +598,7 @@ fn phases(positions: &[Chess]) -> (Option<usize>, Option<usize>) {
 // --- Résultat ---
 
 /// Une position de la partie analysée, et le coup qui y mène (à partir de la position 1).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PositionReview {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -606,8 +606,8 @@ pub struct PositionReview {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mate: Option<i32>,
     /// Fin de partie : `mat` ou `nulle`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub end: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none", default, deserialize_with = "end_from_str")]
+    pub end: End,
     /// Chances de gain des Blancs, de −1 à 1 (courbe).
     pub chances: f64,
     pub depth: u8,
@@ -626,12 +626,25 @@ pub struct PositionReview {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
     /// Meilleure ligne à la place du coup jugé (depuis la position précédente).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub line: Vec<LegalMove>,
 }
 
+/// Fin de partie, `mat` ou `nulle` (un alias : serde ne doit pas y voir une référence à emprunter).
+pub type End = Option<&'static str>;
+
+/// Relit `end` (« mat » ou « nulle ») : l'analyse revient de l'interface en JSON.
+fn end_from_str<'de, D: serde::Deserializer<'de>>(d: D) -> Result<End, D::Error> {
+    Ok(match Option::<String>::deserialize(d)?.as_deref() {
+        Some("mat") => Some("mat"),
+        Some("nulle") => Some("nulle"),
+        Some(other) => return Err(serde::de::Error::custom(format!("fin de partie inconnue : {other}"))),
+        None => None,
+    })
+}
+
 /// Bilan d'un joueur.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerReport {
     pub inaccuracies: u32,
@@ -646,7 +659,7 @@ pub struct PlayerReport {
 }
 
 /// La partie analysée : courbe, jugements et bilans.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
     pub positions: Vec<PositionReview>,

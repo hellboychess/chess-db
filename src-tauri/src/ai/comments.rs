@@ -30,6 +30,7 @@ use shakmaty::san::SanPlus;
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, EnPassantMode};
 
+use super::client::{AiReply, Level};
 use crate::i18n::Lang;
 use crate::parser::fields;
 use crate::parser::tree::MoveNode;
@@ -57,7 +58,25 @@ pub const PV_MAX_PLIES: usize = 8;
 /// Variation minimale de chances de gain (valeur absolue) pour qu'un coup soit un moment clé.
 pub const SWING_MIN: f64 = 0.1;
 /// Caractères par jeton pour `estimate_tokens` : voir cette fonction.
-pub const CHARS_PER_TOKEN: f64 = 3.0;
+/// 1,8 mesuré le 2026-12-03 : Claude Code haiku, parties du fichier d'essai, `input_tokens` moins
+/// ~5000 jetons de la CLI (consigne et outils) = 3690 pour 7703 caractères (2,1) et 5324 pour 9715 (1,8).
+pub const CHARS_PER_TOKEN: f64 = 1.8; // was 3.0
+
+/// Jetons de sortie attendus (réflexion comprise) par niveau. Mesurés avec Claude Code (haiku) sur les
+/// deux parties du fichier d'essai : Faible 10531 et 12832 (moyenne 11682), Moyen 9663 (une seule partie) ;
+/// Élevé n'est pas mesuré : Moyen × 3162/1288 (rapport mesuré sans charge utile, phase 1.3 T4). Sans charge
+/// utile on avait 1146/1288/3162 : la réflexion sur la partie domine. Claude Code ne borne pas `max_tokens`,
+/// d'où des valeurs au-dessus du plafond de Faible ; `estimate_tokens` plafonne.
+pub fn expected_output_tokens(level: Level) -> u32 {
+    match level {
+        Level::Low => 11682,
+        Level::Medium => 9663,
+        Level::High => 23724,
+    }
+}
+
+/// Durée maximale de l'appel au fournisseur.
+pub const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
 // Consignes : `prompts/comments_<langue>.{system,instructions}.txt`. Le français est la référence ;
 // l'anglais et le turc en sont des traductions. Le turc n'a PAS été relu par un locuteur natif.
@@ -80,15 +99,13 @@ pub fn prompts(lang: Lang) -> (&'static str, String) {
     }
 }
 
-/// Jetons estimés (entrée, sortie maximale) d'une requête. L'entrée est le nombre de caractères
-/// de la consigne système et du message utilisateur divisé par [`CHARS_PER_TOKEN`], arrondi
-/// au-dessus ; la sortie maximale est `max_tokens`. 3,0 caractères par jeton est un rapport
-/// prudent et non mesuré (le SAN et les évaluations se découpent en petits jetons) : aucun appel
-/// réel dans cette tâche. La tâche d'étalonnage le recalcule d'après les `input_tokens` de vraies
-/// réponses ; la sortie attendue par niveau de raisonnement est aussi la sienne.
-pub fn estimate_tokens(system: &str, user: &str, max_tokens: u32) -> (u32, u32) {
+/// Jetons estimés (entrée, sortie attendue, sortie maximale) d'une requête. L'entrée est le nombre de
+/// caractères de la consigne système et du message utilisateur divisé par [`CHARS_PER_TOKEN`], arrondi
+/// au-dessus ; la sortie attendue est [`expected_output_tokens`] du niveau, plafonnée à la sortie maximale,
+/// qui est `level.max_tokens()`. Rapport et sorties mesurés avec Claude Code (haiku) : voir ces constantes.
+pub fn estimate_tokens(system: &str, user: &str, level: Level) -> (u32, u32, u32) {
     let chars = (system.chars().count() + user.chars().count()) as f64;
-    ((chars / CHARS_PER_TOKEN).ceil() as u32, max_tokens)
+    ((chars / CHARS_PER_TOKEN).ceil() as u32, expected_output_tokens(level).min(level.max_tokens()), level.max_tokens())
 }
 
 // --- Théorie connue ---
@@ -857,6 +874,91 @@ pub fn apply(game: &mut Game, review: &Review, theory_plies: usize, reply: &AiCo
     out
 }
 
+// --- Commentaire d'une partie, de bout en bout ---
+
+/// Ce que le fournisseur a consommé pour une réponse.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    pub model: String,
+    pub input_tokens: Option<u32>,
+    pub output_tokens: Option<u32>,
+    pub thinking_tokens: Option<u32>,
+    pub ms: u64,
+    pub reasoning_ignored: bool,
+}
+
+/// La partie commentée, ce qui a été écrit et ce que l'appel a coûté.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Commented {
+    pub game: Game,
+    pub applied: Applied,
+    pub usage: Usage,
+}
+
+/// La partie unique d'un PGN collé.
+fn game_from_pgn(pgn: &str) -> Result<Game, String> {
+    let mut games = crate::parser::parse_all(pgn.as_bytes()).map_err(|e| e.to_string())?;
+    let g = games.pop().filter(|_| games.is_empty()).ok_or(crate::msg!("backend.cmd.oneGameExpected"))?;
+    if let Some(e) = &g.error {
+        return Err(crate::msg!("backend.cmd.gameUnreadable", error = e.to_string()));
+    }
+    Game::from_parsed(&g).map_err(|e| e.to_string())
+}
+
+/// Message utilisateur envoyé au modèle : consigne d'usage puis charge utile.
+fn user_message(game: &Game, review: &Review, lang: Lang) -> (&'static str, String) {
+    let (system, instructions) = prompts(lang);
+    (system, format!("{instructions}
+
+{}", payload(game, review, lang)))
+}
+
+/// Estimation d'avance : jetons d'entrée, de sortie attendue et maximale pour la partie `pgn`.
+pub fn estimate_game(pgn: &str, review: &Review, lang: Lang, level: Level) -> Result<(u32, u32, u32), String> {
+    let game = game_from_pgn(pgn)?;
+    let (system, user) = user_message(&game, review, lang);
+    Ok(estimate_tokens(system, &user, level))
+}
+
+/// Écrit l'étiquette `Annotator` : le modèle s'ajoute au nom déjà présent (règle L1), sans doublon.
+fn set_annotator(game: &mut Game, model: &str) {
+    match game.tags.iter_mut().find(|(k, _)| k == "Annotator") {
+        Some((_, v)) if v.contains(model) => {}
+        Some((_, v)) if !v.trim().is_empty() => *v = format!("{v}, {model}"),
+        Some((_, v)) => *v = model.to_owned(),
+        None => game.tags.push(("Annotator".to_owned(), model.to_owned())),
+    }
+}
+
+/// Commente la partie `pgn` : `call(système, utilisateur, schéma, max_tokens, délai, niveau)` interroge le
+/// fournisseur (une fausse fonction dans les tests), la réponse est lue (`parse`) puis écrite (`apply`).
+pub fn comment_game(
+    pgn: &str,
+    review: &Review,
+    lang: Lang,
+    level: Level,
+    call: impl Fn(&str, &str, &Value, u32, std::time::Duration, Option<Level>) -> Result<AiReply, String>,
+) -> Result<Commented, String> {
+    let mut game = game_from_pgn(pgn)?;
+    let (system, user) = user_message(&game, review, lang);
+    let reply = call(system, &user, &schema(), level.max_tokens(), CALL_TIMEOUT, Some(level))?;
+    let comments = parse(&reply.json)?;
+    let theory = known_theory_plies(&game);
+    let applied = apply(&mut game, review, theory, &comments);
+    set_annotator(&mut game, &reply.model);
+    let usage = Usage {
+        model: reply.model,
+        input_tokens: reply.input_tokens,
+        output_tokens: reply.output_tokens,
+        thinking_tokens: reply.thinking_tokens,
+        ms: reply.ms,
+        reasoning_ignored: reply.reasoning_ignored,
+    };
+    Ok(Commented { game, applied, usage })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1180,12 +1282,13 @@ mod tests {
 
     #[test]
     fn estimation_des_jetons() {
-        // 9 + 6 = 15 caractères : 5 jetons à 3,0 caractères par jeton ; 16 donne 6 (arrondi au-dessus).
-        assert_eq!(estimate_tokens("système!!", "usager", 4000), (5, 4000));
-        assert_eq!(estimate_tokens("système!!", "usager!", 1), (6, 1));
-        assert_eq!(estimate_tokens("", "", 10), (0, 10));
+        // 9 + 6 = 15 caractères : 9 jetons à 1,8 caractère par jeton (8,33 arrondi au-dessus) ; 4 + 0 : 3.
+        assert_eq!(estimate_tokens("système!!", "usager", Level::Medium), (9, 9663, 16384));
+        assert_eq!(estimate_tokens("", "", Level::High), (0, 23724, 32768));
+        // Attendu plafonné au maximum du niveau.
+        assert_eq!(estimate_tokens("", "", Level::Low), (0, 8192, 8192));
         // Les caractères comptent, pas les octets : « é » vaut 1.
-        assert_eq!(estimate_tokens("éééé", "", 1).0, 2);
+        assert_eq!(estimate_tokens("éééé", "", Level::Low).0, 3);
     }
 
     // --- apply ---
@@ -1484,5 +1587,113 @@ mod tests {
         let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(flat.contains("Une partie vive.") && flat.contains("Attaque la dame.") && flat.contains("(9... Qe6 10. Ne3)"), "{text}");
         assert_eq!(back.nodes[main_line(&back)[17]].nags, [Judgment::Mistake.nag(), 15]);
+    }
+
+    // --- comment_game : l'appel au fournisseur est une fausse fonction ---
+
+    /// Texte PGN de la partie `index` du fichier d'essai.
+    fn pgn_text(index: usize) -> String {
+        let mut it = PGN.split("
+[Event ");
+        let first = it.next().unwrap();
+        if index == 0 { first.to_owned() } else { format!("[Event {}", it.nth(index - 1).unwrap()) }
+    }
+
+    fn fake_reply(json: Value) -> AiReply {
+        AiReply { json, text: String::new(), model: "faux-modele".to_owned(), input_tokens: Some(1200), output_tokens: Some(300), ms: 42, reasoning_ignored: false, thinking_tokens: None }
+    }
+
+    #[test]
+    fn comment_game_reussite() {
+        let (_, rv) = short();
+        let seen = std::cell::RefCell::new(None);
+        let out = comment_game(&pgn_text(0), &rv, Lang::Fr, Level::Medium, |system, user, _schema, max, timeout, reasoning| {
+            *seen.borrow_mut() = Some((system.to_owned(), user.to_owned(), max, timeout, reasoning));
+            Ok(fake_reply(json!({"intro": "Une partie courte.", "comments": [{"ply": 17, "text": "Le moteur préfère autre chose."}]})))
+        })
+        .unwrap();
+        let (system, user, max, timeout, reasoning) = seen.into_inner().unwrap();
+        assert_eq!((system.as_str(), max, timeout, reasoning), (prompts(Lang::Fr).0, 16384, std::time::Duration::from_secs(180), Some(Level::Medium)));
+        assert!(user.starts_with(&prompts(Lang::Fr).1));
+        assert_eq!(out.applied.written, 2);
+        assert_eq!(out.game.nodes[0].comments_after.last().map(String::as_str), Some("Une partie courte."));
+        assert_eq!(node_of(&out.game, 17).comments_after.last().map(String::as_str), Some("Le moteur préfère autre chose."));
+        assert!(out.game.tags.contains(&("Annotator".to_owned(), "faux-modele".to_owned())));
+        assert_eq!(out.usage.input_tokens, Some(1200));
+        assert_eq!(out.usage.model, "faux-modele");
+    }
+
+    #[test]
+    fn comment_game_annotator_existant_garde() {
+        let (_, rv) = short();
+        let pgn = pgn_text(0).replacen("[Event ", "[Annotator \"Moi\"]
+[Event ", 1);
+        let out = comment_game(&pgn, &rv, Lang::En, Level::Low, |_, _, _, _, _, _| Ok(fake_reply(json!({"comments": []})))).unwrap();
+        let tags: Vec<_> = out.game.tags.iter().filter(|(k, _)| k == "Annotator").collect();
+        assert_eq!(tags, [&("Annotator".to_owned(), "Moi, faux-modele".to_owned())]);
+    }
+
+    #[test]
+    fn comment_game_json_invalide_delai_et_erreur_du_fournisseur() {
+        let (_, rv) = short();
+        let run = |r: Result<AiReply, String>| comment_game(&pgn_text(0), &rv, Lang::Fr, Level::Low, move |_, _, _, _, _, _| r.clone()).unwrap_err();
+        assert!(crate::i18n::is_msg(&run(Ok(fake_reply(json!("pas un objet")))), "backend.ai.badReply"));
+        assert!(crate::i18n::is_msg(&run(Err(crate::msg!("backend.ai.timeout").into())), "backend.ai.timeout"));
+        let http = crate::msg!("backend.ai.httpError", status = 500u16, detail = "panne".to_owned());
+        assert_eq!(run(Err(http.clone())), http);
+        // Un PGN illisible n'appelle jamais le fournisseur.
+        let err = comment_game("1. e4 e5 2. Ke4", &rv, Lang::Fr, Level::Low, |_, _, _, _, _, _| panic!("appel inattendu")).unwrap_err();
+        assert!(!err.is_empty());
+    }
+
+    // --- Étalonnage réel ---
+
+    /// Trois vrais appels à Claude Code (haiku) : les deux parties au niveau Faible, la courte au niveau
+    /// Moyen. Imprime caractères d'entrée et jetons ; écrit la première réponse dans `testdata/`.
+    /// `cargo test --lib live -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_etalonnage_claude_code_haiku() {
+        let provider = crate::ai::ProviderConfig {
+            id: "live".into(),
+            name: "Claude Code".into(),
+            kind: crate::ai::ProviderKind::ClaudeCode,
+            preset: String::new(),
+            base_url: String::new(),
+            model: Some("haiku".into()),
+            active: true,
+        };
+        for (n, (index, level)) in [(0usize, Level::Low), (1, Level::Low), (0, Level::Medium)].into_iter().enumerate() {
+            let (_, rv) = if index == 0 { short() } else { long() };
+            let json = std::cell::RefCell::new(Value::Null);
+            let chars = std::cell::Cell::new(0usize);
+            let out = comment_game(&pgn_text(index), &rv, Lang::Fr, level, |system, user, schema, max, timeout, reasoning| {
+                chars.set(system.chars().count() + user.chars().count());
+                let r = crate::ai::client::complete_json(&provider, None, system, user, schema, max, timeout, reasoning)?;
+                *json.borrow_mut() = r.json.clone();
+                Ok(r)
+            })
+            .unwrap();
+            println!(
+                "LIVE appel {} partie {index} {:?} : entree_chars={} input_tokens={:?} output_tokens={:?} thinking={:?} ms={} ignore={} ecrits={} {:?}",
+                n + 1, level, chars.get(), out.usage.input_tokens, out.usage.output_tokens, out.usage.thinking_tokens, out.usage.ms, out.usage.reasoning_ignored, out.applied.written, out.applied
+            );
+            if n == 0 {
+                let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/ai/testdata/comments_reply_haiku.json");
+                std::fs::write(path, serde_json::to_string_pretty(&*json.borrow()).unwrap()).unwrap();
+            }
+        }
+    }
+
+    /// Vraie réponse de Claude Code (haiku) au niveau Faible sur la partie courte : elle se lit et
+    /// s'écrit dans la partie telle quelle.
+    #[test]
+    fn reponse_haiku_enregistree_se_lit_et_s_ecrit() {
+        let json: Value = serde_json::from_str(include_str!("testdata/comments_reply_haiku.json")).unwrap();
+        let reply = parse(&json).unwrap();
+        let (mut game, rv) = short();
+        let theory = known_theory_plies(&game);
+        let out = apply(&mut game, &rv, theory, &reply);
+        assert_eq!(out, Applied { written: 8, dropped_comments: 0, dropped_theory: 0, dropped_nags: 0, dropped_variations: 0, diagrams: 3 });
     }
 }

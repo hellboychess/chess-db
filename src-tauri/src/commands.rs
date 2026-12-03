@@ -2515,6 +2515,91 @@ pub async fn annotate_game(pgn: String, notes: Vec<NoteRequest>) -> CmdResult<Ga
     Game::from_parsed(&g).map_err(|e| e.to_string())
 }
 
+/// Fournisseur d'IA actif et sa clé (lue ici, jamais renvoyée à l'interface).
+fn ai_active(state: &AppState) -> CmdResult<(crate::ai::ProviderConfig, Option<String>)> {
+    let p = state.ai.list().into_iter().map(|v| v.config).find(|c| c.active).ok_or(crate::msg!("backend.ai.noActive"))?;
+    let key = state.ai.key(&p.id)?;
+    Ok((p, key))
+}
+
+/// Fournisseur d'IA actif pour l'interface : son nom et s'il règle la réflexion.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiStatus {
+    pub provider: Option<String>,
+    pub supports_reasoning: bool,
+}
+
+#[tauri::command]
+pub fn ai_status(state: State<'_, AppState>) -> AiStatus {
+    match state.ai.list().into_iter().map(|v| v.config).find(|c| c.active) {
+        Some(p) => AiStatus { supports_reasoning: crate::ai::client::supports_reasoning(&p, p.model.as_deref().unwrap_or("")), provider: Some(p.name) },
+        None => AiStatus { provider: None, supports_reasoning: false },
+    }
+}
+
+/// Coût prévu d'un commentaire de partie par l'IA, avant l'appel.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiEstimate {
+    pub input_tokens: u32,
+    pub output_tokens_expected: u32,
+    pub output_tokens_max: u32,
+    /// Dollars pour la sortie attendue ; `None` sans prix connu ou avec un abonnement.
+    pub cost: Option<f64>,
+    /// Dollars pour la sortie maximale.
+    pub cost_max: Option<f64>,
+    /// Date du prix de la table.
+    pub price_date: Option<String>,
+    /// Claude Code : abonnement, pas de coût au jeton.
+    pub subscription: bool,
+    pub model: Option<String>,
+}
+
+/// Estimation chiffrée : prix de la table (`price_for`) du modèle du fournisseur, sans prix `None`.
+fn ai_estimate(p: &crate::ai::ProviderConfig, (input, expected, max): (u32, u32, u32)) -> AiEstimate {
+    let subscription = p.kind == crate::ai::ProviderKind::ClaudeCode;
+    let model = p.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(str::to_owned);
+    let row = if subscription { None } else { model.as_deref().and_then(crate::ai::models::price_for) };
+    let money = |out: u32| row.map(|r| (input as f64 * r.price_in + out as f64 * r.price_out) / 1_000_000.0);
+    AiEstimate {
+        input_tokens: input,
+        output_tokens_expected: expected,
+        output_tokens_max: max,
+        cost: money(expected),
+        cost_max: money(max),
+        price_date: row.map(|r| r.date.clone()),
+        subscription,
+        model,
+    }
+}
+
+/// Estime d'avance le commentaire de la partie `pgn` par l'IA (`review` : l'analyse de l'interface,
+/// le champ `view.review` de l'événement de `start_game_review`).
+#[tauri::command]
+pub async fn ai_estimate_game(state: State<'_, AppState>, pgn: String, review: Review, level: crate::ai::client::Level) -> CmdResult<AiEstimate> {
+    let (p, _) = ai_active(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let tokens = crate::ai::comments::estimate_game(&pgn, &review, crate::i18n::ui(), level)?;
+        Ok(ai_estimate(&p, tokens))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Fait commenter la partie `pgn` par l'IA active et renvoie la partie commentée, à enregistrer ensuite.
+#[tauri::command]
+pub async fn ai_comment_game(state: State<'_, AppState>, pgn: String, review: Review, level: crate::ai::client::Level) -> CmdResult<crate::ai::comments::Commented> {
+    let (p, key) = ai_active(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::ai::comments::comment_game(&pgn, &review, crate::i18n::ui(), level, |system, user, schema, max_tokens, timeout, reasoning| {
+            crate::ai::client::complete_json(&p, key.as_deref(), system, user, schema, max_tokens, timeout, reasoning)
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Parties d'une base à analyser : nombre, demi-coups, et celles dont l'analyse est à jour.
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]

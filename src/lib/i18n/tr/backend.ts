@@ -23,6 +23,7 @@ export const backend = {
   "backend.ai.saveFailed": "Yapay zekâ sağlayıcı listesi kaydedilemedi: {error}",
   "backend.ai.keyStore": "Kimlik bilgisi yöneticisi kullanılamıyor: {error}",
   "backend.ai.unknown": "Bu sağlayıcı artık yapay zekâ sağlayıcı listesinde değil.",
+  "backend.ai.noActive": "Etkin bir yapay zekâ sağlayıcısı yok: Ayarlar > Yapay zekâ bölümünden birini seçin.",
   "backend.ai.emptyKey": "API anahtarı boş.",
   "backend.ai.timeout": "Sağlayıcı zamanında yanıt vermedi.",
   "backend.ai.connect": "Sağlayıcıya ulaşılamıyor: {error}",

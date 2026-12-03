@@ -1,7 +1,7 @@
 //! Coups légaux d'une position et validation d'une position saisie, pour
 //! l'échiquier interactif. Fonctions pures : elles ne touchent pas à la base.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use shakmaty::fen::Fen;
 use shakmaty::san::SanPlus;
 use shakmaty::uci::UciMove;
@@ -14,7 +14,7 @@ fn fen_of(pos: &Chess) -> String {
 }
 
 /// Un coup légal et la position qu'il donne.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LegalMove {
     /// Départ + arrivée (`e2e4`, `e7e8q`) ; roque noté roi → case finale (`e1g1`).
@@ -23,7 +23,7 @@ pub struct LegalMove {
     pub from: String,
     pub to: String,
     /// Pièce de promotion (`q`, `r`, `b`, `n`), absente sinon.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub promotion: Option<char>,
     /// Position après le coup.
     pub fen: String,

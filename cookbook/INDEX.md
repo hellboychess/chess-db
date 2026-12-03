@@ -12,3 +12,4 @@ gen1.1 | Generation 1.1 entries | see cookbook/gen1.1/INDEX.md
 C0008 | Edge/WebView2: hyphens:auto does not hyphenate French; use ragged right | print,css,webview2,edge,hyphenation | 2026-12-03 | 1.1/T10 | T10 Edge render
 C0010 | Embedding fonts in DOCX: static instances, distinct family | docx,fonts,word,libreoffice | 2026-12-03 | 1.1/T12 | T12 c1/c2 renders
 C0011 | Claude Code CLI -p with --json-schema needs --max-turns 2 | claude-code,cli,ai | 2026-12-03 | 1.2/T4 | real capture 2026-12-03
+C0012 | Opening table indexes only line ends: index every line position for in-book tests | openings,zobrist,theory,ai | 2026-12-03 | 1.3/T1 | T1.c1 finding

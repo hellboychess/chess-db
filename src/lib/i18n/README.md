@@ -163,6 +163,10 @@ française). `en.ts` les réunit en un `Catalog`. Contrôle : `npm run check:i18
 | Paramètres | Settings |
 | fournisseur (d'IA) / clé API | provider / API key |
 | modèle (d'IA) / jetons | model / tokens |
+| commentaire IA / introduction (d'une partie) | AI comment / introduction |
+| légende (d'un diagramme) | caption |
+| niveau de réflexion (Faible / Moyen / Élevé) | reasoning level (Low / Medium / High) |
+| théorie connue | known theory |
 | Fichier, Édition, Partie, Moteurs, Affichage, Fenêtre, Aide | File, Edit, Game, Engines, View, Window, Help |
 
 ## Turc
@@ -221,6 +225,10 @@ d'ouvertures » (`locales.tr.openings = false`).
 | Analyser la partie | Oyunu analiz et |
 | fournisseur (d'IA) / clé API | sağlayıcı / API anahtarı |
 | modèle (d'IA) / jetons | model / belirteç |
+| commentaire IA / introduction (d'une partie) | yapay zekâ yorumu / giriş |
+| légende (d'un diagramme) | diyagram açıklaması |
+| niveau de réflexion (Faible / Moyen / Élevé) | düşünme düzeyi (Düşük / Orta / Yüksek) |
+| théorie connue | bilinen teori |
 | imprécision / erreur / gaffe | yanlışlık / hata / büyük hata (comme chess.com ; le Rust écrit les mêmes) |
 | presse-papiers (base) | Pano |
 | copie de sauvegarde / compactage / doublons | yedek / sıkıştırma / yinelenen oyunlar |

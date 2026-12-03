@@ -106,8 +106,9 @@ fn main_line(game: &Game) -> Vec<usize> {
     out
 }
 
-/// Préfixe de théorie : dernier ply du préfixe contigu dont la position est dans la table des
-/// ouvertures, et la ligne de la table la plus profonde de ce préfixe.
+/// Préfixe de théorie : dernier ply du préfixe contigu dont la position se trouve n'importe où
+/// sur une ligne de la table des ouvertures (fin de ligne ou demi-coup intermédiaire), et la
+/// ligne de la table la plus profonde (`lookup`) de ce préfixe.
 fn theory(game: &Game, main: &[usize]) -> (usize, Option<u16>) {
     if game.fen.is_some() {
         return (0, None);
@@ -116,16 +117,21 @@ fn theory(game: &Game, main: &[usize]) -> (usize, Option<u16>) {
     let (mut k, mut id) = (0, None);
     for (ply, &n) in main.iter().enumerate().skip(1) {
         let Some(pos) = position_of(&game.nodes[n].fen) else { break };
-        match t.lookup(hash(&pos)) {
-            Some(found) => (k, id) = (ply, Some(found)),
-            None => break,
+        let h = hash(&pos);
+        if !t.in_theory(h) {
+            break;
+        }
+        k = ply;
+        if let Some(found) = t.lookup(h) {
+            id = Some(found);
         }
     }
     (k, id)
 }
 
 /// Nombre de demi-coups de théorie connue au début de la partie : le dernier ply du préfixe
-/// contigu dont les positions sont toutes dans la table des ouvertures (une sortie de la table
+/// contigu dont les positions sont toutes sur une ligne de la table des ouvertures, à sa fin ou
+/// à un demi-coup intermédiaire (une sortie de la table
 /// puis un retour ne comptent pas). 0 pour une partie qui part d'une position FEN. Ce n'est pas
 /// `recognize` (dernière position reconnue n'importe où). Les positions sont comparées sans
 /// compteurs de coups, comme `openings::hash` : une transposition compte.
@@ -491,7 +497,7 @@ pub fn schema() -> Value {
                         },
                         "text": {
                             "type": "string",
-                            "description": format!("The comment, at most {MAX_TEXT_CHARS} characters; cited moves are numbered (23.Nf5, 23...Qxd4).")
+                            "description": format!("The comment, at most {MAX_TEXT_CHARS} characters; cited moves are numbered (e.g. 23.<move>, 23...<move>), with the piece letters the instructions give.")
                         },
                         "nag_move": {
                             "type": ["integer", "null"],
@@ -645,9 +651,11 @@ mod tests {
         let (long, _) = long();
         // Courte : 1.e4 e5 2.Nf3 Nc6 3.Bb5 f5 (Schliemann), puis 4.d3 sort de la table.
         assert_eq!(known_theory_plies(&short), 6);
-        // Longue : 1.d4 d5 2.c4 c6 3.Nf3 est une ligne de la table, 3...Nf6 n'en termine aucune :
-        // le préfixe contigu s'arrête là, même si la partie reste dans la théorie jusqu'à 4...e6.
-        assert_eq!(known_theory_plies(&long), 5);
+        // Longue : 1.d4 d5 2.c4 c6 3.Nf3 Nf6 4.Nc3 e6 5.e3 est le début de lignes de la table
+        // (5.e3 Nbd7 …), positions intermédiaires comprises. 5...Bd6 6.Bd3 est une transposition
+        // de 3.Nf3 e6 4.e3 Nf6 5.Nc3 Bd6 6.Bd3 (table), et 6...Nbd7 de la ligne
+        // 3.Nc3 Nf6 4.e3 e6 5.Nf3 Nbd7 6.Bd3 Bd6 ; 7.O-O n'est sur aucune ligne.
+        assert_eq!(known_theory_plies(&long), 12);
     }
 
     #[test]
@@ -765,9 +773,9 @@ mod tests {
     #[test]
     fn theorie_ligne_principale_transposition_et_sortie_au_coup_3() {
         let t = table();
-        // Ligne principale : la table finit à 3.Bb5 a6 (Morphy), 6 demi-coups.
+        // Ligne principale : 5.O-O Be7 est la fin d'une ligne de la table (espagnole fermée), 10 demi-coups.
         let g = game_of("[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 *");
-        assert!(known_theory_plies(&g) >= 6);
+        assert_eq!(known_theory_plies(&g), 10);
         // Sortie de la table au 3e coup des Blancs : 3.h3 n'est pas dans la table → 4.
         let g = game_of("[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 3. h3 Nf6 *");
         assert_eq!(known_theory_plies(&g), 4);

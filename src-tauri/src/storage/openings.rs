@@ -16,7 +16,7 @@
 //! Les numéros d'ouvertures ne dépendent que des coups de la table : corriger un nom
 //! ou une traduction ne demande pas de reconstruire l'index.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use shakmaty::san::San;
@@ -56,6 +56,9 @@ pub struct OpeningTable {
     /// `openings[id - 1]`.
     openings: Vec<Opening>,
     by_hash: HashMap<u64, u16>,
+    /// Hash de toute position atteinte sur une ligne de la table (fins de ligne et demi-coups
+    /// intermédiaires), pour savoir si une position est de la théorie connue.
+    theory: HashSet<u64>,
     /// Nom lichess anglais → nom traduit, pour chaque langue de [`TRANSLATIONS`].
     translations: Vec<(Lang, HashMap<String, String>)>,
     /// Empreinte des coups de la table : un `openings.bin` construit avec d'autres
@@ -115,6 +118,7 @@ impl OpeningTable {
     fn load() -> OpeningTable {
         let mut openings = Vec::new();
         let mut by_hash = HashMap::new();
+        let mut theory = HashSet::new();
         let mut max_plies = 0;
         let mut moves_fp: u64 = fnv1a(&[]);
         for line in LICHESS.lines().skip(1) {
@@ -124,6 +128,7 @@ impl OpeningTable {
             let mut plies = 0u16;
             let mut ok = true;
             let mut line: Vec<&str> = Vec::new();
+            let mut reached: Vec<u64> = Vec::new();
             for tok in moves.split_whitespace() {
                 if tok.ends_with('.') {
                     continue; // numéro de coup
@@ -133,6 +138,7 @@ impl OpeningTable {
                         pos.play_unchecked(m);
                         plies += 1;
                         line.push(tok);
+                        reached.push(hash(&pos));
                     }
                     None => {
                         ok = false;
@@ -143,6 +149,7 @@ impl OpeningTable {
             if !ok || plies == 0 {
                 continue;
             }
+            theory.extend(reached);
             moves_fp = fnv1a(&[&moves_fp.to_le_bytes(), moves.as_bytes()]);
             openings.push(Opening { eco: fields::parse_eco(eco), name: name.to_owned(), plies, moves: line.join(" ") });
             max_plies = max_plies.max(plies);
@@ -150,13 +157,21 @@ impl OpeningTable {
             by_hash.entry(hash(&pos)).or_insert(openings.len() as u16);
         }
         let translations = TRANSLATIONS.iter().map(|(lang, tsv)| (*lang, parse_translations(tsv))).collect();
-        OpeningTable { openings, by_hash, translations, fingerprint: moves_fp, max_plies }
+        OpeningTable { openings, by_hash, theory, translations, fingerprint: moves_fp, max_plies }
     }
 
     /// Ligne qui aboutit à cette position (hash de [`hash`]).
     #[inline]
     pub fn lookup(&self, hash: u64) -> Option<u16> {
         self.by_hash.get(&hash).copied()
+    }
+
+    /// Vrai si la position (hash de [`hash`]) se trouve sur une ligne de la table, à sa fin ou à
+    /// un demi-coup intermédiaire. Sert à savoir ce qui est de la théorie connue, pas à classer
+    /// une partie (voir [`lookup`](Self::lookup) et [`recognize`]).
+    #[inline]
+    pub fn in_theory(&self, hash: u64) -> bool {
+        self.theory.contains(&hash)
     }
 
     pub fn get(&self, id: u16) -> Option<&Opening> {
@@ -249,6 +264,15 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(t.get(a.id).unwrap().name, "Sicilian Defense: Najdorf Variation");
         assert_eq!(fields::format_eco(t.deduced_eco(a)), "B90");
+    }
+
+    #[test]
+    fn position_intermediaire_en_theorie_sans_etre_une_fin_de_ligne() {
+        let t = table();
+        // Aucune ligne de la table ne finit après 7...Ne4 (elles continuent par 8.c3), mais la position est sur leur chemin.
+        let h = *line(&["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7", "d4", "exd4", "e5", "Ne4"][..]).last().unwrap();
+        assert!(t.in_theory(h));
+        assert_eq!(t.lookup(h), None);
     }
 
     #[test]

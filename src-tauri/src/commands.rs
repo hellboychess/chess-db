@@ -1161,6 +1161,7 @@ fn print_core(
     subtitle: Option<&str>,
     path: &str,
     emit: impl Fn(u64, u64, bool),
+    pdf: impl FnOnce(&str) -> CmdResult<()>,
 ) -> CmdResult<()> {
     if count == 0 {
         return Err(crate::msg!("backend.cmd.printNoGames").to_owned());
@@ -1172,10 +1173,9 @@ fn print_core(
         books.push(make(i)?);
         emit(i as u64 + 1, total, false);
     }
-    // Le rendu PDF (T11) n'est pas encore branché : le HTML est construit, puis l'impression est refusée.
-    let _html = crate::print::html::books_html(&books, title, subtitle, None);
-    let _ = (path, &emit);
-    Err(crate::msg!("backend.cmd.printNotAvailable").to_owned())
+    let html = crate::print::html::books_html(&books, title, subtitle, None);
+    let _ = path;
+    pdf(&html)
 }
 
 /// Imprime des parties en PDF dans `path`, l'ouvre et renvoie son chemin. Source : `pgn` (texte
@@ -1203,6 +1203,7 @@ pub async fn print_games(
     let label = base.clone().unwrap_or_default();
     let shown = path.clone();
     let emitter = app.clone();
+    let printer = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let emit = |done: u64, total: u64, finished: bool| {
             let _ = emitter.emit(PRINT_PROGRESS_EVENT, IndexProgressEvent { base: label.clone(), done, total, finished });
@@ -1229,6 +1230,7 @@ pub async fn print_games(
                 sub_ref,
                 &path,
                 emit,
+                |html| crate::print::pdf::html_to_pdf(&printer, html, &path),
             )?;
         } else {
             let open = open.as_ref().ok_or_else(|| crate::msg!("backend.cmd.gameNotFound").to_owned())?;
@@ -1249,6 +1251,7 @@ pub async fn print_games(
                 sub_ref,
                 &path,
                 emit,
+                |html| crate::print::pdf::html_to_pdf(&printer, html, &path),
             )?;
         }
         Ok::<(), String>(())
@@ -2844,7 +2847,7 @@ mod tests {
     fn print_zero_games_is_error() {
         let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.run/1.1/t5/c3/none.pdf");
         let _ = std::fs::remove_file(&out);
-        let e = print_core(0, |_| unreachable!(), None, None, out.to_str().unwrap(), |_, _, _| {}).unwrap_err();
+        let e = print_core(0, |_| unreachable!(), None, None, out.to_str().unwrap(), |_, _, _| {}, |_| Ok(())).unwrap_err();
         assert!(e.contains("printNoGames"), "{e}");
         assert!(!out.exists());
     }
@@ -2908,7 +2911,8 @@ mod tests {
         assert_eq!(ids.len(), 3);
         let out = dir.join("three.pdf");
         let events = std::cell::RefCell::new(Vec::new());
-        let err = print_core(
+        let html_seen = std::cell::RefCell::new(String::new());
+        print_core(
             ids.len(),
             |i| {
                 let db = lock_db(&base)?;
@@ -2918,10 +2922,14 @@ mod tests {
             Some("Essai"),
             out.to_str().unwrap(),
             |d, t, f| events.borrow_mut().push((d, t, f)),
+            |html| {
+                *html_seen.borrow_mut() = html.to_owned();
+                Ok(())
+            },
         )
-        .unwrap_err();
-        // Le rendu PDF n'est pas branché (T11) : le HTML se construit, puis l'impression est refusée.
-        assert!(err.contains("backend.cmd.printNotAvailable"));
+        .unwrap();
+        // Le PDF lui-même (WebView2) ne se teste qu'avec une application : l'épreuve T11 (phase-ends/current/logs/T11.c1.md).
+        assert!(html_seen.borrow().contains("<html") && html_seen.borrow().contains("Trois parties"));
         assert_eq!(events.borrow().last(), Some(&(3, 3, false)));
         drop(base);
         let _ = std::fs::remove_dir_all(dir.join("base"));

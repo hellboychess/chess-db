@@ -5,3 +5,4 @@ pub mod book;
 pub mod diagrams;
 mod fonts;
 pub mod html;
+pub mod pdf;

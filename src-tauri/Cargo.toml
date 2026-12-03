@@ -46,6 +46,9 @@ base64 = "0.22"
 # Supprimer une base = la mettre dans la corbeille de Windows.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_System_SystemInformation"] }
+# PDF des livres (print/pdf.rs) : PrintToPdf de WebView2, aux versions de wry (Cargo.lock) pour que les types soient les mêmes.
+webview2-com = "0.39.1"
+windows = "0.62.2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

@@ -124,7 +124,8 @@ fn css(head: &str, figurinecb: Option<&[u8]>) -> String {
          p{margin:0;text-indent:0}\n\
          .cols{column-count:2;column-gap:9mm;column-rule:none}\n\
          .sp{display:inline-block;width:0.3em}\n\
-         .moves{font-weight:700;font-size:11.4pt;line-height:14.5pt;text-align:left;margin:6pt 0}\n\
+         .moves{font-weight:700;font-size:11.4pt;line-height:14.5pt;text-align:justify;text-align-last:left;margin:6pt 0}\n\
+         .nb{white-space:nowrap}\n\
          .comm{text-indent:1.2em;margin:0}\n\
          .var{padding-left:1.2em;margin:2pt 0 0 0;text-align:left}\n\
          figure.diag{text-align:center;margin:6pt 0;break-inside:avoid}\n\
@@ -158,7 +159,7 @@ fn items_html(book: &Book, cb: bool, width_cm: f32, o: &mut String) {
     for item in &book.items {
         match item {
             Item::Moves(ms) => {
-                let v: Vec<String> = ms.iter().map(|m| segs_html(&mv_segs(m), cb)).collect();
+                let v: Vec<String> = ms.iter().map(|m| format!("<span class=\"nb\">{}</span>", segs_html(&mv_segs(m), cb))).collect();
                 o.push_str(&format!("<p class=\"moves\">{}</p>\n", v.join(SEP)));
             }
             Item::Comment(c) => o.push_str(&format!("<p class=\"comm\">{}</p>\n", segs_html(&comment_segs(c, book.lang), cb))),
@@ -172,7 +173,7 @@ fn items_html(book: &Book, cb: bool, width_cm: f32, o: &mut String) {
             }
         }
     }
-    o.push_str(&format!("<p class=\"result\">{}</p>\n", esc(&book.result)));
+    o.push_str(&format!("<p class=\"result\">{}</p>\n", esc(&book.result.replace("1/2-1/2", "½-½"))));
 }
 
 /// Document HTML des livres : une partie sans titre = la mise en page d'une partie ; sinon page de titre
@@ -269,7 +270,7 @@ mod tests {
     fn moves_are_one_bold_block_in_order() {
         let b = book("t", vec![Item::Moves(vec![mv("1.", "e4"), mv("", "e5"), mv("2...", "c5")])]);
         let h = books_html_with(&[b], None, None, None, None);
-        assert!(h.contains(&format!("<p class=\"moves\">1.e4{SEP}e5{SEP}2...c5</p>")));
+        assert!(h.contains(&format!("<p class=\"moves\"><span class=\"nb\">1.e4</span>{SEP}<span class=\"nb\">e5</span>{SEP}<span class=\"nb\">2...c5</span></p>")));
         assert_eq!(h.matches("class=\"moves\"").count(), 1);
     }
 

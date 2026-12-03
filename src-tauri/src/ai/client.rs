@@ -56,6 +56,83 @@ pub struct AiReply {
     pub input_tokens: Option<u32>,
     pub output_tokens: Option<u32>,
     pub ms: u64,
+    /// Le fournisseur a refusé le niveau de réflexion : la requête a été rejouée sans lui.
+    pub reasoning_ignored: bool,
+    /// Jetons de réflexion, quand le fournisseur les donne (OpenAI, OpenRouter).
+    pub thinking_tokens: Option<u32>,
+}
+
+/// Niveau de réflexion demandé au modèle. Il borne aussi `max_tokens` (réflexion + texte visible) :
+/// « Élevé » a mesuré 3162 jetons de sortie sur une partie de 4 coups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Low,
+    Medium,
+    High,
+}
+
+impl Level {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Level::Low => "low",
+            Level::Medium => "medium",
+            Level::High => "high",
+        }
+    }
+
+    /// Plafond de jetons de sortie (réflexion + réponse visible) pour ce niveau.
+    pub fn max_tokens(self) -> u32 {
+        match self {
+            Level::Low => 8192,
+            Level::Medium => 16384,
+            Level::High => 32768,
+        }
+    }
+
+    fn label(self, lang: Lang) -> &'static str {
+        match (lang, self) {
+            (Lang::Fr, Level::Low) => "Bas",
+            (Lang::Fr, Level::Medium) => "Moyen",
+            (Lang::Fr, Level::High) => "Élevé",
+            (Lang::En, Level::Low) => "Low",
+            (Lang::En, Level::Medium) => "Medium",
+            (Lang::En, Level::High) => "High",
+            (Lang::Tr, Level::Low) => "Düşük",
+            (Lang::Tr, Level::Medium) => "Orta",
+            (Lang::Tr, Level::High) => "Yüksek",
+        }
+    }
+}
+
+/// Le fournisseur sait-il régler la réflexion ? (Ollama et les adresses libres : non.)
+pub fn supports_reasoning(p: &ProviderConfig, _model: &str) -> bool {
+    match p.kind {
+        ProviderKind::Anthropic | ProviderKind::ClaudeCode => true,
+        ProviderKind::OpenAiCompatible => {
+            let url = p.base_url.to_lowercase();
+            ["openai", "gemini", "mistral", "openrouter"].contains(&p.preset.as_str())
+                || ["api.openai.com", "generativelanguage.googleapis.com", "api.mistral.ai", "openrouter.ai"].iter().any(|h| url.contains(h))
+        }
+    }
+}
+
+fn is_openrouter(p: &ProviderConfig) -> bool {
+    p.preset == "openrouter" || p.base_url.contains("openrouter.ai")
+}
+
+/// Le 400 d'un fournisseur qui refuse le champ ou la valeur de réflexion.
+fn refuses_reasoning(status: u16, body: &str) -> bool {
+    let b = body.to_lowercase();
+    status == 400 && ["thinking", "effort", "reasoning"].iter().any(|w| b.contains(w))
+}
+
+/// Réponse coupée par la limite de jetons.
+fn truncated(level: Option<Level>) -> String {
+    match level {
+        Some(l) => crate::msg!("backend.ai.truncated", level = l.label(crate::i18n::ui()).to_owned()),
+        None => crate::msg!("backend.ai.truncatedPlain").into(),
+    }
 }
 
 // --- Réseau ---
@@ -235,9 +312,10 @@ fn tokens(v: Option<&Value>) -> Option<u32> {
     v.and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
 }
 
-fn reply(text: String, model: String, input: Option<u32>, output: Option<u32>, started: Instant) -> Result<AiReply, String> {
+#[allow(clippy::too_many_arguments)]
+fn reply(text: String, model: String, input: Option<u32>, output: Option<u32>, thinking: Option<u32>, ignored: bool, started: Instant) -> Result<AiReply, String> {
     let json = extract_json(&text).ok_or_else(|| crate::msg!("backend.ai.badReply", text = first_chars(&text, 200)))?;
-    Ok(AiReply { json, text, model, input_tokens: input, output_tokens: output, ms: started.elapsed().as_millis() as u64 })
+    Ok(AiReply { json, text, model, input_tokens: input, output_tokens: output, ms: started.elapsed().as_millis() as u64, reasoning_ignored: ignored, thinking_tokens: thinking })
 }
 
 // --- Réponse JSON conforme à un schéma ---
@@ -252,37 +330,51 @@ pub fn complete_json(
     schema: &Value,
     max_tokens: u32,
     timeout: Duration,
+    reasoning: Option<Level>,
 ) -> Result<AiReply, String> {
     let model = p.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(str::to_owned);
     match p.kind {
         // Claude Code : la CLI de l'utilisateur, sans clé (abonnement).
         ProviderKind::ClaudeCode => {
             let exe = super::claude_code::find_claude().ok_or_else(|| String::from(crate::msg!("backend.ai.claudeNotInstalled")))?;
-            super::claude_code::run(&exe, model.as_deref(), system, user, schema, timeout)
+            super::claude_code::run(&exe, model.as_deref(), system, user, schema, timeout, reasoning)
         }
         ProviderKind::Anthropic => {
             let model = model.ok_or_else(|| String::from(crate::msg!("backend.ai.noModelChosen")))?;
-            anthropic(p, key, &model, system, user, schema, max_tokens, timeout)
+            anthropic(p, key, &model, system, user, schema, max_tokens, timeout, reasoning)
         }
         ProviderKind::OpenAiCompatible => {
             let model = model.ok_or_else(|| String::from(crate::msg!("backend.ai.noModelChosen")))?;
-            openai(p, key, &model, system, user, schema, max_tokens, timeout)
+            openai(p, key, &model, system, user, schema, max_tokens, timeout, reasoning)
         }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn anthropic(p: &ProviderConfig, key: Option<&str>, model: &str, system: &str, user: &str, schema: &Value, max_tokens: u32, timeout: Duration) -> Result<AiReply, String> {
+fn anthropic(p: &ProviderConfig, key: Option<&str>, model: &str, system: &str, user: &str, schema: &Value, max_tokens: u32, timeout: Duration, reasoning: Option<Level>) -> Result<AiReply, String> {
     let started = Instant::now();
     let url = format!("{}/v1/messages", base(p)?);
-    let body = json!({
+    let mut body = json!({
         "model": model,
         "max_tokens": max_tokens,
         "system": system,
         "messages": [{"role": "user", "content": user}],
         "output_config": {"format": {"type": "json_schema", "schema": strict_schema(schema)}},
     });
-    let (status, text) = post(&agent(timeout), &url, &auth_headers(p.kind, key), &body, key)?;
+    if let Some(l) = reasoning {
+        body["thinking"] = json!({"type": "adaptive"});
+        body["output_config"]["effort"] = json!(l.as_str());
+    }
+    let agent = agent(timeout);
+    let headers = auth_headers(p.kind, key);
+    let (mut status, mut text) = post(&agent, &url, &headers, &body, key)?;
+    let (mut level, mut ignored) = (reasoning, false);
+    if level.is_some() && refuses_reasoning(status, &text) {
+        body.as_object_mut().map(|o| o.remove("thinking"));
+        body["output_config"].as_object_mut().map(|o| o.remove("effort"));
+        (level, ignored) = (None, true);
+        (status, text) = post(&agent, &url, &headers, &body, key)?;
+    }
     if !(200..300).contains(&status) {
         return Err(status_error(status, &text, key, false));
     }
@@ -291,8 +383,11 @@ fn anthropic(p: &ProviderConfig, key: Option<&str>, model: &str, system: &str, u
         .as_array()
         .map(|a| a.iter().filter(|c| c["type"] == "text").filter_map(|c| c["text"].as_str()).collect())
         .unwrap_or_default();
+    if v["stop_reason"] == "max_tokens" {
+        return Err(truncated(level));
+    }
     let used = v["model"].as_str().unwrap_or(model).to_owned();
-    reply(out, used, tokens(v["usage"].get("input_tokens")), tokens(v["usage"].get("output_tokens")), started)
+    reply(out, used, tokens(v["usage"].get("input_tokens")), tokens(v["usage"].get("output_tokens")), None, ignored, started)
 }
 
 /// Façons de demander du JSON, de la plus stricte à l'absence de contrainte.
@@ -320,12 +415,13 @@ fn schema_instruction(lang: Lang, schema: &Value) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn openai(p: &ProviderConfig, key: Option<&str>, model: &str, system: &str, user: &str, schema: &Value, max_tokens: u32, timeout: Duration) -> Result<AiReply, String> {
+fn openai(p: &ProviderConfig, key: Option<&str>, model: &str, system: &str, user: &str, schema: &Value, max_tokens: u32, timeout: Duration, reasoning: Option<Level>) -> Result<AiReply, String> {
     let started = Instant::now();
     let url = format!("{}/chat/completions", base(p)?);
     let schema = strict_schema(schema);
     let agent = agent(timeout);
     let headers = auth_headers(p.kind, key);
+    let (mut level, mut ignored) = (reasoning, false);
     for format in [Format::Schema, Format::JsonObject, Format::Free] {
         // Sans schéma transmis, on le donne dans la consigne (et le mot « JSON » y figure).
         let system = if format == Format::Schema {
@@ -343,7 +439,23 @@ fn openai(p: &ProviderConfig, key: Option<&str>, model: &str, system: &str, user
             Format::JsonObject => body["response_format"] = json!({"type": "json_object"}),
             Format::Free => {}
         }
-        let (status, text) = post(&agent, &url, &headers, &body, key)?;
+        let (mut status, mut text) = (0, String::new());
+        // Le refus de la réflexion se traite avant le repli de format : on rejoue la même requête sans elle.
+        for _ in 0..2 {
+            match level {
+                Some(l) if is_openrouter(p) => body["reasoning"] = json!({"effort": l.as_str()}),
+                Some(l) => body["reasoning_effort"] = json!(l.as_str()),
+                None => {}
+            }
+            (status, text) = post(&agent, &url, &headers, &body, key)?;
+            if level.is_some() && refuses_reasoning(status, &text) {
+                level = None;
+                ignored = true;
+                body.as_object_mut().map(|o| (o.remove("reasoning"), o.remove("reasoning_effort")));
+                continue;
+            }
+            break;
+        }
         if refuses_format(status, &text) && format != Format::Free {
             continue;
         }
@@ -357,8 +469,12 @@ fn openai(p: &ProviderConfig, key: Option<&str>, model: &str, system: &str, user
             Value::Array(parts) => parts.iter().filter_map(|c| c["text"].as_str()).collect(),
             _ => String::new(),
         };
+        if v["choices"][0]["finish_reason"] == "length" {
+            return Err(truncated(level));
+        }
         let used = v["model"].as_str().unwrap_or(model).to_owned();
-        return reply(out, used, tokens(v["usage"].get("prompt_tokens")), tokens(v["usage"].get("completion_tokens")), started);
+        let thinking = tokens(v["usage"]["completion_tokens_details"].get("reasoning_tokens"));
+        return reply(out, used, tokens(v["usage"].get("prompt_tokens")), tokens(v["usage"].get("completion_tokens")), thinking, ignored, started);
     }
     unreachable!("le dernier format ne se repli pas")
 }
@@ -436,7 +552,7 @@ pub fn test(p: &ProviderConfig, key: Option<&str>, lang: &str) -> Result<AiReply
         _ => "English",
     };
     let question = format!("who won the 1972 world chess championship? one short sentence, answer in {language}");
-    complete_json(p, key, "You are a concise assistant.", &question, &schema, 60, SHORT_TIMEOUT)
+    complete_json(p, key, "You are a concise assistant.", &question, &schema, 60, SHORT_TIMEOUT, None)
 }
 
 #[cfg(test)]
@@ -469,7 +585,7 @@ mod tests {
     }
 
     fn run(p: &ProviderConfig, key: Option<&str>) -> Result<AiReply, String> {
-        complete_json(p, key, "sys", "usr", &schema(), 100, Duration::from_secs(5))
+        complete_json(p, key, "sys", "usr", &schema(), 100, Duration::from_secs(5), None)
     }
 
     /// Corps (après la ligne vide) de la requête `i`.
@@ -537,6 +653,97 @@ mod tests {
         assert_eq!(body_of(&seen, 1)["response_format"]["type"], "json_object");
         assert!(body_of(&seen, 1)["messages"][0]["content"].as_str().unwrap().contains("JSON"));
         assert!(body_of(&seen, 2).get("response_format").is_none());
+    }
+
+    fn cfg_preset(kind: ProviderKind, base_url: &str, preset: &str) -> ProviderConfig {
+        ProviderConfig { preset: preset.into(), ..cfg(kind, base_url) }
+    }
+
+    fn run_level(p: &ProviderConfig, l: Option<Level>) -> Result<AiReply, String> {
+        complete_json(p, Some("k"), "sys", "usr", &schema(), 100, Duration::from_secs(5), l)
+    }
+
+    #[test]
+    fn niveau_dans_la_requete_selon_le_fournisseur() {
+        let (addr, seen) = serve(vec![ok(ANTH_OK)]);
+        run_level(&cfg(ProviderKind::Anthropic, &addr), Some(Level::Medium)).unwrap();
+        let b = body_of(&seen, 0);
+        assert_eq!(b["thinking"], json!({"type": "adaptive"}));
+        assert_eq!((b["output_config"]["effort"].as_str(), b["output_config"]["format"]["type"].as_str()), (Some("medium"), Some("json_schema")));
+        for preset in ["openai", "gemini", "mistral"] {
+            let (addr, seen) = serve(vec![ok(OAI_OK)]);
+            run_level(&cfg_preset(ProviderKind::OpenAiCompatible, &addr, preset), Some(Level::Medium)).unwrap();
+            let b = body_of(&seen, 0);
+            assert_eq!(b["reasoning_effort"], "medium", "{preset}");
+            assert!(b.get("reasoning").is_none());
+        }
+        let (addr, seen) = serve(vec![ok(OAI_OK)]);
+        run_level(&cfg_preset(ProviderKind::OpenAiCompatible, &addr, "openrouter"), Some(Level::Medium)).unwrap();
+        let b = body_of(&seen, 0);
+        assert_eq!(b["reasoning"], json!({"effort": "medium"}));
+        assert!(b.get("reasoning_effort").is_none());
+        // Sans niveau : aucun champ de réflexion.
+        let (addr, seen) = serve(vec![ok(OAI_OK), ok(ANTH_OK)]);
+        run_level(&cfg(ProviderKind::OpenAiCompatible, &addr), None).unwrap();
+        let b = body_of(&seen, 0);
+        assert!(b.get("reasoning_effort").is_none() && b.get("reasoning").is_none());
+        let (addr, seen) = serve(vec![ok(ANTH_OK)]);
+        run_level(&cfg(ProviderKind::Anthropic, &addr), None).unwrap();
+        let b = body_of(&seen, 0);
+        assert!(b.get("thinking").is_none() && b["output_config"].get("effort").is_none());
+    }
+
+    #[test]
+    fn refus_de_la_reflexion_rejoue_sans_elle() {
+        let refus = status(400, r#"{"error":{"message":"Unsupported value: reasoning_effort"}}"#);
+        let (addr, seen) = serve(vec![refus, ok(OAI_OK)]);
+        let r = run_level(&cfg(ProviderKind::OpenAiCompatible, &addr), Some(Level::High)).unwrap();
+        assert!(r.reasoning_ignored);
+        assert_eq!(body_of(&seen, 0)["reasoning_effort"], "high");
+        let b = body_of(&seen, 1);
+        assert!(b.get("reasoning_effort").is_none() && b.get("reasoning").is_none());
+        assert_eq!(b["response_format"]["type"], "json_schema");
+        let refus = status(400, r#"{"error":{"message":"thinking: adaptive is not supported"}}"#);
+        let (addr, seen) = serve(vec![refus, ok(ANTH_OK)]);
+        let r = run_level(&cfg(ProviderKind::Anthropic, &addr), Some(Level::Low)).unwrap();
+        assert!(r.reasoning_ignored);
+        let b = body_of(&seen, 1);
+        assert!(b.get("thinking").is_none() && b["output_config"].get("effort").is_none() && b["output_config"].get("format").is_some());
+        let (addr, _) = serve(vec![ok(OAI_OK)]);
+        assert!(!run_level(&cfg(ProviderKind::OpenAiCompatible, &addr), Some(Level::Low)).unwrap().reasoning_ignored);
+    }
+
+    #[test]
+    fn reponse_coupee_par_la_limite_de_jetons() {
+        let (addr, _) = serve(vec![ok(r#"{"stop_reason":"max_tokens","content":[{"type":"text","text":"{\"rep"}]}"#)]);
+        let e = run_level(&cfg(ProviderKind::Anthropic, &addr), Some(Level::High)).unwrap_err();
+        assert!(e.contains("backend.ai.truncated") && e.contains("Élevé"), "{e}");
+        let (addr, _) = serve(vec![ok(r#"{"choices":[{"finish_reason":"length","message":{"content":"{\"rep"}}]}"#)]);
+        let e = run_level(&cfg(ProviderKind::OpenAiCompatible, &addr), None).unwrap_err();
+        assert!(e.contains("backend.ai.truncatedPlain"), "{e}");
+    }
+
+    #[test]
+    fn jetons_de_reflexion_lus() {
+        let body = r#"{"model":"o","choices":[{"finish_reason":"stop","message":{"content":"{\"reponse\":\"x\"}"}}],"usage":{"prompt_tokens":5,"completion_tokens":30,"completion_tokens_details":{"reasoning_tokens":21}}}"#;
+        let (addr, _) = serve(vec![ok(body)]);
+        let r = run_level(&cfg(ProviderKind::OpenAiCompatible, &addr), Some(Level::Low)).unwrap();
+        assert_eq!(r.thinking_tokens, Some(21));
+        let (addr, _) = serve(vec![ok(OAI_OK)]);
+        assert_eq!(run_level(&cfg(ProviderKind::OpenAiCompatible, &addr), None).unwrap().thinking_tokens, None);
+    }
+
+    #[test]
+    fn reflexion_prise_en_charge() {
+        let sr = |k, preset: &str, url: &str| supports_reasoning(&cfg_preset(k, url, preset), "m");
+        assert!(sr(ProviderKind::Anthropic, "", "") && sr(ProviderKind::ClaudeCode, "claude-code", ""));
+        for preset in ["openai", "gemini", "mistral", "openrouter"] {
+            assert!(sr(ProviderKind::OpenAiCompatible, preset, ""), "{preset}");
+        }
+        assert!(sr(ProviderKind::OpenAiCompatible, "other", "https://openrouter.ai/api/v1"));
+        assert!(!sr(ProviderKind::OpenAiCompatible, "other", "http://localhost:11434/v1"));
+        assert!(!sr(ProviderKind::OpenAiCompatible, "", ""));
+        assert_eq!((Level::Low.max_tokens(), Level::Medium.max_tokens(), Level::High.max_tokens()), (8192, 16384, 32768));
     }
 
     #[test]
@@ -644,7 +851,7 @@ mod tests {
             std::thread::sleep(Duration::from_secs(3));
             drop(held);
         });
-        let e = complete_json(&cfg(ProviderKind::OpenAiCompatible, &addr), None, "s", "u", &schema(), 10, Duration::from_millis(300)).unwrap_err();
+        let e = complete_json(&cfg(ProviderKind::OpenAiCompatible, &addr), None, "s", "u", &schema(), 10, Duration::from_millis(300), None).unwrap_err();
         assert!(e.contains("backend.ai.timeout"), "{e}");
     }
 

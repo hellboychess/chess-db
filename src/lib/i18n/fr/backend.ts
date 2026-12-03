@@ -32,6 +32,8 @@ export const backend = {
   "backend.ai.rateLimit": "Trop de requêtes ou quota atteint : {detail}",
   "backend.ai.httpError": "Erreur du fournisseur (code {status}) : {detail}",
   "backend.ai.badReply": "Réponse illisible, ce n'est pas du JSON : {text}",
+  "backend.ai.truncated": "Réponse coupée à la limite de jetons (niveau de réflexion : {level}) ; choisissez un niveau plus bas.",
+  "backend.ai.truncatedPlain": "Réponse coupée à la limite de jetons.",
   "backend.ai.claudeNotInstalled": "Claude Code n'est pas installé sur cet ordinateur.",
   "backend.ai.claudeLoggedOut": "Claude Code n'est pas connecté : lancez `claude` dans un terminal puis /login.",
   "backend.ai.claudeUnknown": "Impossible de savoir si Claude Code est connecté.",

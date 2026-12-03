@@ -31,6 +31,8 @@ export const backend = {
   "backend.ai.rateLimit": "Çok fazla istek ya da kota doldu: {detail}",
   "backend.ai.httpError": "Sağlayıcı hatası (kod {status}): {detail}",
   "backend.ai.badReply": "Okunamayan yanıt, JSON değil: {text}",
+  "backend.ai.truncated": "Yanıt belirteç sınırında kesildi (düşünme düzeyi: {level}); daha düşük bir düzey seçin.",
+  "backend.ai.truncatedPlain": "Yanıt belirteç sınırında kesildi.",
   "backend.ai.claudeNotInstalled": "Claude Code bu bilgisayarda kurulu değil.",
   "backend.ai.claudeLoggedOut": "Claude Code oturum açmamış: bir terminalde `claude` komutunu çalıştırın, sonra /login yazın.",
   "backend.ai.claudeUnknown": "Claude Code oturumunun açık olup olmadığı anlaşılamıyor.",

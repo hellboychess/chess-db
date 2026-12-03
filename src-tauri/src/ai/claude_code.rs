@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::client::{extract_json, first_chars, AiReply};
+use super::client::{extract_json, first_chars, AiReply, Level};
 
 /// Délai des sondes `--version` et `auth status`.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -109,7 +109,7 @@ fn exec(exe: &Path, args: &[String], stdin: Option<&str>, timeout: Duration, env
     for (k, v) in env {
         cmd.env(k, v);
     }
-    cmd.env_remove("ANTHROPIC_API_KEY").env_remove("ANTHROPIC_AUTH_TOKEN");
+    cmd.env_remove("ANTHROPIC_API_KEY").env_remove("ANTHROPIC_AUTH_TOKEN").env_remove("CLAUDE_CODE_EFFORT_LEVEL");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -148,16 +148,19 @@ fn exec(exe: &Path, args: &[String], stdin: Option<&str>, timeout: Duration, env
 }
 
 /// Une réponse JSON conforme à `schema`, par `claude -p`. `model` : alias (`sonnet`…), `default`/`None` = celui de la CLI.
-pub fn run(exe: &Path, model: Option<&str>, system: &str, user: &str, schema: &Value, timeout: Duration) -> Result<AiReply, String> {
-    run_with(exe, model, system, user, schema, timeout, &[])
+pub fn run(exe: &Path, model: Option<&str>, system: &str, user: &str, schema: &Value, timeout: Duration, reasoning: Option<Level>) -> Result<AiReply, String> {
+    run_with(exe, model, system, user, schema, timeout, reasoning, &[])
 }
 
-fn run_with(exe: &Path, model: Option<&str>, system: &str, user: &str, schema: &Value, timeout: Duration, env: &[(&str, &str)]) -> Result<AiReply, String> {
+fn run_with(exe: &Path, model: Option<&str>, system: &str, user: &str, schema: &Value, timeout: Duration, reasoning: Option<Level>, env: &[(&str, &str)]) -> Result<AiReply, String> {
     let started = Instant::now();
     let alias = model.map(str::trim).filter(|m| !m.is_empty()).unwrap_or("default");
     let mut args: Vec<String> = vec!["-p".into(), "--output-format".into(), "json".into(), "--json-schema".into(), schema.to_string()];
     if alias != "default" {
         args.extend(["--model".into(), alias.to_owned()]);
+    }
+    if let Some(l) = reasoning {
+        args.extend(["--effort".into(), l.as_str().to_owned()]);
     }
     // Deux tours : avec un seul, la CLI s'arrête en erreur dès qu'un schéma est demandé.
     args.extend(["--tools", "", "--disallowedTools", "mcp__*", "--max-turns", "2", "--no-session-persistence", "--system-prompt"].map(String::from));
@@ -198,13 +201,24 @@ pub fn parse_envelope(v: &Value, alias: &str, wall_ms: u64) -> Result<AiReply, S
     let text = if result.is_empty() { json.to_string() } else { result.to_owned() };
     let tokens = |k: &str| v["usage"].get(k).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
     let model = v["modelUsage"].as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_else(|| alias.to_owned());
+    // Avec le cache, `input_tokens` ne compte presque rien : on y ajoute les jetons lus et écrits dans le cache.
+    let input = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]
+        .iter()
+        .map(|k| tokens(k))
+        .fold(None, |acc: Option<u32>, t| match (acc, t) {
+            (None, t) => t,
+            (a, None) => a,
+            (Some(a), Some(t)) => Some(a.saturating_add(t)),
+        });
     Ok(AiReply {
         json,
         text,
         model,
-        input_tokens: tokens("input_tokens"),
+        input_tokens: input,
         output_tokens: tokens("output_tokens"),
         ms: v["duration_ms"].as_u64().unwrap_or(wall_ms),
+        reasoning_ignored: false,
+        thinking_tokens: None,
     })
 }
 
@@ -258,7 +272,7 @@ mod tests {
     }
 
     fn lancer(f: &Fake) -> Result<AiReply, String> {
-        run_with(&f.exe, Some("sonnet"), "consigne systeme", "PROMPT-UTILISATEUR-UNIQUE", &schema(), Duration::from_secs(30), &[("ANTHROPIC_API_KEY", "sk-secret")])
+        run_with(&f.exe, Some("sonnet"), "consigne systeme", "PROMPT-UTILISATEUR-UNIQUE", &schema(), Duration::from_secs(30), None, &[("ANTHROPIC_API_KEY", "sk-secret")])
     }
 
     #[cfg(windows)]
@@ -268,7 +282,7 @@ mod tests {
         let r = lancer(&f).unwrap();
         assert_eq!(r.json, json!({"reponse": "pong"}));
         assert_eq!(r.model, "claude-haiku-5-5");
-        assert_eq!((r.input_tokens, r.output_tokens, r.ms), (Some(2), Some(276), 3711));
+        assert_eq!((r.input_tokens, r.output_tokens, r.ms), (Some(2 + 3505 + 1508), Some(276), 3711));
         let args = f.read("args.txt");
         for a in ["-p", "--output-format json", "--json-schema", "--model sonnet", "--max-turns 2", "--no-session-persistence", "--disallowedTools mcp__*", "--system-prompt"] {
             assert!(args.contains(a), "{a} absent de {args}");
@@ -283,8 +297,28 @@ mod tests {
     #[test]
     fn alias_default_sans_model() {
         let f = Fake::avec_sortie("alias_default", &fixture("claude_envelope_ok.json"));
-        run(&f.exe, Some("default"), "s", "u", &schema(), Duration::from_secs(30)).unwrap();
+        run(&f.exe, Some("default"), "s", "u", &schema(), Duration::from_secs(30), None).unwrap();
         assert!(!f.read("args.txt").contains("--model"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn niveau_de_reflexion_en_argument_et_sans_variable() {
+        let f = Fake::avec_sortie("effort", &fixture("claude_envelope_ok.json"));
+        run_with(&f.exe, Some("sonnet"), "s", "u", &schema(), Duration::from_secs(30), Some(Level::High), &[("CLAUDE_CODE_EFFORT_LEVEL", "low")]).unwrap();
+        assert!(f.read("args.txt").contains("--effort high"), "{}", f.read("args.txt"));
+        assert!(!f.read("env.txt").contains("CLAUDE_CODE_EFFORT_LEVEL"));
+        let g = Fake::avec_sortie("sans_effort", &fixture("claude_envelope_ok.json"));
+        lancer(&g).unwrap();
+        assert!(!g.read("args.txt").contains("--effort"));
+    }
+
+    #[test]
+    fn jetons_d_entree_avec_cache() {
+        let v = json!({"is_error": false, "subtype": "success", "result": "{\"a\":1}", "usage": {"input_tokens": 2, "cache_creation_input_tokens": 5500, "output_tokens": 9}});
+        assert_eq!(parse_envelope(&v, "haiku", 1).unwrap().input_tokens, Some(5502));
+        let v = json!({"is_error": false, "subtype": "success", "result": "{\"a\":1}", "usage": {"cache_read_input_tokens": 7}});
+        assert_eq!(parse_envelope(&v, "haiku", 1).unwrap().input_tokens, Some(7));
     }
 
     #[cfg(windows)]
@@ -295,7 +329,7 @@ mod tests {
         v.as_object_mut().unwrap().remove("duration_ms");
         let f = Fake::avec_sortie("partiel", &v.to_string());
         let r = lancer(&f).unwrap();
-        assert_eq!((r.input_tokens, r.output_tokens), (Some(2), None));
+        assert_eq!((r.input_tokens, r.output_tokens), (Some(2 + 3505 + 1508), None));
     }
 
     #[cfg(windows)]
@@ -319,14 +353,14 @@ mod tests {
     fn delai_depasse() {
         let f = Fake::new("timeout", "ping -n 30 127.0.0.1 >nul");
         let t = Instant::now();
-        let e = run(&f.exe, None, "s", "u", &schema(), Duration::from_secs(2)).unwrap_err();
+        let e = run(&f.exe, None, "s", "u", &schema(), Duration::from_secs(2), None).unwrap_err();
         assert!(e.contains("backend.ai.timeout"), "{e}");
         assert!(t.elapsed() < Duration::from_secs(15));
     }
 
     #[test]
     fn programme_absent() {
-        let e = run(Path::new("C:/introuvable/claude.exe"), None, "s", "u", &schema(), Duration::from_secs(2)).unwrap_err();
+        let e = run(Path::new("C:/introuvable/claude.exe"), None, "s", "u", &schema(), Duration::from_secs(2), None).unwrap_err();
         assert!(e.contains("backend.ai.claudeNotInstalled"), "{e}");
     }
 

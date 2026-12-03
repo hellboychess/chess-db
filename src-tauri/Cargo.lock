@@ -623,7 +623,6 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "typst",
- "typst-assets",
  "typst-pdf",
  "ureq",
  "windows-sys 0.61.2",

@@ -1,4 +1,4 @@
-//! `World` minimal et hors ligne : une seule source, polices embarquées (typst-assets),
+//! `World` minimal et hors ligne : une seule source, polices de `print::fonts` (embarquées + FigurineCB si permis),
 //! aucun accès fichier ni paquet (toute recherche renvoie une erreur, rien n'est téléchargé).
 
 use typst::diag::{FileError, FileResult};
@@ -17,9 +17,7 @@ pub struct OfflineWorld {
 
 impl OfflineWorld {
     pub fn new(text: &str) -> Self {
-        let fonts: Vec<Font> = typst_assets::fonts()
-            .flat_map(|data| Font::iter(Bytes::new(data)))
-            .collect();
+        let fonts: Vec<Font> = super::fonts::resolved();
         let book = FontBook::from_infos(fonts.iter().map(|f| f.info().clone()));
         let path = VirtualPath::new("/main.typ").expect("chemin virtuel valide");
         let id = FileId::new(RootedPath::new(VirtualRoot::Project, path));

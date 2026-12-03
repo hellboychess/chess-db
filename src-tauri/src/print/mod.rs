@@ -1,5 +1,6 @@
 //! Impression PDF (livres) : compile une source Typst en PDF, entièrement hors ligne.
 
+mod fonts;
 mod world;
 
 use typst_pdf::PdfOptions;

@@ -6,8 +6,13 @@ Built by `tools/phaseend_index.py history` from the PhaseEnds and rebuilt at eac
 
 - 0.PA3 | 2026-11-27 | PA3 migration | Automated migration from PA2 to PA3.
 - 1.1 | 2026-12-03 | Impression livre (PDF et Word) | Chess DB can now print a game, or a selection of games, as a book: either a PDF or a Word document, chosen in the save dialog.
+- 1.2 | 2026-12-03 | Fournisseurs d'IA | Chess DB can now connect to an AI service.
 
 ## This generation's recaps (1, newest first)
+
+### 1.2: Fournisseurs d'IA (2026-12-03)
+
+Chess DB can now connect to an AI service. In Settings > Intelligence artificielle you add a provider: Anthropic, OpenAI, Mistral, OpenRouter, Gemini or any OpenAI-compatible address (each with your own API key), or "Claude (abonnement)", which uses the Claude Code program installed and logged in on your PC, so requests count against your Claude subscription instead of being paid per use. API keys are kept only in the Windows Credential Manager, never in a file. The model list shows each model's context size (how much text it accepts at once) and its price per million tokens (pieces of text) when known, from a dated price table. A "Tester" button sends one short question. Local AI programs were dropped at Pierre's request. Pierre tried "Claude (abonnement)": the test answered and no console window appeared. The API providers were checked only by automated tests (222 passing); Pierre will try one in phase 1.3. Phase 1.3 adds the actual AI comments on games.
 
 ### 1.1: Impression livre (PDF et Word) (2026-12-03)
 

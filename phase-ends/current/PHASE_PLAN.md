@@ -62,7 +62,7 @@ Approved: 2026-12-03   Planner: pa-planner   Plan-hash: 1bdddf5c400605a324d8f882
 
 ## Tasks
 
-- T1 | title: embed Typst and compile a PDF in-process | files: src-tauri/Cargo.toml, src-tauri/src/print/mod.rs, src-tauri/src/print/world.rs | verify: cd src-tauri && cargo test --lib print | done-when: typst + typst-pdf pinned (0.15.x), a minimal offline World (fonts from embedded bytes, no package download) compiles a fixture .typ to bytes starting with `%PDF`, in a Rust test; exe size and release build time before/after recorded in the summary with the three-line crate justification
+- T1 | done | title: embed Typst and compile a PDF in-process | files: src-tauri/Cargo.toml, src-tauri/src/print/mod.rs, src-tauri/src/print/world.rs | verify: cd src-tauri && cargo test --lib print | done-when: typst + typst-pdf pinned (0.15.x), a minimal offline World (fonts from embedded bytes, no package download) compiles a fixture .typ to bytes starting with `%PDF`, in a Rust test; exe size and release build time before/after recorded in the summary with the three-line crate justification
   Research: R1.1-005. Note: confirm the compile API on docs.rs for the pinned version; reject typst-as-lib unless it removes the World boilerplate with no extra network features.
 - T2 | title: print fonts, FigurineCB check and the glyph-coverage test | deps: T1 | files: src-tauri/fonts/, src-tauri/src/print/fonts.rs | verify: cd src-tauri && cargo test --lib print | done-when: EB Garamond and the chosen free sign/figurine font are embedded with their OFL licence files beside them; FigurineCB is used only when installed and its OS/2 fsType allows embedding (result written in the summary for Pierre's installed copy); a test fails if any NAG in notation.ts menu lists (MOVE, POSITION, OTHER codes) or any figurine lacks a glyph in the resolved font list, and passes for both the shipped fonts and the FigurineCB path when available
   Research: R1.1-005, R1.1-003. Note: candidates for the sign font: Noto Sans Symbols 2, Noto Sans Math, DejaVu Sans, FreeSerif (GPL with font exception, acceptable); measure coverage from the cmap, pick the smallest set that covers all; parse notation.ts with include_str!, not a hand copy.
@@ -82,3 +82,5 @@ Approved: 2026-12-03   Planner: pa-planner   Plan-hash: 1bdddf5c400605a324d8f882
 - FigurineCB fsType forbids embedding: then the shipped font is used even when it is installed; the summary says so for Pierre.
 - ChessBase does not read `[#]`: detection T6's check; reopen T4 with the encoding read from a ChessBase export.
 - Typst layout cannot match a LaTeX detail (multicols balancing, block spacing): T3 names the gap; Pierre judges at T6.
+## Changes
+- 2026-12-03 router: T1 next -> done

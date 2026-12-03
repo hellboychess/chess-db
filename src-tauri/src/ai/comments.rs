@@ -1,6 +1,6 @@
 //! Commentaires d'une partie par l'IA (phase 1.3) : ce qu'on envoie au modèle (texte de la
 //! partie et de son analyse, consignes, schéma de la réponse) et la lecture de sa réponse.
-//! L'écriture des commentaires dans la partie (`apply`) vient dans une tâche suivante.
+//! `apply` écrit la réponse validée dans la partie (règle L1 : rien n'est jamais retiré ni remplacé).
 //!
 //! Conventions, énoncées ici une fois et reprises dans chaque consigne (`prompts/`) :
 //! - ply : index dans la ligne principale. 0 = position de départ (jamais une cible de
@@ -23,10 +23,12 @@
 
 use std::fmt::Write as _;
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 use shakmaty::fen::Fen;
-use shakmaty::{CastlingMode, Chess};
+use shakmaty::san::SanPlus;
+use shakmaty::uci::UciMove;
+use shakmaty::{CastlingMode, Chess, EnPassantMode};
 
 use crate::i18n::Lang;
 use crate::parser::fields;
@@ -569,6 +571,292 @@ pub fn parse(v: &Value) -> Result<AiComments, String> {
     Ok(reply)
 }
 
+// --- Écriture dans la partie ---
+
+/// Ce que `apply` a écrit et ce qu'il a refusé.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Applied {
+    /// Textes écrits : l'introduction (si elle existe) et chaque commentaire retenu.
+    pub written: u32,
+    /// Commentaires refusés : ply hors partie, coup cité faux, texte vide, au-delà de `MAX_COMMENTS`.
+    pub dropped_comments: u32,
+    /// Commentaires refusés parce qu'ils portent sur la théorie connue (sauf coup jugé par le moteur).
+    pub dropped_theory: u32,
+    pub dropped_nags: u32,
+    /// Variantes refusées (le texte du commentaire est gardé).
+    pub dropped_variations: u32,
+    pub diagrams: u32,
+}
+
+/// Coupe `s` à `max` caractères au plus, à une frontière de mot.
+fn truncate_words(s: &str, max: usize) -> String {
+    let s = s.trim();
+    if s.chars().count() <= max {
+        return s.to_owned();
+    }
+    let cut: String = s.chars().take(max).collect();
+    let on_boundary = s.chars().nth(max).is_some_and(char::is_whitespace);
+    let kept = if on_boundary { cut.as_str() } else { cut.rfind(char::is_whitespace).map_or(cut.as_str(), |i| &cut[..i]) };
+    kept.trim_end().to_owned()
+}
+
+/// SAN sans les suffixes `+ # ! ?`.
+fn plain(san: &str) -> String {
+    san.chars().filter(|c| !"+#!?".contains(*c)).collect()
+}
+
+/// Forme d'un coup SAN (lettres anglaises, sans suffixes) : roque, ou pièce facultative, cases, promotion.
+fn san_shape(s: &str) -> bool {
+    if s == "O-O" || s == "O-O-O" {
+        return true;
+    }
+    let s = s.strip_prefix(['K', 'Q', 'R', 'B', 'N']).unwrap_or(s);
+    let s = match s.split_once('=') {
+        Some((a, "Q" | "R" | "B" | "N")) => a,
+        Some(_) => return false,
+        None => s,
+    };
+    let b = s.as_bytes();
+    (2..=5).contains(&b.len())
+        && b.iter().all(|c| matches!(c, b'a'..=b'h' | b'1'..=b'8' | b'x'))
+        && matches!(b[b.len() - 1], b'1'..=b'8')
+        && matches!(b[b.len() - 2], b'a'..=b'h')
+}
+
+/// Coups numérotés cités dans une prose : `23.Cf5`, `23...e5`, `23… e5`. Renvoie (numéro, Blancs, coup
+/// tel qu'écrit, sans `+ # ! ?`). Un mot qui n'a pas la forme d'un coup (`3.Cela`, `1.5`) n'est pas une citation.
+fn cited_moves(text: &str) -> Vec<(u32, bool, String)> {
+    let ch: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < ch.len() {
+        if !ch[i].is_ascii_digit() || (i > 0 && ch[i - 1].is_alphanumeric()) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < ch.len() && ch[i].is_ascii_digit() {
+            i += 1;
+        }
+        let number: u32 = ch[start..i].iter().collect::<String>().parse().unwrap_or(0);
+        let white = if ch[i..].starts_with(&['.', '.', '.']) {
+            i += 3;
+            false
+        } else if ch.get(i) == Some(&'…') {
+            i += 1;
+            false
+        } else if ch.get(i) == Some(&'.') {
+            i += 1;
+            true
+        } else {
+            continue;
+        };
+        while ch.get(i).is_some_and(|c| c.is_whitespace()) {
+            i += 1;
+        }
+        let tok_start = i;
+        while ch.get(i).is_some_and(|c| c.is_alphanumeric() || "=+#!?-".contains(*c)) {
+            i += 1;
+        }
+        let tok: String = ch[tok_start..i].iter().collect();
+        let tok = tok.trim_end_matches(['+', '#', '!', '?', '-']);
+        let tok = if tok.starts_with('0') { tok.replace('0', "O") } else { tok.to_owned() };
+        if !tok.is_empty() {
+            out.push((number, white, tok));
+        }
+    }
+    out
+}
+
+/// Lectures possibles d'un coup cité : lettres anglaises, ou françaises (R D T F C = K Q R B N), à
+/// l'initiale et après `=`. Seules celles qui ont la forme d'un coup sont gardées.
+fn readings(tok: &str) -> Vec<String> {
+    let fr: String = tok
+        .chars()
+        .enumerate()
+        .map(|(k, c)| {
+            if k == 0 || tok.chars().nth(k - 1) == Some('=') {
+                match c {
+                    'R' => 'K',
+                    'D' => 'Q',
+                    'T' => 'R',
+                    'F' => 'B',
+                    'C' => 'N',
+                    c => c,
+                }
+            } else {
+                c
+            }
+        })
+        .collect();
+    [tok.to_owned(), fr].into_iter().filter(|s| san_shape(s)).collect()
+}
+
+/// Variante du modèle jouée depuis la position avant `ply` : nœuds prêts à lier (sans parent), au plus
+/// `MAX_VARIATION_PLIES`. `None` si un coup est illégal ou si le premier est le coup joué.
+fn variation_moves(game: &Game, main: &[usize], ply: usize, sans: &[String]) -> Option<Vec<MoveNode>> {
+    let played = &game.nodes[main[ply]];
+    let mut pos = position_of(&game.nodes[main[ply - 1]].fen)?;
+    let (mut number, mut white) = (played.number, played.white);
+    let mut out: Vec<MoveNode> = Vec::new();
+    for s in sans.iter().take(MAX_VARIATION_PLIES) {
+        let mv = s.trim().trim_end_matches(['!', '?']).parse::<SanPlus>().ok()?.san.to_move(&pos).ok()?;
+        let uci = UciMove::from_move(mv, CastlingMode::Standard).to_string();
+        if out.is_empty() && uci == played.uci {
+            return None;
+        }
+        let san = SanPlus::from_move_and_play_unchecked(&mut pos, mv).to_string();
+        let fen = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
+        out.push(MoveNode { san, uci, fen, number, white, ..Default::default() });
+        if !white {
+            number += 1;
+        }
+        white = !white;
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Pas d'évaluation du point de vue des Blancs, après le coup : mat ±3 ; |cp| <= 35 : 0, <= 100 : ±1,
+/// <= 250 : ±2, au-delà ±3. Seuils choisis pour que `=` / `+=` / `+/-` / `+-` correspondent aux
+/// ordres de grandeur d'un commentateur (un tiers de pion = égalité, un pion = léger avantage, etc.).
+fn eval_step(p: &PositionReview) -> i8 {
+    if let Some(m) = p.mate {
+        return if m > 0 { 3 } else { -3 };
+    }
+    if let Some(cp) = p.cp {
+        let s = match cp.abs() {
+            0..=35 => 0,
+            36..=100 => 1,
+            101..=250 => 2,
+            _ => 3,
+        };
+        return if cp < 0 { -s } else { s };
+    }
+    if p.end == Some("mat") {
+        return if p.chances > 0.0 { 3 } else { -3 };
+    }
+    0
+}
+
+/// Pas d'un NAG de position : 10, 11, 12, 13 : 0 ; 14/15 : +1/-1 ; 16/17 : ±2 ; 18/19 : ±3.
+fn nag_step(nag: u8) -> Option<i8> {
+    Some(match nag {
+        10..=13 => 0,
+        14 => 1,
+        15 => -1,
+        16 => 2,
+        17 => -2,
+        18 => 3,
+        19 => -3,
+        _ => return None,
+    })
+}
+
+/// NAG de coup à écrire (ou `None` : refusé). Un coup qui a déjà un NAG 1-6 n'en reçoit pas ; `!`, `!!`,
+/// `!?` sont refusés sur un coup que le moteur a jugé (il est mauvais), `?`, `??` sur un coup qu'il n'a pas
+/// jugé ; `?!` sur une erreur ou une gaffe devient le NAG du moteur.
+fn move_nag(node: &MoveNode, judgment: Option<Judgment>, ai: u8) -> Option<u8> {
+    if !(1..=6).contains(&ai) || node.nags.iter().any(|n| (1..=6).contains(n)) {
+        return None;
+    }
+    match (ai, judgment) {
+        (1 | 3 | 5, Some(_)) | (2 | 4, None) => None,
+        (6, Some(j @ (Judgment::Mistake | Judgment::Blunder))) => Some(j.nag()),
+        _ => Some(ai),
+    }
+}
+
+/// Écrit la réponse du modèle dans la partie, en ne gardant que ce qui tient (voir les conventions en
+/// tête du module). Règle L1 : on n'enlève ni ne remplace jamais rien ; texte et introduction s'ajoutent
+/// à `comments_after`, la variante est un nouvel enfant après les existants, le NAG s'ajoute. `theory_plies`
+/// vient de `known_theory_plies`. Les commentaires sont traités dans l'ordre des plies.
+pub fn apply(game: &mut Game, review: &Review, theory_plies: usize, reply: &AiComments) -> Applied {
+    let mut out = Applied::default();
+    let main = main_line(game);
+    let known: Vec<(u32, bool, String)> =
+        main.iter().skip(1).map(|&n| (game.nodes[n].number, game.nodes[n].white, plain(&game.nodes[n].san))).collect();
+
+    if let Some(intro) = reply.intro.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        game.nodes[0].comments_after.push(truncate_words(intro, MAX_INTRO_CHARS));
+        out.written += 1;
+    }
+
+    let mut order: Vec<&AiComment> = reply.comments.iter().collect();
+    order.sort_by_key(|c| c.ply);
+    let mut kept = 0usize;
+    for c in order {
+        let ply = c.ply;
+        if ply == 0 || ply >= main.len() || c.text.trim().is_empty() {
+            out.dropped_comments += 1;
+            continue;
+        }
+        let judgment = review.positions.get(ply).and_then(|p| p.judgment);
+        if ply <= theory_plies && judgment.is_none() {
+            out.dropped_theory += 1;
+            continue;
+        }
+        // Variante : `Some(None)` = demandée mais refusée (illégale, coup joué, ou déjà une variante).
+        let parent = main[ply - 1];
+        let var = (!c.variation.is_empty()).then(|| {
+            variation_moves(game, &main, ply, &c.variation)
+                .filter(|v| !game.nodes[parent].children.iter().any(|&k| game.nodes[k as usize].uci == v[0].uci))
+        });
+        let mut cites = known.clone();
+        if let Some(Some(v)) = &var {
+            cites.extend(v.iter().map(|n| (n.number, n.white, plain(&n.san))));
+        }
+        let cited_ok = cited_moves(&c.text).into_iter().all(|(n, w, tok)| {
+            let r = readings(&tok);
+            r.is_empty() || cites.iter().any(|(kn, kw, ks)| *kn == n && *kw == w && r.contains(ks))
+        });
+        if !cited_ok || kept >= MAX_COMMENTS {
+            out.dropped_comments += 1;
+            continue;
+        }
+        kept += 1;
+        let node = main[ply];
+        game.nodes[node].comments_after.push(truncate_words(&c.text, MAX_TEXT_CHARS));
+        out.written += 1;
+
+        if c.diagram && (out.diagrams as usize) < MAX_DIAGRAMS && !clean_all(&game.nodes[node].comments_after).1 {
+            game.nodes[node].comments_after.push("[#]".to_owned());
+            out.diagrams += 1;
+        }
+        if let Some(ai) = c.nag_move {
+            match move_nag(&game.nodes[node], judgment, ai) {
+                Some(n) => game.nodes[node].nags.push(n),
+                None => out.dropped_nags += 1,
+            }
+        }
+        if let Some(ai) = c.nag_position {
+            let step = nag_step(ai);
+            let have = game.nodes[node].nags.iter().any(|n| (10..=19).contains(n));
+            let near = step.zip(review.positions.get(ply)).is_some_and(|(s, p)| (s - eval_step(p)).abs() <= 1);
+            if !have && near {
+                game.nodes[node].nags.push(ai);
+            } else {
+                out.dropped_nags += 1;
+            }
+        }
+        match var {
+            Some(Some(v)) => {
+                let mut prev = parent;
+                for mut n in v {
+                    n.parent = Some(prev as u32);
+                    let idx = game.nodes.len();
+                    game.nodes.push(n);
+                    game.nodes[prev].children.push(idx as u32);
+                    prev = idx;
+                }
+            }
+            Some(None) => out.dropped_variations += 1,
+            None => {}
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -898,5 +1186,303 @@ mod tests {
         assert_eq!(estimate_tokens("", "", 10), (0, 10));
         // Les caractères comptent, pas les octets : « é » vaut 1.
         assert_eq!(estimate_tokens("éééé", "", 1).0, 2);
+    }
+
+    // --- apply ---
+
+    fn ai(ply: usize, text: &str) -> AiComment {
+        AiComment { ply, text: text.to_owned(), ..Default::default() }
+    }
+
+    fn reply(comments: Vec<AiComment>) -> AiComments {
+        AiComments { intro: None, comments }
+    }
+
+    fn node_of(game: &Game, ply: usize) -> &MoveNode {
+        &game.nodes[main_line(game)[ply]]
+    }
+
+    #[test]
+    fn apply_ply_hors_partie() {
+        let (mut game, rv) = short();
+        let before = game.nodes.clone();
+        let r = apply(&mut game, &rv, 6, &reply(vec![ai(0, "Départ."), ai(57, "Trop loin."), ai(900, "Encore.")]));
+        assert_eq!((r.dropped_comments, r.written), (3, 0));
+        assert_eq!(game.nodes, before);
+    }
+
+    #[test]
+    fn apply_theorie_sauf_coup_juge() {
+        let (mut game, mut rv) = short();
+        let r = apply(&mut game, &rv, 6, &reply(vec![ai(3, "Théorie."), ai(6, "Schliemann."), ai(20, "Hors théorie.")]));
+        assert_eq!((r.dropped_theory, r.written, r.dropped_comments), (2, 1, 0));
+        // Un coup de la théorie jugé par le moteur reste commentable.
+        let (mut game, _) = short();
+        rv.positions[4].judgment = Some(Judgment::Blunder);
+        let r = apply(&mut game, &rv, 6, &reply(vec![ai(4, "Gaffe en théorie."), ai(5, "Théorie.")]));
+        assert_eq!((r.written, r.dropped_theory), (1, 1));
+    }
+
+    #[test]
+    fn apply_coups_cites() {
+        let (mut game, rv) = short();
+        let ok = [
+            "Après 9.Cg4 la dame est attaquée.",
+            "Le coup 9.Ng4 est une erreur.",
+            "Mieux vaut éviter 9...Dg6 ; 9… Dg6 aussi. Score 3.5 sur 9, et 3.Cela ne compte pas.",
+            "Le roque 6.O-O vient plus tard (6.0-0 aussi).",
+        ];
+        let r = apply(&mut game, &rv, 6, &reply(ok.iter().map(|t| ai(20, t)).collect()));
+        assert_eq!((r.written, r.dropped_comments), (4, 0));
+        // Mauvais coup, mauvais numéro, mauvaise couleur.
+        let (mut game, _) = short();
+        let bad = ["Plutôt 9.Cf5 !", "Plutôt 10.Cg4 !", "Plutôt 9...Cg4 !", "Il fallait 12...e5."];
+        let r = apply(&mut game, &rv, 6, &reply(bad.iter().map(|t| ai(20, t)).collect()));
+        assert_eq!((r.written, r.dropped_comments), (0, 4));
+        // Un coup de la variante gardée est une citation valide, sinon non.
+        let (mut game, _) = short();
+        let with = AiComment { variation: vec!["Qe6".into(), "Ne3".into()], ..ai(18, "Plutôt 9...Qe6 10.Ne3.") };
+        let without = ai(18, "Plutôt 9...Qe6 10.Ne3.");
+        let r = apply(&mut game, &rv, 6, &reply(vec![with]));
+        assert_eq!((r.written, r.dropped_comments), (1, 0));
+        let r = apply(&mut game, &rv, 6, &reply(vec![without]));
+        assert_eq!((r.written, r.dropped_comments), (0, 1));
+    }
+
+    #[test]
+    fn apply_variation() {
+        let (mut game, rv) = short();
+        let parent = main_line(&game)[17];
+        let before = game.nodes[parent].children.len();
+        // Légale : nouvel enfant après les existants (9...Qf5 existe déjà).
+        let v = |sans: &[&str]| AiComment { variation: sans.iter().map(|s| s.to_string()).collect(), ..ai(18, "Une autre dame.") };
+        let r = apply(&mut game, &rv, 6, &reply(vec![v(&["Qe6", "Ne3"])]));
+        assert_eq!((r.written, r.dropped_variations), (1, 0));
+        let kids = &game.nodes[parent].children;
+        assert_eq!(kids.len(), before + 1);
+        let first = &game.nodes[*kids.last().unwrap() as usize];
+        assert_eq!((first.san.as_str(), first.number, first.white, first.parent), ("Qe6", 9, false, Some(parent as u32)));
+        let second = &game.nodes[first.children[0] as usize];
+        assert_eq!((second.san.as_str(), second.number, second.white), ("Ne3", 10, true));
+        assert_eq!(game.nodes[kids[0] as usize].san, "Qg6", "la ligne principale ne change pas");
+        // Refusées, texte gardé : illégale, premier coup = coup joué, déjà une variante.
+        for bad in [&["Qe6", "Ka1"][..], &["Qg6", "Ne3"], &["Qf5"], &["n'importe quoi"]] {
+            let (mut game, _) = short();
+            let r = apply(&mut game, &rv, 6, &reply(vec![v(bad)]));
+            assert_eq!((r.written, r.dropped_variations), (1, 1), "{bad:?}");
+            assert_eq!(game.nodes[parent].children.len(), before);
+        }
+        // Tronquée à MAX_VARIATION_PLIES.
+        let (mut game, _) = short();
+        let pos = position_of(&game.nodes[parent].fen).unwrap();
+        let (mut p, mut line) = (pos.clone(), Vec::new());
+        for uci in pv_from(&pos, 12, &game.nodes[main_line(&game)[18]].uci) {
+            let mv = uci.parse::<UciMove>().unwrap().to_move(&p).unwrap();
+            line.push(SanPlus::from_move_and_play_unchecked(&mut p, mv).to_string());
+        }
+        let long = AiComment { variation: line, ..ai(18, "Longue.") };
+        let r = apply(&mut game, &rv, 6, &reply(vec![long]));
+        assert_eq!(r.dropped_variations, 0);
+        let (mut n, mut len) = (*game.nodes[parent].children.last().unwrap() as usize, 1);
+        while let Some(&c) = game.nodes[n].children.first() {
+            n = c as usize;
+            len += 1;
+        }
+        assert_eq!(len, MAX_VARIATION_PLIES);
+    }
+
+    #[test]
+    fn apply_nag_de_coup() {
+        let (mut game, rv) = short();
+        assert_eq!(rv.positions[17].judgment, Some(Judgment::Mistake));
+        assert_eq!(rv.positions[21].judgment, None);
+        let nag = |ply: usize, n: u8| AiComment { nag_move: Some(n), ..ai(ply, "Note.") };
+        let r = apply(
+            &mut game,
+            &rv,
+            0,
+            &reply(vec![
+                nag(6, 2),  // déjà un NAG 1-6 ($5)
+                nag(17, 1), // ! sur un coup jugé
+                nag(17, 5), // !? sur un coup jugé
+                nag(21, 2), // ? sur un coup non jugé
+                nag(21, 4),
+                nag(22, 1), // ! sur un coup non jugé : accepté
+            ]),
+        );
+        assert_eq!(r.dropped_nags, 5);
+        assert_eq!(node_of(&game, 22).nags, [1]);
+        assert_eq!(node_of(&game, 17).nags, Vec::<u8>::new());
+        // ?! sur une erreur : le NAG du moteur ; sur un coup non jugé : ?! tel quel ; ? sur un coup jugé : accepté.
+        let r = apply(&mut game, &rv, 6, &reply(vec![nag(17, 6), nag(23, 6)]));
+        assert_eq!(r.dropped_nags, 0);
+        assert_eq!(node_of(&game, 17).nags, [Judgment::Mistake.nag()]);
+        assert_eq!(node_of(&game, 23).nags, [6]);
+        let r = apply(&mut game, &rv, 6, &reply(vec![nag(45, 2)]));
+        assert_eq!(r.dropped_nags, 0);
+        assert_eq!(node_of(&game, 45).nags, [2]);
+        // Un second NAG de coup est refusé.
+        let r = apply(&mut game, &rv, 6, &reply(vec![nag(17, 4)]));
+        assert_eq!((r.dropped_nags, node_of(&game, 17).nags.len()), (1, 1));
+    }
+
+    #[test]
+    fn apply_nag_de_position() {
+        let (mut game, rv) = short();
+        let pos = |ply: usize, n: u8| AiComment { nag_position: Some(n), ..ai(ply, "Position.") };
+        // Ply 17 : -1,00 (pas -1). Ply 21 : +0,20 (pas 0).
+        let r = apply(&mut game, &rv, 6, &reply(vec![pos(17, 15), pos(17, 17), pos(17, 19), pos(21, 10), pos(21, 14), pos(21, 16), pos(21, 13)]));
+        // 15 (-1) ok, 17 (-2) ok (écart 1) mais ply a déjà un NAG 10-19 : refusé ; 19 refusé ;
+        // 10 ok ; 14, 16, 13 : déjà un NAG de position.
+        assert_eq!(r.dropped_nags, 5);
+        assert_eq!(node_of(&game, 17).nags, [15]);
+        assert_eq!(node_of(&game, 21).nags, [10]);
+        // Écart de plus d'un pas : refusé ; mat : ±3.
+        let (mut game, _) = short();
+        let r = apply(&mut game, &rv, 6, &reply(vec![pos(21, 16), pos(21, 19), pos(30, 18), pos(45, 19), pos(56, 19)]));
+        // 21 : 16 (+2 contre 0) refusé, 19 refusé ; 30 : -1,00 contre +3 refusé ; 45 : -6,00 donne -3, 19 ok ; 56 : mat -3, 19 ok.
+        assert_eq!(r.dropped_nags, 3);
+        assert_eq!(node_of(&game, 45).nags, [19]);
+        assert_eq!(node_of(&game, 56).nags, [19]);
+        // Un NAG 10-19 déjà présent (ply 15 : $14) refuse le nouveau.
+        let r = apply(&mut game, &rv, 6, &reply(vec![pos(15, 10)]));
+        assert_eq!((r.dropped_nags, node_of(&game, 15).nags.len()), (1, 1));
+    }
+
+    #[test]
+    fn apply_seuils_de_position() {
+        let at = |cp| PositionReview { cp: Some(cp), mate: None, end: None, chances: 0.0, depth: 1, best: None, judgment: None, accuracy: None, loss: None, comment: None, line: Vec::new() };
+        let steps: Vec<i8> = [0, 35, 36, 100, 101, 250, 251, -35, -100, -250, -900].iter().map(|&c| eval_step(&at(c))).collect();
+        assert_eq!(steps, [0, 0, 1, 1, 2, 2, 3, 0, -1, -2, -3]);
+        assert_eq!([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map(nag_step), [Some(0), Some(0), Some(0), Some(0), Some(1), Some(-1), Some(2), Some(-2), Some(3), Some(-3), None]);
+    }
+
+    #[test]
+    fn apply_diagrammes_et_plafonds() {
+        let (mut game, rv) = short();
+        let d = |ply: usize| AiComment { diagram: true, ..ai(ply, "Diagramme.") };
+        // Ply 19 est déjà marqué [#] ; au plus MAX_DIAGRAMS.
+        let r = apply(&mut game, &rv, 6, &reply(vec![d(19), d(20), d(21), d(22), d(23)]));
+        assert_eq!((r.written, r.diagrams), (5, MAX_DIAGRAMS as u32));
+        assert_eq!(node_of(&game, 19).comments_after.len(), 2, "pas de second [#]");
+        assert_eq!(node_of(&game, 20).comments_after, ["Diagramme.", "[#]"]);
+        assert_eq!(node_of(&game, 22).comments_after, ["Diagramme.", "[#]"]);
+        assert_eq!(node_of(&game, 23).comments_after, ["Diagramme."]);
+        // Plus de MAX_COMMENTS : les derniers (en ordre de ply) sont refusés. Les plies sont donnés en désordre.
+        let (mut game, _) = short();
+        let many: Vec<AiComment> = (20..20 + MAX_COMMENTS + 2).rev().map(|p| ai(p, "Un.")).collect();
+        let r = apply(&mut game, &rv, 6, &reply(many));
+        assert_eq!((r.written as usize, r.dropped_comments), (MAX_COMMENTS, 2));
+        assert_eq!(node_of(&game, 20 + MAX_COMMENTS - 1).comments_after, ["Un."]);
+        assert!(node_of(&game, 20 + MAX_COMMENTS).comments_after.is_empty());
+    }
+
+    #[test]
+    fn apply_troncature_aux_mots() {
+        let (mut game, rv) = short();
+        let words = "mot ".repeat(300);
+        let r = apply(&mut game, &rv, 6, &AiComments { intro: Some(words.clone()), comments: vec![ai(20, &words)] });
+        assert_eq!(r.written, 2);
+        let intro = &game.nodes[0].comments_after;
+        let text = &node_of(&game, 20).comments_after[0];
+        assert_eq!(intro.len(), 2, "l'introduction existante est gardée, la nouvelle ajoutée");
+        assert!(intro[1].chars().count() <= MAX_INTRO_CHARS && intro[1].ends_with("mot") && intro[1].chars().count() > MAX_INTRO_CHARS - 5);
+        assert!(text.chars().count() <= MAX_TEXT_CHARS && text.ends_with("mot") && text.chars().count() > MAX_TEXT_CHARS - 5);
+        assert_eq!(truncate_words("abcdefgh ijk", 10), "abcdefgh");
+        assert_eq!(truncate_words("abcdefgh ijk", 8), "abcdefgh");
+        assert_eq!(truncate_words("abcdefghijk", 5), "abcde");
+    }
+
+    /// Texte du PGN d'une partie : relit l'arbre dans `movetext`.
+    fn pgn_of(game: &Game) -> String {
+        use crate::parser::annot::AnnotWriter;
+        use crate::parser::movecode::encode_move;
+        let n = &game.nodes;
+        let code = |i: usize| {
+            let pos = position_from_fen(&n[n[i].parent.unwrap() as usize].fen).unwrap();
+            let mv = n[i].uci.parse::<UciMove>().unwrap().to_move(&pos).unwrap();
+            encode_move(&pos, &mv)
+        };
+        fn run(n: &[MoveNode], mut i: usize, top: bool, w: &mut AnnotWriter, codes: &mut Vec<u8>, code: &dyn Fn(usize) -> u8) {
+            loop {
+                if top {
+                    w.main_move();
+                    codes.push(code(i));
+                } else {
+                    w.var_move(code(i));
+                }
+                n[i].nags.iter().for_each(|&g| w.nag(g));
+                n[i].comments_after.iter().for_each(|c| w.comment(c));
+                let p = n[i].parent.unwrap() as usize;
+                if n[p].children[0] as usize == i {
+                    for &v in &n[p].children[1..] {
+                        w.var_start();
+                        n[v as usize].comments_before.iter().for_each(|c| w.comment(c));
+                        run(n, v as usize, false, w, codes, code);
+                        w.var_end();
+                    }
+                }
+                match n[i].children.first() {
+                    Some(&c) => i = c as usize,
+                    None => break,
+                }
+            }
+        }
+        let (mut w, mut codes) = (AnnotWriter::default(), Vec::new());
+        n[0].comments_after.iter().for_each(|c| w.comment(c));
+        run(n, n[0].children[0] as usize, true, &mut w, &mut codes, &code);
+        crate::parser::write::movetext(Chess::default(), &codes, &w.finish(), "*").unwrap()
+    }
+
+    fn snapshot(game: &Game) -> Vec<(String, Vec<String>, Vec<u8>, Vec<String>, usize)> {
+        let kids = |g: &Game, i: usize| g.nodes[i].children.len();
+        (0..game.nodes.len()).map(|i| (game.nodes[i].san.clone(), game.nodes[i].comments_before.clone(), game.nodes[i].nags.clone(), game.nodes[i].comments_after.clone(), kids(game, i))).collect()
+    }
+
+    #[test]
+    fn apply_l1_rien_ne_disparait_et_aller_retour_pgn() {
+        let (mut game, rv) = short();
+        let old = snapshot(&game);
+        let comments = vec![
+            AiComment { nag_move: Some(1), nag_position: Some(14), diagram: true, ..ai(6, "Schliemann.") }, // dans la théorie : refusé
+            AiComment { nag_move: Some(1), nag_position: Some(14), diagram: true, ..ai(15, "Prise du pion.") }, // ! sur 8.Nxe5 : NAG de position refusé ($14 déjà là)
+            AiComment { diagram: true, variation: vec!["Qe6".into(), "Ne3".into()], ..ai(18, "Autre dame, 9...Qe6 10.Ne3.") },
+            AiComment { nag_move: Some(1), diagram: true, ..ai(19, "Déjà marqué.") },
+            AiComment { nag_move: Some(6), nag_position: Some(15), ..ai(17, "Attaque la dame.") },
+            ai(12, "Le pion e4 est repris."),
+        ];
+        let r = apply(&mut game, &rv, 6, &AiComments { intro: Some("Une partie vive.".into()), comments });
+        assert_eq!((r.dropped_theory, r.written, r.diagrams, r.dropped_variations), (1, 6, 2, 0));
+        // L1 : chaque ancienne donnée est toujours là, à sa place, devant les ajouts.
+        let new = snapshot(&game);
+        assert!(new.len() > old.len());
+        for (i, o) in old.iter().enumerate() {
+            let n = &new[i];
+            assert_eq!(n.0, o.0);
+            assert_eq!(n.1, o.1, "commentaires avant du nœud {i}");
+            assert!(n.2.starts_with(&o.2), "NAG du nœud {i}");
+            assert!(n.3.starts_with(&o.3), "commentaires du nœud {i}");
+            assert!(n.4 >= o.4);
+        }
+        // Les anciens commentaires du nœud 0, du ply 12 et du ply 19 y sont toujours.
+        assert_eq!(game.nodes[0].comments_after[0], "Partie de la dernière ronde, jouée dans la salle du haut.");
+        assert!(node_of(&game, 12).comments_after[0].contains("Le pion e4 tombe."));
+        assert!(node_of(&game, 19).comments_after[0].starts_with("[#] La dame blanche"));
+        // Ply 15 : le NAG de position est refusé ($14 déjà là), le `!` d'un coup non jugé est ajouté après.
+        assert_eq!(node_of(&game, 15).nags, [14, 1]);
+        assert_eq!(node_of(&game, 6).nags, [5]);
+        // Aller-retour par `movetext` : tout ce qui a été écrit est relu.
+        let text = pgn_of(&game);
+        let back = game_of(&text);
+        // L'ordre des nœuds change à la relecture (parcours en profondeur) : on compare triés.
+        let sorted = |g: &Game| {
+            let mut v = snapshot(g);
+            v.sort();
+            v
+        };
+        assert_eq!(sorted(&back), sorted(&game));
+        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(flat.contains("Une partie vive.") && flat.contains("Attaque la dame.") && flat.contains("(9... Qe6 10. Ne3)"), "{text}");
+        assert_eq!(back.nodes[main_line(&back)[17]].nags, [Judgment::Mistake.nag(), 15]);
     }
 }

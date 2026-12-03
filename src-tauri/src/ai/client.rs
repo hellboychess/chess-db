@@ -92,7 +92,7 @@ impl Level {
 
     fn label(self, lang: Lang) -> &'static str {
         match (lang, self) {
-            (Lang::Fr, Level::Low) => "Bas",
+            (Lang::Fr, Level::Low) => "Faible",
             (Lang::Fr, Level::Medium) => "Moyen",
             (Lang::Fr, Level::High) => "Élevé",
             (Lang::En, Level::Low) => "Low",

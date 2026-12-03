@@ -147,6 +147,27 @@ raccourcis clavier de la fenêtre.
   Elo moyen, joueurs notables.
 - Nom de l'**ouverture** (classification lichess) en tête de la notation.
 
+## Imprimer en PDF
+
+- **Fenêtre Partie** : **Fichier › Imprimer…** crée un PDF de la partie telle qu'elle est à l'écran
+  (modifications non enregistrées comprises), l'enregistre à l'endroit choisi et l'ouvre.
+- **Fenêtre Base** : sélectionnez des parties, puis **Fichier › Imprimer les N parties…** ou
+  **clic droit sur une ligne › Imprimer les N parties…**. Une boîte demande le **titre** (obligatoire,
+  par défaut le nom de la base) et un **sous-titre** facultatif ; le PDF commence par une page de
+  titre, puis les parties se suivent.
+- **Mise en page de livre** : A4, texte en deux colonnes, police EB Garamond, figurines dans la
+  notation et les commentaires.
+- **Diagrammes** : pour une partie déjà analysée par le moteur, 4 à 7 diagrammes choisis
+  automatiquement (les erreurs et les plus gros changements d'évaluation d'abord, espacés d'au moins
+  quelques demi-coups) plus la position finale. Sans analyse enregistrée : les coups marqués, plus la
+  position finale.
+- **Marqueur « Diagramme »** : pour imposer un diagramme après un coup de la ligne principale, bouton
+  **Diagramme** de la barre des signes d'annotation, ou **clic droit sur le coup › Diagramme**. Une
+  petite icône d'échiquier apparaît dans la notation ; le marqueur est conservé dans la partie
+  (`[#]` dans le commentaire après le coup).
+- **Figurines** : la police **FigurineCB** est utilisée si elle est installée sur l'ordinateur et si sa
+  licence permet de l'incorporer dans un PDF ; sinon, la police fournie avec le programme.
+
 ## Moteurs et analyse
 
 - **Moteurs UCI** (Stockfish, Lc0…) : plusieurs moteurs, options réglables et

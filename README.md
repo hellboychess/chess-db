@@ -27,6 +27,7 @@ La variable d'environnement `CHESS_DB_DIR` permet d'en utiliser une autre (tests
   `extras.bin` (tags supplémentaires + annotations), `meta.sqlite` (noms, valeurs de tags, FEN).
   Une base au format 1 est mise de côté au démarrage (`…-format-1`) : il faut réimporter.
 - `commands.rs` — commandes Tauri.
+- `print/` — impression PDF : mise en page en livre (Typst, EB Garamond), choix des diagrammes, polices.
 
 ```bash
 cd src-tauri

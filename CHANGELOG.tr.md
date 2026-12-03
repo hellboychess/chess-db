@@ -3,6 +3,14 @@
 Windows için bir satranç partisi veritabanı programı; ChessBase ile lichess arasında bir yerde konumlanır.
 En yeni değişiklikler en üstte. Güncellemek için Chess DB'yi kapatın, ardından yeni kurulum programını çalıştırın: veritabanlarınız ve ayarlarınız korunur.
 
+## 3 Aralık 2026
+
+**PDF olarak yazdırmak**
+- Oyun penceresinde **Dosya › Yazdır…** (kaydedilmemiş değişiklikler dahil); Veritabanı penceresinde seçim için **Dosya** ya da **sağ tık**: başlık ve alt başlık, başlık sayfası, ardından oyunlar art arda.
+- İki sütunlu kitap düzeni (EB Garamond); motor analizine göre seçilen 4 ile 7 diyagram ve son konum.
+- Diyagram zorlamak için yeni **Diyagram** işareti (işaretler çubuğu, hamleye sağ tık).
+- FigurineCB yazı tipi kuruluysa ve gömülebiliyorsa figürinlerde kullanılır.
+
 ## 28 Kasım 2026
 
 **Chess DB'nin kendi simgesi**

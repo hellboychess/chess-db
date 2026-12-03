@@ -85,6 +85,15 @@ Programın üç tür penceresi vardır: **Ana sayfa** (veritabanlarınızın lis
 - **Açılış ağacı**: pozisyonda oynanan hamleler, oyun sayısı, skor, ortalama Elo ve dikkat çeken oyuncular.
 - Notasyonun başında **açılış** adı (lichess sınıflandırması).
 
+## PDF olarak yazdırmak
+
+- **Oyun penceresi**: **Dosya › Yazdır…** oyunu ekrandaki haliyle (kaydedilmemiş değişiklikler dahil) bir PDF'ye dönüştürür, seçtiğiniz yere kaydeder ve açar.
+- **Veritabanı penceresi**: oyunları seçin, sonra **Dosya › N oyunu yazdır…** ya da **bir satıra sağ tıklayıp › N oyunu yazdır…**. Bir kutu **başlık** (zorunlu, varsayılan veritabanının adı) ve isteğe bağlı bir **alt başlık** sorar; PDF bir başlık sayfasıyla başlar, ardından oyunlar art arda gelir.
+- **Kitap sayfa düzeni**: A4, iki sütun metin, EB Garamond yazı tipi, notasyonda ve yorumlarda figürinler.
+- **Diyagramlar**: motorla zaten analiz edilmiş bir oyunda, otomatik seçilen 4 ile 7 diyagram (önce hatalar ve değerlendirmedeki en büyük değişimler, aralarında en az birkaç yarım hamle olacak şekilde) ve son konum. Kayıtlı analiz yoksa: işaretlenmiş hamleler ve son konum.
+- **"Diyagram" işareti**: ana hattaki bir hamlenin ardından diyagram zorlamak için, açıklama işaretleri çubuğundaki **Diyagram** düğmesi ya da **hamleye sağ tıklayıp › Diyagram**. Notasyonda küçük bir tahta simgesi görünür; işaret oyunda saklanır (hamleden sonraki yorumda `[#]`).
+- **Figürinler**: **FigurineCB** yazı tipi bilgisayarda kuruluysa ve lisansı PDF'ye gömülmesine izin veriyorsa kullanılır; aksi halde programla gelen yazı tipi.
+
 ## Motorlar ve analiz
 
 - **UCI motorları** (Stockfish, Lc0…): birden çok motor, ayarlanabilir seçenekler; acemiler için açıklamalı.

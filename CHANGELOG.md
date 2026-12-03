@@ -5,6 +5,17 @@ Les nouveautés les plus récentes sont en haut. Pour mettre à jour, fermez Che
 puis lancez le nouveau programme d'installation : vos bases et vos réglages sont
 conservés.
 
+## 3 décembre 2026
+
+**Imprimer en PDF**
+- **Fichier › Imprimer…** dans la fenêtre Partie (modifications non enregistrées comprises) ;
+  dans la fenêtre Base, **Fichier** ou **clic droit** sur la sélection : titre et sous-titre, page de
+  titre, puis les parties à la suite.
+- Mise en page de livre en deux colonnes (EB Garamond), avec 4 à 7 diagrammes choisis d'après
+  l'analyse du moteur, plus la position finale.
+- Nouveau marqueur **Diagramme** (barre des signes, clic droit sur un coup) pour imposer un diagramme.
+- Figurines FigurineCB si la police est installée et incorporable.
+
 ## 28 novembre 2026
 
 **Une icône bien à Chess DB**

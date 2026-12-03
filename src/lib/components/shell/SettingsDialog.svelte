@@ -10,13 +10,17 @@
   import { fmt, locales, t, type Locale } from "$lib/i18n/index.svelte";
   import {
     boardColorNames,
+    COLUMN_CM,
     defaults,
+    diagramDefaultValue,
+    diagramWidthCm,
     FIGURINE_CB_FONT,
     MAX_HEUMAS_PLY,
     figurineCbInstalled,
     pieceSpeeds,
     settings,
     type BoardColors,
+    type DiagramMode,
     type SoundKind,
   } from "$lib/settings.svelte";
 
@@ -37,6 +41,19 @@
   // Curseur de vitesse : un cran par vitesse proposée.
   const speedIndex = $derived(Math.max(0, pieceSpeeds.findIndex((s) => s.ms === settings.pieceDuration)));
   const setSpeed = (i: number) => (settings.pieceDuration = pieceSpeeds[i]?.ms ?? defaults.pieceDuration);
+
+  // --- Impression : taille des diagrammes ---
+  const setDiagramMode = (mode: DiagramMode) => (settings.diagramSize = { mode, value: diagramDefaultValue[mode] });
+  // Une saisie vide ou invalide garde la valeur précédente.
+  const setDiagramValue = (value: number) => {
+    if (Number.isFinite(value) && value > 0) settings.diagramSize = { mode: settings.diagramSize.mode, value };
+  };
+  const diagramCm = $derived(diagramWidthCm(settings));
+  const diagramClamped = $derived.by(() => {
+    const { mode, value } = settings.diagramSize;
+    const raw = mode === "percent" ? (COLUMN_CM * value) / 100 : mode === "cm" ? value : (value * 2.54) / 96;
+    return mode !== "fit" && (raw > COLUMN_CM || raw < 1);
+  });
 
   // --- Sons des pièces ---
   let soundError = $state("");
@@ -266,6 +283,39 @@
         <p class="muted hint">{t("settings.bases.hint")}</p>
       </fieldset>
 
+      <fieldset>
+        <legend>{t("settings.print")}</legend>
+        <label class="row">
+          <span>{t("settings.print.diagram")}</span>
+          <select value={settings.diagramSize.mode} onchange={(e) => setDiagramMode(e.currentTarget.value as DiagramMode)}>
+            <option value="fit">{t("settings.print.fit")}</option>
+            <option value="percent">{t("settings.print.percent")}</option>
+            <option value="cm">{t("settings.print.cm")}</option>
+            <option value="px">{t("settings.print.px")}</option>
+          </select>
+        </label>
+        {#if settings.diagramSize.mode !== "fit"}
+          <div class="row">
+            <span></span>
+            <span class="speed">
+              <input
+                class="num"
+                type="number"
+                min="0.1"
+                step="any"
+                value={settings.diagramSize.value}
+                oninput={(e) => setDiagramValue(e.currentTarget.valueAsNumber)}
+                aria-label={t("settings.print.value")}
+              />
+              <span>{t(`settings.print.unit.${settings.diagramSize.mode}`)}</span>
+              {#if diagramCm !== undefined}
+                <span class="muted hint">{t(diagramClamped ? "settings.print.clamped" : "settings.print.computed", { cm: fmt(diagramCm, { maximumFractionDigits: 2 }) })}</span>
+              {/if}
+            </span>
+          </div>
+        {/if}
+      </fieldset>
+
       <p class="muted hint">{t("settings.boardSizeHint")}</p>
     </div>
 
@@ -399,6 +449,14 @@
     width: 9rem;
     margin: 0;
     accent-color: var(--accent-solid);
+  }
+  .speed input.num {
+    width: 5rem;
+    height: var(--control-h);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-input);
   }
   .speed-name {
     min-width: 5.5rem;

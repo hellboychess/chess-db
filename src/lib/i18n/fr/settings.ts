@@ -68,6 +68,18 @@ export const settings = {
   "settings.bases.referenceGame": "Base de la partie affichée",
   "settings.bases.hint":
     "À l'ouverture d'une base et après chaque import. L'index sert à la recherche de position et aux noms d'ouvertures ; il occupe environ 400 Mo par million de parties. Désactivé, il se construit à la première recherche de position ou depuis Fichier › Maintenance de la base. La base de référence alimente l'arbre d'ouvertures et la zone Référence de la fenêtre Partie.",
+  "settings.print": "Impression",
+  "settings.print.diagram": "Taille des diagrammes",
+  "settings.print.fit": "Ajuster à la colonne",
+  "settings.print.percent": "Pourcentage de la colonne",
+  "settings.print.cm": "Largeur fixe en cm",
+  "settings.print.px": "Largeur fixe en px",
+  "settings.print.unit.percent": "%",
+  "settings.print.unit.cm": "cm",
+  "settings.print.unit.px": "px",
+  "settings.print.value": "Valeur de la taille des diagrammes",
+  "settings.print.computed": "soit {cm} cm",
+  "settings.print.clamped": "limitée à la colonne, {cm} cm",
   "settings.boardSizeHint": "La taille de l'échiquier se règle en déplaçant les séparateurs entre les panneaux.",
   "settings.defaults": "Valeurs par défaut",
 

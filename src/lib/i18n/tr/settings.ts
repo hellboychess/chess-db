@@ -69,6 +69,18 @@ export const settings = {
   "settings.bases.referenceGame": "Gösterilen oyunun veritabanı",
   "settings.bases.hint":
     "Bir veritabanı açıldığında ve her içe aktarmadan sonra. Dizin, pozisyon arama ve açılış adları için kullanılır; milyon oyun başına yaklaşık 400 MB yer kaplar. Kapalıysa, ilk pozisyon aramasında veya Dosya › Bakım menüsünden oluşturulur. Referans veritabanı, açılış ağacını ve Oyun penceresindeki Referans panelini besler.",
+  "settings.print": "Yazdırma",
+  "settings.print.diagram": "Diyagram boyutu",
+  "settings.print.fit": "Sütuna sığdır",
+  "settings.print.percent": "Sütunun yüzdesi",
+  "settings.print.cm": "Sabit genişlik (cm)",
+  "settings.print.px": "Sabit genişlik (px)",
+  "settings.print.unit.percent": "%",
+  "settings.print.unit.cm": "cm",
+  "settings.print.unit.px": "px",
+  "settings.print.value": "Diyagram boyutu değeri",
+  "settings.print.computed": "yani {cm} cm",
+  "settings.print.clamped": "sütunla sınırlı, {cm} cm",
   "settings.boardSizeHint": "Satranç tahtasının boyutu, panellerin arasındaki ayırıcılar sürüklenerek ayarlanır.",
   "settings.defaults": "Varsayılan değerler",
 

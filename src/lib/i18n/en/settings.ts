@@ -70,6 +70,18 @@ export const settings = {
   "settings.bases.referenceGame": "Database of the displayed game",
   "settings.bases.hint":
     "When a database is opened and after each import. The index is used for position search and opening names; it takes about 400 MB per million games. When disabled, it is built on the first position search or from File › Database maintenance. The reference database feeds the opening tree and the Reference panel of the Game window.",
+  "settings.print": "Printing",
+  "settings.print.diagram": "Diagram size",
+  "settings.print.fit": "Fit to the column",
+  "settings.print.percent": "Percentage of the column",
+  "settings.print.cm": "Fixed width in cm",
+  "settings.print.px": "Fixed width in px",
+  "settings.print.unit.percent": "%",
+  "settings.print.unit.cm": "cm",
+  "settings.print.unit.px": "px",
+  "settings.print.value": "Diagram size value",
+  "settings.print.computed": "i.e. {cm} cm",
+  "settings.print.clamped": "limited to the column, {cm} cm",
   "settings.boardSizeHint": "Resize the board by dragging the splitters between the panels.",
   "settings.defaults": "Restore defaults",
 

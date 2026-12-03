@@ -352,17 +352,17 @@ export async function exportGames(
  * toute la base) ou un PGN donné (`pgn`, ex. la partie d'une fenêtre avec ses changements).
  */
 export async function printGames(
-  src: { base?: string; selection?: GameSelection | null; pgn?: string; game?: number; title?: string; subtitle?: string },
+  src: { base?: string; selection?: GameSelection | null; pgn?: string; game?: number; title?: string; subtitle?: string; diagramWidthCm?: number },
   path: string,
   onProgress: (p: IndexProgress) => void,
 ): Promise<ExportReport> {
-  const { base = null, selection = null, pgn = null, game = null, title = null, subtitle = null } = src;
+  const { base = null, selection = null, pgn = null, game = null, title = null, subtitle = null, diagramWidthCm = null } = src;
   if (!inTauri) return (await mock()).printGames(base ?? "", selection, pgn, path, onProgress);
   const stop = await on<IndexProgress>("print-progress", (p) => {
     if (!base || p.base === base) onProgress(p);
   });
   try {
-    return await invoke<ExportReport>("print_games", { base, selection, pgn, game, title, subtitle, path });
+    return await invoke<ExportReport>("print_games", { base, selection, pgn, game, title, subtitle, diagramWidthCm, path });
   } finally {
     stop();
   }

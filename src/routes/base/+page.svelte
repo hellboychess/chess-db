@@ -69,7 +69,7 @@
     printGames,
   } from "$lib/api";
   import { persistedLayout } from "$lib/layout.svelte";
-  import { rowHeight, settings } from "$lib/settings.svelte";
+  import { diagramWidthCm, rowHeight, settings } from "$lib/settings.svelte";
   import type {
     ClipboardSource,
     DatabaseInfo,
@@ -618,7 +618,7 @@
     task = t("dialogs.print.status");
     try {
       const r = await printGames(
-        { base, selection: printSel, title: printTitle.trim(), subtitle: printSubtitle.trim() || undefined },
+        { base, selection: printSel, title: printTitle.trim(), subtitle: printSubtitle.trim() || undefined, diagramWidthCm: diagramWidthCm(settings) },
         path,
         (p) => {
           if (!p.finished) task = t("dialogs.print.percent", { percent: pct(p) });

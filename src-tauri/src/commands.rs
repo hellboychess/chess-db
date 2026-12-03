@@ -1159,6 +1159,7 @@ fn print_core(
     mut make: impl FnMut(usize) -> CmdResult<crate::print::book::Book>,
     title: Option<&str>,
     subtitle: Option<&str>,
+    diagram_width_cm: Option<f32>,
     path: &str,
     emit: impl Fn(u64, u64, bool),
     pdf: impl FnOnce(&str) -> CmdResult<()>,
@@ -1174,10 +1175,10 @@ fn print_core(
         emit(i as u64 + 1, total, false);
     }
     if path.to_lowercase().ends_with(".docx") {
-        let bytes = crate::print::docx::books_docx(&books, title, subtitle, None)?;
+        let bytes = crate::print::docx::books_docx(&books, title, subtitle, diagram_width_cm)?;
         return std::fs::write(path, bytes).map_err(|e| e.to_string());
     }
-    let html = crate::print::html::books_html(&books, title, subtitle, None);
+    let html = crate::print::html::books_html(&books, title, subtitle, diagram_width_cm);
     pdf(&html)
 }
 
@@ -1196,6 +1197,7 @@ pub async fn print_games(
     game: Option<u64>,
     title: Option<String>,
     subtitle: Option<String>,
+    diagram_width_cm: Option<f32>,
     path: String,
 ) -> CmdResult<String> {
     let lang = i18n::ui();
@@ -1231,6 +1233,7 @@ pub async fn print_games(
                 },
                 title_ref,
                 sub_ref,
+                diagram_width_cm,
                 &path,
                 emit,
                 |html| crate::print::pdf::html_to_pdf(&printer, html, &path),
@@ -1252,6 +1255,7 @@ pub async fn print_games(
                 },
                 title_ref,
                 sub_ref,
+                diagram_width_cm,
                 &path,
                 emit,
                 |html| crate::print::pdf::html_to_pdf(&printer, html, &path),
@@ -2850,7 +2854,7 @@ mod tests {
     fn print_zero_games_is_error() {
         let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.run/1.1/t5/c3/none.pdf");
         let _ = std::fs::remove_file(&out);
-        let e = print_core(0, |_| unreachable!(), None, None, out.to_str().unwrap(), |_, _, _| {}, |_| Ok(())).unwrap_err();
+        let e = print_core(0, |_| unreachable!(), None, None, None, out.to_str().unwrap(), |_, _, _| {}, |_| Ok(())).unwrap_err();
         assert!(e.contains("printNoGames"), "{e}");
         assert!(!out.exists());
     }
@@ -2907,7 +2911,7 @@ mod tests {
             result: "*".into(),
             lang: i18n::Lang::Fr,
         };
-        print_core(1, |_| Ok(book.clone()), None, None, out.to_str().unwrap(), |_, _, _| {}, |_| Err("pdf".into())).unwrap();
+        print_core(1, |_| Ok(book.clone()), None, None, None, out.to_str().unwrap(), |_, _, _| {}, |_| Err("pdf".into())).unwrap();
         let bytes = std::fs::read(&out).unwrap();
         assert_eq!(&bytes[..2], b"PK");
         let _ = std::fs::remove_file(&out);
@@ -2944,6 +2948,7 @@ mod tests {
             },
             Some("Trois parties"),
             Some("Essai"),
+            None,
             out.to_str().unwrap(),
             |d, t, f| events.borrow_mut().push((d, t, f)),
             |html| {

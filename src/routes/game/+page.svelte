@@ -89,7 +89,7 @@
   import { GameSession, blankGame } from "$lib/game/session.svelte";
   import { persistedLayout } from "$lib/layout.svelte";
   import { Zones, zoneIds, zoneTitles, type Dock, type ZoneId } from "$lib/game/zones.svelte";
-  import { figurineStyle, MAX_ENGINE_LINES, settings } from "$lib/settings.svelte";
+  import { diagramWidthCm, figurineStyle, MAX_ENGINE_LINES, settings } from "$lib/settings.svelte";
   import type {
     AnalysisEvent,
     BaseSummary,
@@ -865,7 +865,12 @@
     if (!path) return;
     say(t("dialogs.print.status"));
     try {
-      await printGames(base && currentId !== null ? { pgn: gamePgn(game), base, game: currentId } : { pgn: gamePgn(game) }, path, () => {});
+      const width = diagramWidthCm(settings);
+      await printGames(
+        base && currentId !== null ? { pgn: gamePgn(game), base, game: currentId, diagramWidthCm: width } : { pgn: gamePgn(game), diagramWidthCm: width },
+        path,
+        () => {},
+      );
       say(t("dialogs.print.done", { count: 1, file: path.split(/[\\/]/).pop() ?? path }));
     } catch (e) {
       showError(t("dialogs.print.failed"), e);

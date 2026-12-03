@@ -43,6 +43,8 @@ export type Settings = {
   notation: NotationStyle;
   /** Figurines et signes de la notation : Unicode, ou la police FigurineCB de ChessBase. */
   figurines: FigurineStyle;
+  /** Impression : taille des diagrammes (ajustée à la colonne, ou pourcentage / cm / px de la colonne). */
+  diagramSize: DiagramSize;
   /** Construire l'index des positions sans demander (ouverture d'une base, import). */
   autoIndex: boolean;
   /** Fenêtre Base : ne pas montrer les parties supprimées. */
@@ -93,6 +95,23 @@ export type Settings = {
   reviewSpeed: Record<string, number>;
 };
 
+export type DiagramMode = "fit" | "percent" | "cm" | "px";
+export type DiagramSize = { mode: DiagramMode; value: number };
+
+/** Largeur de la colonne d'impression, en cm. */
+export const COLUMN_CM = 8.05;
+
+/** Valeur par défaut de chaque mode (percent : %, cm, px). */
+export const diagramDefaultValue: Record<DiagramMode, number> = { fit: 100, percent: 100, cm: COLUMN_CM, px: 304 };
+
+/** Largeur d'un diagramme imprimé en cm, bornée à [1, COLUMN_CM] ; `undefined` : toute la colonne. */
+export function diagramWidthCm(s: { diagramSize: DiagramSize }): number | undefined {
+  const { mode, value } = s.diagramSize;
+  if (mode === "fit") return undefined;
+  const cm = mode === "percent" ? (COLUMN_CM * value) / 100 : mode === "cm" ? value : (value * 2.54) / 96;
+  return Math.min(COLUMN_CM, Math.max(1, cm));
+}
+
 /** Sons des pièces : coup simple, prise. */
 export type SoundKind = "move" | "capture";
 
@@ -122,6 +141,7 @@ export const defaults: Settings = {
   variationMenu: true,
   notation: "columns",
   figurines: "unicode",
+  diagramSize: { mode: "fit", value: 100 },
   autoIndex: true,
   hideDeleted: false,
   referenceBase: "",
@@ -174,6 +194,13 @@ function loadSpeeds(v: unknown): Record<string, number> {
   return out;
 }
 
+function loadDiagramSize(v: unknown): DiagramSize {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const mode = oneOf(o.mode, ["fit", "percent", "cm", "px"] as const, defaults.diagramSize.mode);
+  const value = typeof o.value === "number" && Number.isFinite(o.value) && o.value > 0 ? o.value : diagramDefaultValue[mode];
+  return { mode, value };
+}
+
 function load(): Settings {
   let raw: Record<string, unknown> = {};
   let oldTheme: string | null = null;
@@ -199,6 +226,7 @@ function load(): Settings {
     variationMenu: typeof raw.variationMenu === "boolean" ? raw.variationMenu : defaults.variationMenu,
     notation: oneOf(raw.notation, ["columns", "inline"], defaults.notation),
     figurines: oneOf(raw.figurines, ["unicode", "figurinecb"], defaults.figurines),
+    diagramSize: loadDiagramSize(raw.diagramSize),
     autoIndex: typeof raw.autoIndex === "boolean" ? raw.autoIndex : defaults.autoIndex,
     hideDeleted: typeof raw.hideDeleted === "boolean" ? raw.hideDeleted : defaults.hideDeleted,
     referenceBase: typeof raw.referenceBase === "string" ? raw.referenceBase : defaults.referenceBase,

@@ -457,6 +457,12 @@ pub fn to_typst(book: &Book, figurinecb: bool) -> String {
         lit(&book.notes),
         lit(&book.intro),
     ));
+    items_typst(book, &mut o);
+    o
+}
+
+/// Les appels `#coups`, `#comm`, `#vari`, `#diag`, `#resultat` d'un livre.
+fn items_typst(book: &Book, o: &mut String) {
     for item in &book.items {
         match item {
             Item::Moves(ms) => {
@@ -474,7 +480,36 @@ pub fn to_typst(book: &Book, figurinecb: bool) -> String {
         }
     }
     o.push_str(&format!("#resultat({})\n", lit(&book.result)));
+}
+
+/// Source Typst de plusieurs parties : page de titre (`title`, `subtitle`), puis les parties à la suite,
+/// sans saut de page, chacune sous son en-tête.
+pub fn books_typst(books: &[Book], title: &str, subtitle: &str, figurinecb: bool) -> String {
+    let lang = match books.first().map(|b| b.lang).unwrap_or(Lang::En) {
+        Lang::Fr => "fr",
+        Lang::En => "en",
+        Lang::Tr => "tr",
+    };
+    let mut o = format!("#let figurinecb = {figurinecb}\n");
+    o.push_str(LAYOUT);
+    o.push_str(&format!(
+        "\n#show: livre.with(lang: {}, head: {}, title: {}, subtitle: {}, notes: \"\", intro: \"\")\n#pagebreak()\n",
+        lit(lang),
+        lit(title),
+        lit(title),
+        lit(subtitle),
+    ));
+    for b in books {
+        o.push_str(&format!("#entete({}, {}, {})\n", lit(&b.title), lit(&b.subtitle), lit(&b.notes)));
+        items_typst(b, &mut o);
+    }
     o
+}
+
+/// PDF de plusieurs parties en une seule compilation (voir `books_typst`).
+pub fn books_pdf(books: &[Book], title: &str, subtitle: &str) -> Result<Vec<u8>, String> {
+    let cb = !super::fonts::figurinecb_embeddable().is_empty();
+    super::compile_pdf(&books_typst(books, title, subtitle, cb))
 }
 
 /// PDF d'un livre (FigurineCB utilisée seulement si elle est installée et incorporable).

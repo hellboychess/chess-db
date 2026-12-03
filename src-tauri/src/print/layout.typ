@@ -81,6 +81,15 @@
 // Résultat : gras, grand.
 #let resultat(r) = block(above: 6pt, below: 6pt, text(size: 12pt, weight: "bold", r))
 
+// En-tête d'une partie dans un document de plusieurs parties (les parties se suivent sans saut de page).
+#let entete(title, subtitle, notes) = block(above: 14pt, below: 6pt, width: 100%, breakable: false, {
+  set par(justify: false)
+  text(size: 13pt, weight: "bold", title)
+  linebreak()
+  text(size: 10.5pt, subtitle)
+  if notes != "" { linebreak(); text(size: 9pt, style: "italic", notes) }
+})
+
 // Document : page de titre (sans en-tête) puis deux colonnes ; en-tête = numéro à gauche, titre courant au centre.
 #let livre(lang: "fr", head: "", title: "", subtitle: "", notes: "", intro: "", body) = {
   set page(

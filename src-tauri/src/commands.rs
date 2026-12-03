@@ -1149,6 +1149,109 @@ pub async fn get_player_report(state: State<'_, AppState>, base: String, id: Opt
     report.ok_or_else(|| crate::msg!("backend.cmd.playerNotFound", id = id))
 }
 
+pub const PRINT_PROGRESS_EVENT: &str = "print-progress";
+
+/// Cœur de `print_games` (sans AppHandle) : `count` livres fournis un à un par `make`, un seul
+/// PDF écrit dans `path` (une partie sans titre : la mise en page d'une partie ; sinon page de titre
+/// puis les parties à la suite). `emit(fait, total, fini)` suit l'avancement.
+fn print_core(
+    count: usize,
+    mut make: impl FnMut(usize) -> CmdResult<crate::print::book::Book>,
+    title: Option<&str>,
+    subtitle: Option<&str>,
+    path: &str,
+    emit: impl Fn(u64, u64, bool),
+) -> CmdResult<()> {
+    use crate::print::book;
+    let total = count as u64;
+    emit(0, total, false);
+    let mut books = Vec::with_capacity(count);
+    for i in 0..count {
+        books.push(make(i)?);
+        emit(i as u64 + 1, total, false);
+    }
+    let pdf = if books.len() == 1 && title.is_none() {
+        book::book_pdf(&books[0])
+    } else {
+        book::books_pdf(&books, title.unwrap_or(""), subtitle.unwrap_or(""))
+    }
+    .map_err(|e| crate::msg!("backend.cmd.gameError", game = count as u64, error = e))?;
+    std::fs::write(path, pdf).map_err(|e| crate::msg!("backend.cmd.writeFailed", path = path, error = e.to_string()))?;
+    emit(total, total, true);
+    Ok(())
+}
+
+/// Imprime des parties en PDF dans `path`, l'ouvre et renvoie son chemin. Source : `pgn` (texte
+/// collé) ou les parties choisies de `base` (`selection` absent : toute la base sans les parties
+/// supprimées). `title` : page de titre (avec `subtitle`) ; plusieurs parties en ont toujours une.
+/// Avancement : évènements `print-progress`.
+#[tauri::command]
+pub async fn print_games(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base: Option<String>,
+    selection: Option<GameSelection>,
+    pgn: Option<String>,
+    title: Option<String>,
+    subtitle: Option<String>,
+    path: String,
+) -> CmdResult<String> {
+    let lang = i18n::ui();
+    let open = match (&pgn, &base) {
+        (None, Some(b)) => Some(self::base(&state, b)?),
+        _ => None,
+    };
+    let label = base.clone().unwrap_or_default();
+    let shown = path.clone();
+    let emitter = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let emit = |done: u64, total: u64, finished: bool| {
+            let _ = emitter.emit(PRINT_PROGRESS_EVENT, IndexProgressEvent { base: label.clone(), done, total, finished });
+        };
+        let title_ref = title.as_deref();
+        let sub_ref = subtitle.as_deref();
+        if let Some(text) = &pgn {
+            let parsed = crate::parser::parse_all(text.as_bytes()).map_err(|e| crate::msg!("backend.cmd.gamesReadFailed", error = e.to_string()))?;
+            print_core(
+                parsed.len(),
+                |i| {
+                    let g = Game::from_parsed(&parsed[i]).map_err(|e| crate::msg!("backend.cmd.gameError", game = i as u64 + 1, error = e.to_string()))?;
+                    Ok(crate::print::book::from_game_with(&g, lang, &crate::print::diagrams::choose(&g, None)))
+                },
+                title_ref,
+                sub_ref,
+                &path,
+                emit,
+            )?;
+        } else {
+            let open = open.ok_or_else(|| crate::msg!("backend.cmd.gameNotFound").to_owned())?;
+            let ids = {
+                let db = lock_db(&open)?;
+                match &selection {
+                    Some(sel) => selection_ids(&open, &db, sel)?,
+                    None => db.records().filter(|(_, r)| r.flags & FLAG_DELETED == 0).map(|(id, _)| id as u64).collect(),
+                }
+            };
+            print_core(
+                ids.len(),
+                |i| {
+                    let db = lock_db(&open)?;
+                    crate::print::diagrams::book_for(&db, ids[i], lang).map_err(|e| crate::msg!("backend.cmd.gameError", game = ids[i] + 1, error = e))
+                },
+                title_ref,
+                sub_ref,
+                &path,
+                emit,
+            )?;
+        }
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    app.opener().open_path(shown.clone(), None::<&str>).map_err(|e| crate::msg!("backend.cmd.reportOpenFailed", path = shown.as_str(), error = e.to_string()))?;
+    Ok(shown)
+}
+
 /// Enregistre un rapport HTML dans `Documents/Chess DB/<folder>/<file_name>` (noms
 /// traduits par l'interface, caractères interdits retirés), l'ouvre dans le navigateur
 /// par défaut et renvoie son chemin.
@@ -2722,5 +2825,46 @@ mod tests {
         importer.join().unwrap();
         assert!(!base.importing.load(Ordering::Acquire));
         assert!(lock_db(&base).is_ok());
+    }
+
+    #[test]
+    fn print_three_games_of_copied_base() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.run/1.1/t5/c1");
+        let _ = std::fs::remove_dir_all(dir.join("base"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fixture = include_str!("print/testdata/fixture.pgn");
+        let short = "[Event \"E\"]
+[White \"A\"]
+[Black \"B\"]
+[Result \"1-0\"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 1-0
+
+";
+        let base = open_base(&dir.join("base"));
+        lock(&base.db).import_pgn(format!("{fixture}
+
+{short}{short}").as_bytes(), |_| {}).unwrap();
+        let ids: Vec<u64> = lock_db(&base).unwrap().records().map(|(id, _)| id as u64).take(3).collect();
+        assert_eq!(ids.len(), 3);
+        let out = dir.join("three.pdf");
+        let events = std::cell::RefCell::new(Vec::new());
+        print_core(
+            ids.len(),
+            |i| {
+                let db = lock_db(&base)?;
+                crate::print::diagrams::book_for(&db, ids[i], i18n::ui())
+            },
+            Some("Trois parties"),
+            Some("Essai"),
+            out.to_str().unwrap(),
+            |d, t, f| events.borrow_mut().push((d, t, f)),
+        )
+        .unwrap();
+        let pdf = std::fs::read(&out).unwrap();
+        assert!(pdf.starts_with(b"%PDF"));
+        assert_eq!(events.borrow().last(), Some(&(3, 3, true)));
+        drop(base);
+        let _ = std::fs::remove_dir_all(dir.join("base"));
     }
 }

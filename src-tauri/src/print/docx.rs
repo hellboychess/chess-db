@@ -66,7 +66,7 @@ fn faces() -> &'static [Face<'static>; 2] {
 
 fn font_for(c: char) -> &'static str {
     let f = faces();
-    if c.is_whitespace() || f[0].glyph_index(c).is_some() {
+    if c.is_whitespace() || c == '\u{2011}' || f[0].glyph_index(c).is_some() {
         EBG
     } else if f[1].glyph_index(c).is_some() {
         MATH
@@ -81,7 +81,9 @@ fn rfonts(name: &str) -> String {
 
 fn run(text: &str, font: &str) -> String {
     let rpr = if font == EBG { String::new() } else { format!("<w:rPr>{}</w:rPr>", rfonts(font)) };
-    format!("<w:r>{rpr}<w:t xml:space=\"preserve\">{}</w:t></w:r>", esc(text))
+    // U+2011 -> <w:noBreakHyphen/> : Word ne coupe ni 0-0 ni ½-½.
+    let t = esc(text).replace('\u{2011}', "</w:t><w:noBreakHyphen/><w:t xml:space=\"preserve\">");
+    format!("<w:r>{rpr}<w:t xml:space=\"preserve\">{t}</w:t></w:r>")
 }
 
 /// Texte en runs : un run par suite de caractères de même police.
@@ -90,7 +92,11 @@ fn text_runs(t: &str, nb: bool) -> String {
     let mut buf = String::new();
     let mut cur = EBG;
     for c in t.chars() {
-        let c = if nb && c == ' ' { '\u{a0}' } else { c };
+        let c = match c {
+            ' ' if nb => '\u{a0}',
+            '-' if nb => '\u{2011}',
+            c => c,
+        };
         let f = font_for(c);
         if f != cur && !buf.is_empty() {
             o.push_str(&run(&buf, cur));
@@ -189,14 +195,8 @@ fn items_xml(book: &Book, ctx: &mut Ctx, o: &mut String) {
                 let v: Vec<String> = ms
                     .iter()
                     .map(|m| {
-                        let mut segs = mv_segs(m);
-                        // Espace insécable entre le numéro et le coup : un coup ne se coupe jamais.
-                        if !m.num.is_empty() {
-                            if let Some(Seg::Text(t)) = segs.first_mut() {
-                                *t = t.replacen(&m.num, &format!("{}\u{a0}", m.num), 1);
-                            }
-                        }
-                        segs_runs(&segs, ctx.cb.as_deref(), true)
+                        // "1.d4" sans espace (comme le PDF) ; tirets insécables (0-0) dans text_runs.
+                        segs_runs(&mv_segs(m), ctx.cb.as_deref(), true)
                     })
                     .collect();
                 o.push_str(&para("Moves", "", "", &v.join(&sep())));
@@ -215,7 +215,7 @@ fn items_xml(book: &Book, ctx: &mut Ctx, o: &mut String) {
             }
         }
     }
-    o.push_str(&para("Res", "", "", &text_runs(&book.result.replace("1/2-1/2", "½-½"), false)));
+    o.push_str(&para("Res", "", "", &text_runs(&book.result.replace("1/2-1/2", "½-½"), true)));
 }
 
 /// Titre, filet double, sous-titre, notes ; `sect` ferme la section de la page de titre.
@@ -522,8 +522,8 @@ mod tests {
         assert!(doc.contains("w:cols w:num=\"2\""));
         assert!(doc.contains("w:w=\"11906\" w:h=\"16838\""));
         assert!(doc.contains("Titre &amp; &lt;co&gt;"));
-        assert!(doc.contains("½-½"));
-        assert!(doc.contains("1.\u{a0}"), "espace insécable après le numéro");
+        assert!(doc.contains("½</w:t><w:noBreakHyphen/>"));
+        assert!(!doc.contains("1.\u{a0}"), "pas d'espace après le numéro");
         let png = part(&parts, "word/media/image1.png");
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
         assert!(String::from_utf8_lossy(part(&parts, "word/footer1.xml")).contains("PAGE"));

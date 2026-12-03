@@ -10,3 +10,4 @@ C0007 | Tauri: new app icon not embedded in exe after tauri icon | tauri,icon,bu
 C0009 | FigurineCB family names in Typst (silent ¤/¥ fallback) | print,typst,fonts,figurinecb | 2026-12-03 | 1.1/T3 | T3 coder render
 gen1.1 | Generation 1.1 entries | see cookbook/gen1.1/INDEX.md
 C0008 | Edge/WebView2: hyphens:auto does not hyphenate French; use ragged right | print,css,webview2,edge,hyphenation | 2026-12-03 | 1.1/T10 | T10 Edge render
+C0010 | Embedding fonts in DOCX: static instances, distinct family | docx,fonts,word,libreoffice | 2026-12-03 | 1.1/T12 | T12 c1/c2 renders

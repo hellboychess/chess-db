@@ -42,6 +42,7 @@ zip = { version = "9.8.1", default-features = false, features = ["deflate"] }
 # Impression (livres) : lecture des polices (noms de famille, OS/2) et incorporation en data: URI ; polices dans src-tauri/fonts/.
 ttf-parser = "0.25"
 base64 = "0.22"
+resvg = { version = "0.50.0", default-features = false }
 
 # Supprimer une base = la mettre dans la corbeille de Windows.
 [target.'cfg(windows)'.dependencies]

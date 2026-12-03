@@ -373,15 +373,22 @@ export async function writePgnFile(path: string, pgn: string): Promise<void> {
   if (inTauri) return invoke("write_pgn_file", { path, pgn });
 }
 
-/** Choix du fichier à écrire (PGN, ou PDF avec `extension`) ; `null` si l'utilisateur annule. */
+/**
+ * Choix du fichier à écrire (PGN, ou PDF avec `extension`, qui propose aussi Word) ; `null` si l'utilisateur annule.
+ * Pour "pdf", une extension autre que .pdf/.docx est remplacée par .pdf.
+ */
 export async function pickSaveFile(title: string, defaultName: string, extension: "pgn" | "pdf" = "pgn"): Promise<string | null> {
   if (!inTauri) return (await mock()).pickSaveFile(defaultName);
   const { save } = await import("@tauri-apps/plugin-dialog");
-  const path = await save({
-    title,
-    defaultPath: defaultName,
-    filters: [{ name: t(extension === "pdf" ? "dialogs.print.filterPdf" : "menus.files.filterPgn"), extensions: [extension] }],
-  });
+  const filters =
+    extension === "pdf"
+      ? [
+          { name: t("dialogs.print.filterPdf"), extensions: ["pdf"] },
+          { name: t("dialogs.print.filterDocx"), extensions: ["docx"] },
+        ]
+      : [{ name: t("menus.files.filterPgn"), extensions: [extension] }];
+  const path = await save({ title, defaultPath: defaultName, filters });
+  if (path && extension === "pdf" && !/\.(pdf|docx)$/i.test(path)) return `${path}.pdf`;
   return path ?? null;
 }
 

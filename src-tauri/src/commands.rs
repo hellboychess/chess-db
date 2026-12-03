@@ -1152,7 +1152,7 @@ pub async fn get_player_report(state: State<'_, AppState>, base: String, id: Opt
 pub const PRINT_PROGRESS_EVENT: &str = "print-progress";
 
 /// Cœur de `print_games` (sans AppHandle) : `count` livres fournis un à un par `make`, un seul
-/// PDF écrit dans `path` (une partie sans titre : la mise en page d'une partie ; sinon page de titre
+/// PDF écrit dans `path` (un DOCX si `path` finit par `.docx`) (une partie sans titre : la mise en page d'une partie ; sinon page de titre
 /// puis les parties à la suite). `emit(fait, total, fini)` suit l'avancement.
 fn print_core(
     count: usize,
@@ -1173,8 +1173,11 @@ fn print_core(
         books.push(make(i)?);
         emit(i as u64 + 1, total, false);
     }
+    if path.to_lowercase().ends_with(".docx") {
+        let bytes = crate::print::docx::books_docx(&books, title, subtitle, None)?;
+        return std::fs::write(path, bytes).map_err(|e| e.to_string());
+    }
     let html = crate::print::html::books_html(&books, title, subtitle, None);
-    let _ = path;
     pdf(&html)
 }
 
@@ -2887,6 +2890,27 @@ mod tests {
         drop(db);
         drop(base);
         let _ = std::fs::remove_dir_all(dir.join("base"));
+    }
+
+    #[test]
+    fn print_core_writes_docx_for_docx_path() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.run/1.1/t12/c1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("core.DOCX");
+        let book = crate::print::book::Book {
+            title: "t".into(),
+            subtitle: "s".into(),
+            running_head: "h".into(),
+            notes: String::new(),
+            intro: String::new(),
+            items: vec![],
+            result: "*".into(),
+            lang: i18n::Lang::Fr,
+        };
+        print_core(1, |_| Ok(book.clone()), None, None, out.to_str().unwrap(), |_, _, _| {}, |_| Err("pdf".into())).unwrap();
+        let bytes = std::fs::read(&out).unwrap();
+        assert_eq!(&bytes[..2], b"PK");
+        let _ = std::fs::remove_file(&out);
     }
 
     #[test]

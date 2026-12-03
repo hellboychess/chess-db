@@ -237,6 +237,7 @@ export const dialogs = {
   "dialogs.print.title": "Print to PDF",
   "dialogs.print.saveTitle": "Print to PDF",
   "dialogs.print.filterPdf": "PDF documents",
+  "dialogs.print.filterDocx": "Word documents",
   "dialogs.print.docTitle": "Document title",
   "dialogs.print.docSubtitle": "Subtitle (optional)",
   "dialogs.print.titleRequired": "Give the document a title.",

@@ -236,6 +236,7 @@ export const dialogs = {
   "dialogs.print.title": "PDF olarak yazdır",
   "dialogs.print.saveTitle": "PDF olarak yazdır",
   "dialogs.print.filterPdf": "PDF belgeleri",
+  "dialogs.print.filterDocx": "Word belgeleri",
   "dialogs.print.docTitle": "Belge başlığı",
   "dialogs.print.docSubtitle": "Alt başlık (isteğe bağlı)",
   "dialogs.print.titleRequired": "Belgeye bir başlık verin.",

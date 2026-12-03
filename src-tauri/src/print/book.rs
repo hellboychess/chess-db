@@ -104,7 +104,7 @@ fn clean(raw: &str) -> (String, bool) {
 }
 
 /// Plusieurs commentaires d'un même nœud, nettoyés puis joints par une espace.
-fn clean_all(list: &[String]) -> (String, bool) {
+pub(super) fn clean_all(list: &[String]) -> (String, bool) {
     let mut texts = Vec::new();
     let mut diag = false;
     for c in list {
@@ -170,8 +170,42 @@ fn flush(items: &mut Vec<Item>, block: &mut Vec<Mv>) {
     }
 }
 
-/// Le livre d'une partie : ligne principale en blocs de coups, commentaires, variantes, diagrammes.
+/// Légende d'un diagramme : « Après 23.Cf5 » (coup noir : « 23...Cf5 »), lettres de pièces de la langue.
+fn caption(node: &MoveNode, lang: Lang) -> String {
+    let local: String = node
+        .san
+        .chars()
+        .map(|c| match (lang, c) {
+            (Lang::Fr, 'K') => 'R',
+            (Lang::Fr, 'Q') => 'D',
+            (Lang::Fr, 'R') => 'T',
+            (Lang::Fr, 'B') => 'F',
+            (Lang::Fr, 'N') => 'C',
+            (Lang::Tr, 'K') => 'Ş',
+            (Lang::Tr, 'Q') => 'V',
+            (Lang::Tr, 'R') => 'K',
+            (Lang::Tr, 'B') => 'F',
+            (Lang::Tr, 'N') => 'A',
+            (_, c) => c,
+        })
+        .collect();
+    let mv = if node.white { format!("{}.{local}", node.number) } else { format!("{}...{local}", node.number) };
+    match lang {
+        Lang::Fr => format!("Après {mv}"),
+        Lang::En => format!("After {mv}"),
+        // Turc : non relu par un locuteur natif.
+        Lang::Tr => format!("{mv} sonrası"),
+    }
+}
+
+/// Le livre d'une partie, avec les seuls diagrammes marqués `[#]`.
 pub fn from_game(g: &Game, lang: Lang) -> Book {
+    from_game_with(g, lang, &super::diagrams::marked(g))
+}
+
+/// Le livre d'une partie : ligne principale en blocs de coups, commentaires, variantes, et un diagramme
+/// après chaque nœud de la ligne principale présent dans `diagrams` (voir `diagrams::choose`).
+pub fn from_game_with(g: &Game, lang: Lang, diagrams: &std::collections::BTreeSet<usize>) -> Book {
     let n = &g.nodes;
     let h = &g.header;
     let mut items = Vec::new();
@@ -191,7 +225,8 @@ pub fn from_game(g: &Game, lang: Lang) -> Book {
             items.push(Item::Comment(before));
         }
         block.push(mv(node, block.is_empty()));
-        let (after, diag) = clean_all(&node.comments_after);
+        let (after, _) = clean_all(&node.comments_after);
+        let diag = diagrams.contains(&c);
         let alts = &n[cur].children[1..];
         if !after.is_empty() || !alts.is_empty() || diag {
             flush(&mut items, &mut block);
@@ -202,7 +237,7 @@ pub fn from_game(g: &Game, lang: Lang) -> Book {
                 items.push(Item::Variation(var_line(n, a as usize)));
             }
             if diag {
-                items.push(Item::Diagram { fen: node.fen.clone(), caption: String::new() });
+                items.push(Item::Diagram { fen: node.fen.clone(), caption: caption(node, lang) });
             }
         }
         cur = c;
@@ -507,7 +542,7 @@ mod tests {
         assert_eq!(moves(&b.items), ["M:1.e4", "C:Bon coup", "D", "M:1...e5"]);
         let Item::Diagram { fen, caption } = &b.items[2] else { panic!() };
         assert!(fen.starts_with("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b"));
-        assert!(caption.is_empty());
+        assert_eq!(caption, "After 1.e4");
         let (t, d) = clean("[#]");
         assert!(t.is_empty() && d);
     }

@@ -9,8 +9,9 @@ use typst::foundations::Bytes;
 use typst::layout::Abs;
 use typst::text::{Font, FontInstance, FontVariations};
 
-const SHIPPED: [&[u8]; 3] = [
+const SHIPPED: [&[u8]; 4] = [
     include_bytes!("../../fonts/EBGaramond.ttf"),
+    include_bytes!("../../fonts/EBGaramond-Italic.ttf"),
     include_bytes!("../../fonts/NotoSansMath-Regular.ttf"),
     include_bytes!("../../fonts/DejaVuSans.ttf"),
 ];
@@ -174,7 +175,7 @@ mod tests {
     #[test]
     fn notation_signs_have_glyphs() {
         let shipped = shipped();
-        assert_eq!(shipped.len(), 3, "trois polices embarquées attendues");
+        assert_eq!(shipped.len(), 4, "quatre polices embarquées attendues");
 
         // (clé, u, cb) : pièces, puis NAG de position / autres NAG retenus par les menus.
         let mut signs = sign_entries("const PIECES");

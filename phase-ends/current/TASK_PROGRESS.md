@@ -4,7 +4,7 @@
 - T14.c2 (developer fixes, binding): selection title = full-width block on top of page 1 (no separate title page; DOCX one-column section + continuous break); separator rule between games (40% column, 0.6 pt, keep-with-next; DOCX Sep style keepNext) — commit 6e5be97, log logs/T14.c2.md. Gates green: cargo test --lib 185 (3 ignored), npm check 0, check:i18n 0. Edge PDF pages 1-2 checked; sample .run/1.1/t14/c2/sel.pdf.
 ## Developer remarks (trial)
 - R1 (binding): diagrams only `[#]` + analysis picks; no final position, none without analysis; analysis pick on a marked move not doubled. Fixed T14.c3 467927f (diagrams.rs, docs fr/tr). Exe rebuilt 13:55, 19,064,320 B.
-- R2 (binding, supersedes R1): still ~10 diagrams for 4 marked (stored analysis picks). Pierre: no analysis diagrams at all. Print = `marked` only; `choose`/`review_matching` DISABLED (header in diagrams.rs). T14.c4. Exe rebuild owed (exe running).
+- R2 (binding, supersedes R1): still ~10 diagrams for 4 marked (stored analysis picks). Pierre: no analysis diagrams at all. Print = `marked` only; `choose`/`review_matching` DISABLED (header in diagrams.rs). T14.c4. Exe rebuilt 15:20, 19,049,472 B (same pre-existing lib warning).
 - R2 clarified (binding: → summary, for phase 1.3): printed diagrams = Pierre's `[#]` marks + later the AI-comments (1.3) diagrams, written as `[#]` in the game, never on a move already marked. Engine review adds none.
 ## Not done
 - Page 3 of sample PDF not looked at; DOCX title block + separator never rendered (owed in Word trial).

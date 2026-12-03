@@ -90,7 +90,7 @@ Approved: 2026-12-03   Planner: pa-planner   Plan-hash: 47192c5971c43ac4ccc807cc
   Research: R1.1-008 (settings, entry points, api.ts), R1.1-003 (entry points). Cookbook C0001, C0005. Note: coder: opus55.
 - T14 | done | title: user docs, exe rebuild and Pierre's second trial | review: yes | deps: T13 | files: FONCTIONNALITES.md, FONCTIONNALITES.tr.md, CHANGELOG.md, CHANGELOG.tr.md, README.md, LICENSES.md | done-when: docs describe printing to PDF and Word, the diagram size setting, the diagram marker and the engine Hash cap and error message (each promise checked in the code; T6's Typst wording gone); README names the print module and the WebView2 PDF path; LICENSES.md lists the new crates if it lists crates; `npx tauri build --no-bundle` rebuilt and the exe size recorded; Pierre has printed a game and a selection to PDF and to Word from the exe on a copy of a base, judged layout and diagrams, checked his engine with the old Hash, and checked in ChessBase that a game exported with a marker shows the diagram; his remarks listed in the summary (small fixes here, the rest to phase 1.4); Linux PDF backend recorded as future work
   Research: none (Pierre's trial is the input). Cookbook C0004, C0007. Note: the ChessBase check is carried over from T6: if no diagram shows, ask him to export a ChessBase game with a diagram so the real encoding can be read and T4 reopened.
-- T7 | title: phase cleanup | deps: T14 | done-when: what the project still needs from .run/1.1/ is in its proper place in the repo
+- T7 | done | title: phase cleanup | deps: T14 | done-when: what the project still needs from .run/1.1/ is in its proper place in the repo
   Note: includes the locked `.run/1.1/t5/c2/prof` Edge profile (delete once no Edge or vite process from T5 runs; check by pid, never `pkill -f` with a literal from the own command line).
 
 ## Risks
@@ -119,3 +119,4 @@ Approved: 2026-12-03   Planner: pa-planner   Plan-hash: 47192c5971c43ac4ccc807cc
 - 2026-12-03 claude: T13 Settings > Impression checked by Claude in vite-1421: percent 60 -> 'soit 4,83 cm'; cm 12 -> 'limitée à la colonne, 8,05 cm'
 - 2026-12-03 claude: T14 next -> done — Pierre's trial passed
 - 2026-12-03 claude: 2026-12-03 claude: T14 done; trial remarks: printed diagrams = [#] marks only (engine-review picks DISABLED); AI-comment diagrams (1.3) as [#], never doubling a mark
+- 2026-12-03 claude: T7 next -> done — scratch cleared; prof locked until reboot

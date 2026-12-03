@@ -77,7 +77,7 @@ New (to create; names may be adjusted by the expert, shapes may not lose fields 
   Research: R1.2-001 (SettingsDialog fieldsets, api.ts mock pattern, i18n layout); no report covers the component's layout: the expert decides it within Context.
 - T6 | done | title: user docs, exe rebuild and Pierre's trial of the AI providers | review: yes | deps: T5 | files: FONCTIONNALITES.md, FONCTIONNALITES.tr.md, CHANGELOG.md, CHANGELOG.tr.md, README.md, LICENSES.md | done-when: docs describe the AI section, the supported providers, where the key is kept (Windows Credential Manager, how to see or remove it there) and "Claude (abonnement)" (needs Claude Code installed and logged in, uses the subscription's limits, the app never sees the login), each promise checked in the code; README names the `ai` module, `ai.json`, the keyring store and the Claude Code runner; LICENSES.md lists keyring and its new crates if it lists crates; `npx tauri build --no-bundle` rebuilt (Chess DB closed first) and the exe size recorded; Pierre has, from the exe, added at least one API provider with his key and "Claude (abonnement)", fetched each model list, pressed "Tester" on each and read the answer (no console window appearing), and checked in Windows Credential Manager that the key is there and that no file under `%APPDATA%\com.chessdb.app` contains it; his remarks listed in the summary (small fixes here, the rest to phase 1.4)
   Research: R1.2-002 (shape of 1.1's trial task T14 and exe rebuild gotchas).
-- T7 | title: phase cleanup | deps: T6 | done-when: what the project still needs from .run/1.2/ is in its proper place in the repo
+- T7 | done | title: phase cleanup | deps: T6 | done-when: what the project still needs from .run/1.2/ is in its proper place in the repo
   Research: none needed (no report covers it).
 
 ## Risks
@@ -98,3 +98,4 @@ New (to create; names may be adjusted by the expert, shapes may not lose fields 
 - 2026-12-03 claude: T5 next -> done — built and preview-checked; tauri dev trial moved to T6
 - 2026-12-03 claude: T5: tauri dev trial (Tester on Claude (abonnement), API provider with bad/missing key error) moved to T6's exe trial; also unseen in preview: key save flow, model list display; nested scroll of the edit form left for Pierre's remarks
 - 2026-12-03 claude: T6 queued -> done — Pierre's trial: Claude (abonnement) ok, no console; API side tests only
+- 2026-12-03 claude: T7 next -> done — scratch cleared

@@ -2844,8 +2844,8 @@ mod tests {
 
     #[test]
     fn print_zero_games_is_error() {
-        let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.run/1.1/t5/c3/none.pdf");
-        let _ = std::fs::remove_file(&out);
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("none.pdf");
         let e = print_core(0, |_| unreachable!(), None, None, None, out.to_str().unwrap(), |_, _, _| {}, |_| Ok(())).unwrap_err();
         assert!(e.contains("printNoGames"), "{e}");
         assert!(!out.exists());
@@ -2854,9 +2854,8 @@ mod tests {
     #[test]
     fn pasted_pgn_uses_stored_review_only_when_moves_match() {
         use crate::review::{self, Eval, MainLine, RawPosition};
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.run/1.1/t5/c3");
-        let _ = std::fs::remove_dir_all(dir.join("base"));
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
         let pgn = "[White \"A\"]
 [Black \"B\"]
 
@@ -2893,8 +2892,8 @@ mod tests {
 
     #[test]
     fn print_core_writes_docx_for_docx_path() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.run/1.1/t12/c1");
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
         let out = dir.join("core.DOCX");
         let book = crate::print::book::Book {
             title: "t".into(),
@@ -2914,9 +2913,8 @@ mod tests {
 
     #[test]
     fn print_three_games_of_copied_base() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.run/1.1/t5/c1");
-        let _ = std::fs::remove_dir_all(dir.join("base"));
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
         let fixture = include_str!("print/testdata/fixture.pgn");
         let short = "[Event \"E\"]
 [White \"A\"]

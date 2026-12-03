@@ -62,6 +62,8 @@ import type {
   PositionTree,
   SavedGame,
   VerifyReport,
+  ModelInfo,
+  AiReply,
 } from "$lib/chess/types";
 import { gamePgn } from "$lib/chess/pgn";
 import { settings } from "$lib/settings.svelte";
@@ -84,6 +86,18 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
 }
 
 const mock = () => import("$lib/mock/database");
+
+// --- Fournisseurs d'IA ---
+
+export async function aiListModels(id: string): Promise<ModelInfo[]> {
+  if (inTauri) return invoke<ModelInfo[]>("ai_list_models", { id });
+  return (await mock()).aiListModels(id);
+}
+
+export async function aiTest(id: string): Promise<AiReply> {
+  if (inTauri) return invoke<AiReply>("ai_test", { id });
+  return (await mock()).aiTest(id);
+}
 
 // --- Bibliothèque ---
 

@@ -316,12 +316,26 @@ pub(crate) mod tests {
                 let Ok(mut stream) = stream else { break };
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut request = String::new();
+                let mut content_length = 0usize;
                 loop {
                     let mut line = String::new();
                     if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
                         break;
                     }
+                    if let Some((k, v)) = line.split_once(':') {
+                        if k.eq_ignore_ascii_case("content-length") {
+                            content_length = v.trim().parse().unwrap_or(0);
+                        }
+                    }
                     request.push_str(&line);
+                }
+                // Le corps (requêtes POST) est ajouté à la requête retenue, après une ligne vide.
+                if content_length > 0 {
+                    let mut body = vec![0u8; content_length];
+                    if std::io::Read::read_exact(&mut reader, &mut body).is_ok() {
+                        request.push_str("\r\n");
+                        request.push_str(&String::from_utf8_lossy(&body));
+                    }
                 }
                 seen2.lock().unwrap().push(request);
                 let (status, headers, body) = responses.next().unwrap_or((404, vec![], b"not found".to_vec()));

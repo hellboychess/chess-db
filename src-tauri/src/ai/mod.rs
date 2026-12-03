@@ -6,6 +6,10 @@
 //! Les modules du client HTTP, de Claude Code et de la liste des modèles viendront
 //! s'ajouter à côté de celui-ci.
 
+pub mod client;
+
+pub use client::{AiReply, ModelInfo, PriceSource};
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};

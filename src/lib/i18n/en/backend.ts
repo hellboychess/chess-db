@@ -24,6 +24,16 @@ export const backend = {
   "backend.ai.keyStore": "Credential manager unavailable: {error}",
   "backend.ai.unknown": "This provider is no longer in the AI provider list.",
   "backend.ai.emptyKey": "The API key is empty.",
+  "backend.ai.timeout": "The provider did not answer in time.",
+  "backend.ai.connect": "Cannot reach the provider: {error}",
+  "backend.ai.auth": "Key rejected by the provider (code {status}): {detail}",
+  "backend.ai.noModel": "Model not found at the provider: {detail}",
+  "backend.ai.rateLimit": "Too many requests or quota reached: {detail}",
+  "backend.ai.httpError": "Provider error (code {status}): {detail}",
+  "backend.ai.badReply": "Unreadable reply, not JSON: {text}",
+  "backend.ai.claudeCodeSoon": "Claude Code is not available yet.",
+  "backend.ai.noModelChosen": "No model is chosen for this provider.",
+  "backend.ai.noBaseUrl": "The provider address is empty.",
 
   // --- Bibliothèque des bases (library.rs) ---
   "backend.library.nameEmpty": "Give the database a name.",

@@ -50,6 +50,8 @@ import type {
   TournamentRow,
   TournamentSortKey,
   TournamentsPage,
+  ModelInfo,
+  AiReply,
 } from "$lib/chess/types";
 import demoGame from "$lib/chess/demo-game.json";
 import type { Locale } from "$lib/i18n/index.svelte";
@@ -1112,4 +1114,21 @@ export async function deleteBase(path: string): Promise<void> {
   const i = bases.findIndex((b) => b.path === path);
   if (i >= 0) bases.splice(i, 1);
   recent = recent.filter((p) => p !== path);
+}
+
+// --- Fournisseurs d'IA ---
+
+export async function aiListModels(_id: string): Promise<ModelInfo[]> {
+  await delay();
+  const none = { contextTokens: null, maxOutputTokens: null, priceInPerMtok: null, priceOutPerMtok: null };
+  return [
+    { id: "modele-a", displayName: "Modèle A", ...none, contextTokens: 200000, priceSource: { kind: "unknown" } },
+    { id: "modele-b", displayName: null, ...none, priceInPerMtok: 3, priceOutPerMtok: 15, priceSource: { kind: "provider" } },
+  ];
+}
+
+export async function aiTest(_id: string): Promise<AiReply> {
+  await delay();
+  const text = '{"reponse":"Bobby Fischer."}';
+  return { json: JSON.parse(text), text, model: "modele-a", inputTokens: 20, outputTokens: 8, ms: 420 };
 }

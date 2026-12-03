@@ -2161,6 +2161,30 @@ pub async fn ai_delete_key(state: State<'_, AppState>, id: String) -> CmdResult<
     state.ai.delete_key(&id)
 }
 
+/// Modèles proposés par le fournisseur `id`.
+#[tauri::command]
+pub async fn ai_list_models(state: State<'_, AppState>, id: String) -> CmdResult<Vec<crate::ai::ModelInfo>> {
+    let (p, key) = ai_provider(&state, &id)?;
+    tauri::async_runtime::spawn_blocking(move || crate::ai::client::list_models(&p, key.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Bouton Tester : une question courte au fournisseur `id`.
+#[tauri::command]
+pub async fn ai_test(state: State<'_, AppState>, id: String) -> CmdResult<crate::ai::AiReply> {
+    let (p, key) = ai_provider(&state, &id)?;
+    tauri::async_runtime::spawn_blocking(move || crate::ai::client::test(&p, key.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Le fournisseur `id` et sa clé (lue ici, jamais renvoyée à l'interface).
+fn ai_provider(state: &AppState, id: &str) -> CmdResult<(crate::ai::ProviderConfig, Option<String>)> {
+    let p = state.ai.get(id).ok_or_else(|| crate::msg!("backend.ai.unknown"))?;
+    Ok((p, state.ai.key(id)?))
+}
+
 /// Lance le programme `path` le temps de lire son nom et ses options.
 #[tauri::command]
 pub async fn probe_engine(path: String) -> CmdResult<EngineInfo> {

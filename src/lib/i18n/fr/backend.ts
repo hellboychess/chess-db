@@ -25,6 +25,16 @@ export const backend = {
   "backend.ai.keyStore": "Gestionnaire d'identifiants indisponible : {error}",
   "backend.ai.unknown": "Ce fournisseur n'est plus dans la liste des fournisseurs d'IA.",
   "backend.ai.emptyKey": "La clé d'API est vide.",
+  "backend.ai.timeout": "Le fournisseur n'a pas répondu à temps.",
+  "backend.ai.connect": "Impossible de joindre le fournisseur : {error}",
+  "backend.ai.auth": "Clé refusée par le fournisseur (code {status}) : {detail}",
+  "backend.ai.noModel": "Modèle introuvable chez le fournisseur : {detail}",
+  "backend.ai.rateLimit": "Trop de requêtes ou quota atteint : {detail}",
+  "backend.ai.httpError": "Erreur du fournisseur (code {status}) : {detail}",
+  "backend.ai.badReply": "Réponse illisible, ce n'est pas du JSON : {text}",
+  "backend.ai.claudeCodeSoon": "Claude Code n'est pas encore disponible.",
+  "backend.ai.noModelChosen": "Aucun modèle n'est choisi pour ce fournisseur.",
+  "backend.ai.noBaseUrl": "L'adresse du fournisseur est vide.",
 
   // --- Bibliothèque des bases (library.rs) ---
   "backend.library.nameEmpty": "Donnez un nom à la base.",

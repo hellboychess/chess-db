@@ -757,3 +757,26 @@ export type OnlinePlayerProfile = {
   /** Dernière partie déjà importée dans la base (ms). */
   lastImported: number | null;
 };
+
+// --- Fournisseurs d'IA (ai/client.rs) ---
+
+export type PriceSource = { kind: "provider" } | { kind: "table"; date: string } | { kind: "subscription" } | { kind: "unknown" };
+
+export type ModelInfo = {
+  id: string;
+  displayName: string | null;
+  contextTokens: number | null;
+  maxOutputTokens: number | null;
+  priceInPerMtok: number | null;
+  priceOutPerMtok: number | null;
+  priceSource: PriceSource;
+};
+
+export type AiReply = {
+  json: unknown;
+  text: string;
+  model: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  ms: number;
+};

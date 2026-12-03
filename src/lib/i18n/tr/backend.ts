@@ -24,6 +24,16 @@ export const backend = {
   "backend.ai.keyStore": "Kimlik bilgisi yöneticisi kullanılamıyor: {error}",
   "backend.ai.unknown": "Bu sağlayıcı artık yapay zekâ sağlayıcı listesinde değil.",
   "backend.ai.emptyKey": "API anahtarı boş.",
+  "backend.ai.timeout": "Sağlayıcı zamanında yanıt vermedi.",
+  "backend.ai.connect": "Sağlayıcıya ulaşılamıyor: {error}",
+  "backend.ai.auth": "Anahtar sağlayıcı tarafından reddedildi (kod {status}): {detail}",
+  "backend.ai.noModel": "Model sağlayıcıda bulunamadı: {detail}",
+  "backend.ai.rateLimit": "Çok fazla istek ya da kota doldu: {detail}",
+  "backend.ai.httpError": "Sağlayıcı hatası (kod {status}): {detail}",
+  "backend.ai.badReply": "Okunamayan yanıt, JSON değil: {text}",
+  "backend.ai.claudeCodeSoon": "Claude Code henüz kullanılamıyor.",
+  "backend.ai.noModelChosen": "Bu sağlayıcı için model seçilmedi.",
+  "backend.ai.noBaseUrl": "Sağlayıcı adresi boş.",
 
   // --- Bibliothèque des bases (library.rs) ---
   "backend.library.nameEmpty": "Veritabanına bir ad verin.",

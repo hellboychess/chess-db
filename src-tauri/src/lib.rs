@@ -211,6 +211,8 @@ pub fn run() {
             commands::ai_save_providers,
             commands::ai_set_key,
             commands::ai_delete_key,
+            commands::ai_list_models,
+            commands::ai_test,
             commands::probe_engine,
             commands::system_ram_mb,
             commands::engine_analyse,

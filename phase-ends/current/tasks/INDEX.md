@@ -4,3 +4,4 @@ T1 | done | embed Typst and compile a PDF in-process | - | tasks/T1.md | logs/T1
 T2 | done | print fonts, FigurineCB check and the glyph-coverage test | - | tasks/T2.md | logs/T2.md | R1.1-005,R1.1-003
 T3 | done | book layout: game to Typst source | - | tasks/T3.md | logs/T3.md | R1.1-001,R1.1-003
 T4 | done | diagrams: automatic choice and the manual "Diagramme" marker | - | tasks/T4.md | logs/T4.md | R1.1-002,R1.1-003,R1.1-004
+T5 | done | print command, dialog and entry points | - | tasks/T5.md | logs/T5.md | R1.1-002,R1.1-003

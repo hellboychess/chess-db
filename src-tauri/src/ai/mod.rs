@@ -7,6 +7,7 @@
 //! s'ajouter à côté de celui-ci.
 
 pub mod client;
+pub mod models;
 
 pub use client::{AiReply, ModelInfo, PriceSource};
 

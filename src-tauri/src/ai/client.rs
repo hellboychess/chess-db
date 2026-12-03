@@ -382,7 +382,7 @@ pub fn list_models(p: &ProviderConfig, key: Option<&str>) -> Result<Vec<ModelInf
         .filter_map(|m| {
             let id = m["id"].as_str()?.to_owned();
             let (price_in, price_out) = (per_mtok(m["pricing"].get("prompt")), per_mtok(m["pricing"].get("completion")));
-            Some(ModelInfo {
+            let mut info = ModelInfo {
                 id,
                 display_name: m["display_name"].as_str().or_else(|| m["name"].as_str()).map(str::to_owned),
                 context_tokens: tokens(m.get("max_input_tokens").or_else(|| m.get("context_length")).or_else(|| m.get("max_context_length"))),
@@ -390,7 +390,9 @@ pub fn list_models(p: &ProviderConfig, key: Option<&str>) -> Result<Vec<ModelInf
                 price_in_per_mtok: price_in,
                 price_out_per_mtok: price_out,
                 price_source: if price_in.is_some() || price_out.is_some() { PriceSource::Provider } else { PriceSource::Unknown },
-            })
+            };
+            super::models::enrich(&mut info);
+            Some(info)
         })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -530,14 +532,23 @@ mod tests {
 
     #[test]
     fn liste_anthropic() {
-        let body = r#"{"data":[{"id":"claude-b","display_name":"Claude B","max_input_tokens":200000,"max_tokens":64000},{"id":"claude-a"}]}"#;
+        let body = r#"{"data":[{"id":"claude-b","display_name":"Claude B","max_input_tokens":200000,"max_tokens":64000},{"id":"claude-a"},{"id":"claude-sonnet-4-6-20260101","max_input_tokens":200000}]}"#;
         let (addr, seen) = serve(vec![ok(body)]);
         let l = list_models(&cfg(ProviderKind::Anthropic, &addr), Some("k1")).unwrap();
-        assert_eq!(l.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["claude-a", "claude-b"]);
+        assert_eq!(l.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["claude-a", "claude-b", "claude-sonnet-4-6-20260101"]);
         assert_eq!((l[1].display_name.as_deref(), l[1].context_tokens, l[1].max_output_tokens), (Some("Claude B"), Some(200000), Some(64000)));
         assert_eq!(l[1].price_source, PriceSource::Unknown);
+        assert_eq!((l[2].context_tokens, l[2].max_output_tokens, l[2].price_in_per_mtok), (Some(200000), Some(128000), Some(3.0)));
+        assert_eq!(l[2].price_source, PriceSource::Table { date: "2026-12-03".into() });
         let head = head_of(&seen, 0);
         assert!(head.starts_with("get /v1/models") && head.contains("x-api-key: k1") && head.contains("anthropic-version"));
+    }
+
+    #[test]
+    fn liste_mistral_sans_prix() {
+        let (addr, _) = serve(vec![ok(r#"{"data":[{"id":"mistral-large-latest","max_context_length":131072}]}"#)]);
+        let l = list_models(&cfg(ProviderKind::OpenAiCompatible, &addr), Some("k")).unwrap();
+        assert_eq!((l[0].context_tokens, l[0].price_source.clone(), l[0].price_in_per_mtok), (Some(131072), PriceSource::Unknown, None));
     }
 
     #[test]

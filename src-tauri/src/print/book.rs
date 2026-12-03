@@ -583,7 +583,7 @@ mod tests {
     fn fixture_game_makes_a_pdf() {
         let pgn = include_str!("testdata/fixture.pgn");
         let g = game(pgn);
-        let b = from_game(&g, Lang::Fr);
+        let b = from_game_with(&g, Lang::Fr, &crate::print::diagrams::choose(&g, None));
         assert!(b.items.iter().any(|i| matches!(i, Item::Diagram { .. })));
         let nested = b.items.iter().any(|i| match i {
             Item::Variation(v) => v.contains(&VarTok::Open),

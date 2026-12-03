@@ -32,18 +32,13 @@ pub fn marked(g: &Game) -> BTreeSet<usize> {
         .collect()
 }
 
-/// Vrai si la partie porte un commentaire, un signe ou une variante.
-fn annotated(g: &Game) -> bool {
-    g.nodes.iter().any(|n| !n.comments_before.is_empty() || !n.comments_after.is_empty() || !n.nags.is_empty() || n.children.len() > 1)
-}
-
 /// Les nœuds à illustrer. `review[i]` est la position après `i` demi-coups.
 pub fn choose(g: &Game, review: Option<&[PositionReview]>) -> BTreeSet<usize> {
     let line = main_nodes(g);
     let mut set = marked(g);
     let last = line.len() - 1;
     let Some(rv) = review else {
-        if last > 0 && annotated(g) {
+        if last > 0 {
             set.insert(line[last]);
         }
         return set;
@@ -162,14 +157,14 @@ mod tests {
         assert_eq!(b.items.iter().filter(|i| matches!(i, Item::Diagram { .. })).count(), set.len());
         let Some(Item::Diagram { caption, .. }) = b.items.iter().find(|i| matches!(i, Item::Diagram { .. })) else { panic!() };
         assert_eq!(caption, "Après 1.e4");
-        // sans analyse : le coup marqué et la position finale (la partie est annotée)
+        // sans analyse : le coup marqué et la position finale
         assert_eq!(plies_of(&g, &choose(&g, None)), [1, last]);
     }
 
     #[test]
-    fn no_review_plain_game_only_marked() {
+    fn no_review_gets_marked_and_final() {
         let g = game("1. e4 e5 2. Nf3 Nc6 *");
-        assert!(choose(&g, None).is_empty());
+        assert_eq!(plies_of(&g, &choose(&g, None)), [4]);
         let g = game("1. e4 e5 2. Nf3 {[#]} Nc6 *");
         assert_eq!(plies_of(&g, &choose(&g, None)), [3, 4]);
         let g = game("1. e4 e5 2. Nf3 {bon} Nc6 *");

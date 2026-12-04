@@ -1,5 +1,5 @@
-//! Rendu DOCX d'un ou de plusieurs livres : la même mise en page que `html.rs` (A4, EB Garamond 10,5 pt,
-//! deux colonnes, coups groupés en gras, commentaires en alinéa, variantes en retrait), en OOXML écrit à la
+//! Rendu DOCX d'un ou de plusieurs livres : la même mise en page que `html.rs` (A4, EB Garamond 11 pt,
+//! deux colonnes, texte justifié sans alinéa, coups en gras sans empattement, en-tête de partie), en OOXML écrit à la
 //! main dans le crate `zip`. Diagrammes : SVG -> PNG 300 dpi (resvg, sans texte). Polices incorporées
 //! (.odttf : les 32 premiers octets du fichier XORés avec la clé GUID lue de droite à gauche).
 
@@ -36,6 +36,9 @@ const EBG: &str = "EB Garamond Print";
 const EBG_REGULAR: &[u8] = include_bytes!("../../fonts/EBGaramondPrint-Regular.ttf");
 const EBG_ITALIC: &[u8] = include_bytes!("../../fonts/EBGaramondPrint-Italic.ttf");
 const EBG_BOLD: &[u8] = include_bytes!("../../fonts/EBGaramondPrint-Bold.ttf");
+/// Sans empattement des coups et des en-têtes (Libre Franklin, instances statiques incorporées).
+const SANS: &str = "Franklin Print";
+const SANS_BOOK: &str = SANS;
 const MATH: &str = "Noto Sans Math";
 const DEJAVU: &str = "DejaVu Sans";
 
@@ -144,13 +147,13 @@ fn para(style: &str, spacing: &str, sect: &str, content: &str) -> String {
     format!("<w:p><w:pPr><w:pStyle w:val=\"{style}\"/>{spacing}{sect}</w:pPr>{content}</w:p>")
 }
 
-/// Propriétés de section : A4, marges 2,3 / 2,4 / 2 cm (twips = cm * 567), `cols` colonnes.
+/// Propriétés de section : A4, marges 2 / 2,4 / 1,9 cm (twips = cm * 567), `cols` colonnes.
 fn sect_pr(kind: &str, cols: u8, hf: bool) -> String {
     let refs = if hf { "<w:headerReference w:type=\"default\" r:id=\"rIdHdr\"/><w:footerReference w:type=\"default\" r:id=\"rIdFtr\"/>" } else { "" };
-    let c = if cols == 2 { "<w:cols w:num=\"2\" w:space=\"510\"/>".to_owned() } else { "<w:cols w:space=\"708\"/>".to_owned() };
+    let c = if cols == 2 { "<w:cols w:num=\"2\" w:space=\"357\"/>".to_owned() } else { "<w:cols w:space=\"708\"/>".to_owned() };
     format!(
         "<w:sectPr>{refs}<w:type w:val=\"{kind}\"/><w:pgSz w:w=\"11906\" w:h=\"16838\"/>\
-         <w:pgMar w:top=\"1304\" w:right=\"1134\" w:bottom=\"1361\" w:left=\"1134\" w:header=\"737\" w:footer=\"737\" w:gutter=\"0\"/>{c}</w:sectPr>"
+         <w:pgMar w:top=\"1134\" w:right=\"1077\" w:bottom=\"1361\" w:left=\"1077\" w:header=\"737\" w:footer=\"737\" w:gutter=\"0\"/>{c}</w:sectPr>"
     )
 }
 
@@ -207,7 +210,8 @@ fn items_xml(book: &Book, ctx: &mut Ctx, o: &mut String) {
             }
             Item::Comment(c) => o.push_str(&para("Comm", "", "", &segs_runs(&comment_segs(c, book.lang), ctx.cb.as_deref(), false))),
             Item::Variation(toks) => {
-                let v: Vec<String> = var_items(toks, book.lang).iter().map(|s| segs_runs(s, ctx.cb.as_deref(), false)).collect();
+                // coup = numéro, coup et signes insécables (0-0 compris) ; commentaire = texte ordinaire
+                let v: Vec<String> = var_items(toks, book.lang).iter().map(|(is_move, s)| segs_runs(s, ctx.cb.as_deref(), *is_move)).collect();
                 o.push_str(&para("Var", "", "", &v.join(&sep())));
             }
             Item::Diagram { fen, caption } => {
@@ -220,6 +224,28 @@ fn items_xml(book: &Book, ctx: &mut Ctx, o: &mut String) {
         }
     }
     o.push_str(&para("Res", "", "", &text_runs(&book.result.replace("1/2-1/2", "½-½"), true)));
+}
+
+/// En-tête d'une partie : « Partie n » (sélection), Blanc et Noir en gras avec leur Elo, lieu et date, ouverture en italique.
+fn game_header(b: &Book, number: Option<usize>, o: &mut String) {
+    if let Some(n) = number {
+        let word = match b.lang {
+            Lang::Fr => "Partie",
+            Lang::En => "Game",
+            Lang::Tr => "Oyun",
+        };
+        o.push_str(&para("GhG", "", "", &text_runs(&format!("{word} {n}"), false)));
+    }
+    if !b.white.is_empty() || !b.black.is_empty() {
+        o.push_str(&para("GhP", "", "", &text_runs(&b.white, false)));
+        o.push_str(&para("GhP", "", "", &text_runs(&b.black, false)));
+    }
+    if !b.subtitle.is_empty() {
+        o.push_str(&para("GhS", "", "", &text_runs(&b.subtitle, false)));
+    }
+    if !b.opening.is_empty() {
+        o.push_str(&para("GhO", "", "", &text_runs(&b.opening, false)));
+    }
 }
 
 /// Titre, filet double, sous-titre, notes ; `sect` ferme la section du bloc de titre.
@@ -248,17 +274,18 @@ fn spacing(before: u32, after: u32, line: u32) -> String {
 
 fn styles_xml(lang: &str) -> String {
     let mut o = format!(
-        "{DECL}<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr>{}<w:sz w:val=\"21\"/><w:szCs w:val=\"21\"/><w:lang w:val=\"{lang}\" w:eastAsia=\"{lang}\" w:bidi=\"ar-SA\"/></w:rPr></w:rPrDefault>\
-         <w:pPrDefault><w:pPr><w:spacing w:after=\"0\" w:line=\"262\" w:lineRule=\"exact\"/></w:pPr></w:pPrDefault></w:docDefaults>\
-         <w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/><w:pPr><w:jc w:val=\"left\"/></w:pPr></w:style>",
+        "{DECL}<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr>{}<w:sz w:val=\"22\"/><w:szCs w:val=\"22\"/><w:lang w:val=\"{lang}\" w:eastAsia=\"{lang}\" w:bidi=\"ar-SA\"/></w:rPr></w:rPrDefault>\
+         <w:pPrDefault><w:pPr><w:spacing w:after=\"0\" w:line=\"288\" w:lineRule=\"exact\"/></w:pPr></w:pPrDefault></w:docDefaults>\
+         <w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/><w:pPr><w:jc w:val=\"both\"/></w:pPr></w:style>",
         rfonts(EBG)
     );
     let bold = "<w:b/><w:bCs/>";
-    o.push_str(&style("Moves", "Moves", &format!("{}<w:jc w:val=\"both\"/>", spacing(120, 120, 290)), &format!("{bold}<w:sz w:val=\"23\"/><w:szCs w:val=\"23\"/>")));
-    o.push_str(&style("Comm", "Comment", "<w:ind w:firstLine=\"252\"/><w:jc w:val=\"left\"/>", ""));
-    o.push_str(&style("Var", "Variation", &format!("{}<w:ind w:left=\"252\"/><w:jc w:val=\"left\"/>", spacing(40, 0, 262)), ""));
+    let sans = |f: &str| rfonts(f);
+    o.push_str(&style("Moves", "Moves", &format!("{}<w:jc w:val=\"both\"/>", spacing(60, 60, 310)), &format!("{}{bold}", sans(SANS))));
+    o.push_str(&style("Comm", "Comment", "<w:jc w:val=\"both\"/>", ""));
+    o.push_str(&style("Var", "Variation", "<w:jc w:val=\"both\"/>", ""));
     o.push_str(&style("Diag", "Diagram", &format!("<w:keepNext/>{}<w:jc w:val=\"center\"/>", "<w:spacing w:before=\"120\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/>"), ""));
-    o.push_str(&style("Cap", "Caption", &format!("{}<w:jc w:val=\"center\"/>", spacing(80, 120, 220)), "<w:i/><w:iCs/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>"));
+    o.push_str(&style("Cap", "Caption", &format!("{}<w:jc w:val=\"center\"/>", spacing(40, 160, 240)), &format!("{}<w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/>", sans(SANS_BOOK))));
     o.push_str(&style("Ttl", "Book title", &format!("{}<w:jc w:val=\"center\"/>", spacing(0, 0, 480)), &format!("{bold}<w:sz w:val=\"40\"/><w:szCs w:val=\"40\"/>")));
     o.push_str(&style(
         "Rule",
@@ -270,12 +297,15 @@ fn styles_xml(lang: &str) -> String {
     o.push_str(&style("Notes", "Book notes", &format!("{}<w:jc w:val=\"center\"/>", spacing(60, 0, 220)), "<w:i/><w:iCs/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>"));
     // Filet entre deux parties : ~40 % de la colonne (4564 tw), 0,6 pt, collé à l'en-tête suivant.
     o.push_str(&style("Sep", "Game separator", &format!("<w:keepNext/><w:pBdr><w:bottom w:val=\"single\" w:sz=\"5\" w:space=\"1\" w:color=\"000000\"/></w:pBdr>{}<w:ind w:left=\"1369\" w:right=\"1369\"/>", spacing(240, 0, 40)), "<w:sz w:val=\"4\"/><w:szCs w:val=\"4\"/>"));
-    o.push_str(&style("Res", "Result", &spacing(120, 0, 290), &format!("{bold}<w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/>")));
-    o.push_str(&style("GhT", "Game title", &format!("<w:keepNext/>{}", spacing(280, 0, 320)), &format!("{bold}<w:sz w:val=\"26\"/><w:szCs w:val=\"26\"/>")));
-    o.push_str(&style("GhS", "Game subtitle", &format!("<w:keepNext/>{}", spacing(0, 0, 262)), ""));
-    o.push_str(&style("GhN", "Game notes", &format!("<w:keepNext/>{}", spacing(0, 120, 220)), "<w:i/><w:iCs/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>"));
+    o.push_str(&style("Res", "Result", &spacing(60, 0, 310), &format!("{}{bold}", sans(SANS))));
+    // En-tête de partie : sans empattement, à gauche ; « Partie n » et lieu en normal, joueurs en gras, ouverture en italique.
+    let gh = |before: u32, after: u32| format!("<w:keepNext/>{}<w:jc w:val=\"left\"/>", spacing(before, after, 310));
+    o.push_str(&style("GhG", "Game number", &gh(280, 0), &sans(SANS_BOOK)));
+    o.push_str(&style("GhP", "Game player", &gh(0, 0), &format!("{}{bold}", sans(SANS))));
+    o.push_str(&style("GhS", "Game subtitle", &gh(0, 0), &sans(SANS_BOOK)));
+    o.push_str(&style("GhO", "Game opening", &gh(0, 200), &format!("{}<w:i/><w:iCs/>", sans(SANS_BOOK))));
     o.push_str(&style("Header", "header", "<w:jc w:val=\"center\"/>", ""));
-    o.push_str(&style("Footer", "footer", "<w:jc w:val=\"left\"/>", ""));
+    o.push_str(&style("Footer", "footer", "<w:jc w:val=\"center\"/>", "<w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>"));
     o.push_str("</w:styles>");
     o
 }
@@ -329,6 +359,9 @@ fn embedded_fonts(cb: Option<&'static [u8]>) -> Vec<(String, &'static str, &'sta
         (EBG.to_owned(), "embedRegular", EBG_REGULAR),
         (EBG.to_owned(), "embedItalic", EBG_ITALIC),
         (EBG.to_owned(), "embedBold", EBG_BOLD),
+        (SANS.to_owned(), "embedRegular", fonts::FRANKLIN[0]),
+        (SANS.to_owned(), "embedItalic", fonts::FRANKLIN[1]),
+        (SANS.to_owned(), "embedBold", fonts::FRANKLIN[2]),
         (MATH.to_owned(), "embedRegular", b[2]),
         (DEJAVU.to_owned(), "embedRegular", b[3]),
     ];
@@ -363,11 +396,10 @@ fn books_docx_with(
         Lang::Tr => "tr-TR",
     };
     let single = books.len() == 1 && title.is_none();
-    let head = if single { books[0].running_head.as_str() } else { title.unwrap_or("") };
     let mut body = String::new();
     if single {
         let b = &books[0];
-        title_block(&b.title, &b.subtitle, &b.notes, 0, &sect_pr("nextPage", 1, false), &mut body);
+        game_header(b, None, &mut body);
         items_xml(b, &mut ctx, &mut body);
     } else {
         // Bloc de titre : section à une colonne, sans en-tête ni pied, close par un saut de section continu.
@@ -376,18 +408,15 @@ fn books_docx_with(
             if i > 0 {
                 body.push_str(&para("Sep", "", "", ""));
             }
-            body.push_str(&para("GhT", "", "", &text_runs(&b.title, false)));
-            body.push_str(&para("GhS", "", "", &text_runs(&b.subtitle, false)));
-            if !b.notes.is_empty() {
-                body.push_str(&para("GhN", "", "", &text_runs(&b.notes, false)));
-            }
+            game_header(b, Some(i + 1), &mut body);
             items_xml(b, &mut ctx, &mut body);
         }
     }
     let kind = "continuous"; // selection : le bloc de titre et les colonnes partagent la page 1
     let document = format!("{DECL}<w:document {NS}><w:body>{body}{}</w:body></w:document>", sect_pr(kind, 2, true));
 
-    let header = format!("{DECL}<w:hdr {NS}>{}</w:hdr>", para("Header", "", "", &text_runs(head, false)));
+    // Pas de titre courant : le livre modèle n'a que le numéro de page, en bas.
+    let header = format!("{DECL}<w:hdr {NS}>{}</w:hdr>", para("Header", "", "", ""));
     let field = |s: &str| format!("<w:r><w:fldChar w:fldCharType=\"{s}\"/></w:r>");
     let footer = format!(
         "{DECL}<w:ftr {NS}>{}</w:ftr>",
@@ -484,6 +513,9 @@ mod tests {
             subtitle: "sub".into(),
             running_head: "head".into(),
             notes: String::new(),
+            white: "Emanuel Lasker (2800)".into(),
+            black: "William Napier".into(),
+            opening: "Sicilian Defense (B20)".into(),
             intro: String::new(),
             items,
             result: "1/2-1/2".into(),
@@ -492,14 +524,16 @@ mod tests {
     }
 
     fn sample() -> Book {
-        book(
-            "Titre & <co>",
+        let mut b = book(
+            "t",
             vec![
                 Item::Moves(vec![Mv { num: "1.".into(), san: "e4".into(), nags: String::new() }, Mv { num: String::new(), san: "Nf6".into(), nags: "!".into() }]),
                 Item::Comment("Un « test » ; ok".into()),
                 Item::Diagram { fen: START.into(), caption: "Diagramme".into() },
             ],
-        )
+        );
+        b.white = "Titre & <co>".into();
+        b
     }
 
     fn unzip(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
@@ -537,11 +571,11 @@ mod tests {
         let png = part(&parts, "word/media/image1.png");
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
         assert!(String::from_utf8_lossy(part(&parts, "word/footer1.xml")).contains("PAGE"));
-        assert!(String::from_utf8_lossy(part(&parts, "word/header1.xml")).contains(">T<"));
+        assert!(doc.contains("Partie 1") && doc.contains("Partie 2") && doc.contains("<w:pStyle w:val=\"GhO\"/>") && doc.contains("William Napier"));
         let ft = String::from_utf8_lossy(part(&parts, "word/fontTable.xml")).into_owned();
         assert!(ft.contains("embedRegular") && ft.contains("embedItalic") && ft.contains("embedBold") && ft.contains("w:fontKey"));
         assert!(String::from_utf8_lossy(part(&parts, "word/settings.xml")).contains("embedTrueTypeFonts"));
-        assert_eq!(parts.iter().filter(|(n, _)| n.ends_with(".odttf")).count(), 5);
+        assert_eq!(parts.iter().filter(|(n, _)| n.ends_with(".odttf")).count(), 8);
     }
 
     #[test]
@@ -549,7 +583,7 @@ mod tests {
         let parts = unzip(&books_docx_with(&[sample()], None, None, None, None).unwrap());
         let doc = String::from_utf8_lossy(part(&parts, "word/document.xml")).into_owned();
         assert!(doc.contains("w:type w:val=\"continuous\""));
-        assert!(String::from_utf8_lossy(part(&parts, "word/header1.xml")).contains(">head<"));
+        assert!(doc.contains("William Napier") && !doc.contains("Partie 1"));
     }
 
     #[test]

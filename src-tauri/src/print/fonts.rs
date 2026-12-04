@@ -1,4 +1,4 @@
-//! Polices de l'impression : EB Garamond + Noto Sans Math + DejaVu Sans, embarquées (licences à côté,
+//! Polices de l'impression : EB Garamond + Franklin Print (Libre Franklin) + Noto Sans Math + DejaVu Sans, embarquées (licences à côté,
 //! dans `src-tauri/fonts/`), plus FigurineCB lorsqu'elle est installée sur la machine ET que son
 //! drapeau d'incorporation (OS/2 fsType) l'autorise. FigurineCB n'est jamais copiée dans le dépôt.
 
@@ -12,6 +12,14 @@ const SHIPPED: [&[u8]; 4] = [
     include_bytes!("../../fonts/EBGaramond-Italic.ttf"),
     include_bytes!("../../fonts/NotoSansMath-Regular.ttf"),
     include_bytes!("../../fonts/DejaVuSans.ttf"),
+];
+
+/// « Franklin Print » (Regular, Italic, Bold = Demi) : instances statiques de Libre Franklin (OFL), le sans
+/// empattement des en-têtes de partie et des coups, proche de la Franklin Gothic du livre modèle.
+pub const FRANKLIN: [&[u8]; 3] = [
+    include_bytes!("../../fonts/FranklinPrint-Regular.ttf"),
+    include_bytes!("../../fonts/FranklinPrint-Italic.ttf"),
+    include_bytes!("../../fonts/FranklinPrint-Bold.ttf"),
 ];
 
 /// Au-delà, ce n'est pas FigurineCB : on ne lit pas le fichier (la recherche parcourt tout le dossier).

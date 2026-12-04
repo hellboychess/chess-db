@@ -1,6 +1,6 @@
-//! Rendu HTML d'un ou de plusieurs livres : la mise en page de `build_livre.py` (A4, EB Garamond 10,5 pt,
-//! deux colonnes sans filet, coups groupés en gras, commentaires en alinéa, variantes en retrait,
-//! diagrammes en SVG en ligne). Tout texte est échappé ; le titre courant l'est en chaîne CSS.
+//! Rendu HTML d'un ou de plusieurs livres, sur le modèle d'un livre imprimé (A4, EB Garamond 11 pt, deux colonnes
+//! sans filet, texte justifié sans alinéa, coups de la partie en gras sans empattement, variantes en romain,
+//! en-tête de partie : joueurs en gras, lieu, ouverture en italique, numéro de page en bas, diagrammes en SVG en ligne). Tout texte est échappé ; le titre courant l'est en chaîne CSS.
 
 use std::sync::OnceLock;
 
@@ -15,8 +15,9 @@ use crate::i18n::Lang;
 /// Largeur maximale d'un diagramme, en cm (une colonne).
 const MAX_DIAGRAM_CM: f32 = 8.05;
 
-/// Séparation des coups : une espace ordinaire puis une espace de 0,3 em (`.sp`).
-const SEP: &str = " <span class=\"sp\"></span>";
+/// Séparation des coups : une espace ordinaire (élargie par `word-spacing` dans `.moves` et `.var` ; elle se replie
+/// en fin et début de ligne, donc aucune ligne ne commence par une espace).
+const SEP: &str = " ";
 
 fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
@@ -26,21 +27,6 @@ fn esc(s: &str) -> String {
             '<' => o.push_str("&lt;"),
             '>' => o.push_str("&gt;"),
             '"' => o.push_str("&quot;"),
-            _ => o.push(c),
-        }
-    }
-    o
-}
-
-/// Contenu d'une chaîne CSS : `\`, `"`, `<` (pas de `</style`) et fins de ligne.
-fn css_str(s: &str) -> String {
-    let mut o = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '\\' => o.push_str("\\\\"),
-            '"' => o.push_str("\\\""),
-            '<' => o.push_str("\\3C "),
-            '\n' | '\r' => o.push(' '),
             _ => o.push(c),
         }
     }
@@ -78,7 +64,7 @@ fn segs_html(segs: &[Seg], cb: bool) -> String {
     o
 }
 
-/// Les `@font-face` des 4 polices embarquées (calculés une fois).
+/// Les `@font-face` des polices embarquées (calculés une fois).
 fn shipped_faces() -> &'static str {
     static CSS: OnceLock<String> = OnceLock::new();
     CSS.get_or_init(|| {
@@ -92,13 +78,16 @@ fn shipped_faces() -> &'static str {
         let mut o = String::new();
         o.push_str(&face("EB Garamond", "normal", "400 800", b[0]));
         o.push_str(&face("EB Garamond", "italic", "400 800", b[1]));
+        o.push_str(&face("Franklin Print", "normal", "400", fonts::FRANKLIN[0]));
+        o.push_str(&face("Franklin Print", "italic", "400", fonts::FRANKLIN[1]));
+        o.push_str(&face("Franklin Print", "normal", "700", fonts::FRANKLIN[2]));
         o.push_str(&face("Noto Sans Math", "normal", "400", b[2]));
         o.push_str(&face("DejaVu Sans", "normal", "400", b[3]));
         o
     })
 }
 
-fn css(head: &str, figurinecb: Option<&[u8]>) -> String {
+fn css(figurinecb: Option<&[u8]>) -> String {
     let mut o = String::from(shipped_faces());
     if let Some(data) = figurinecb {
         // `local("FigurineCB TimeSP")` n'est pas trouvé par Edge (T10) : fichier incorporé.
@@ -110,38 +99,33 @@ fn css(head: &str, figurinecb: Option<&[u8]>) -> String {
     } else {
         o.push_str(".fig{font-family:\"DejaVu Sans\";font-weight:400}\n");
     }
-    let margin_box = "font:10.5pt \"EB Garamond\",\"Noto Sans Math\",\"DejaVu Sans\",serif;vertical-align:bottom;padding-bottom:0.9cm";
-    o.push_str(&format!(
-        "@page{{size:A4;margin:2.3cm 2cm 2.4cm 2cm;@top-left{{content:counter(page);text-align:left;{margin_box}}}@top-center{{content:\"{}\";{margin_box}}}}}\n\
-         @page:first{{@top-left{{content:none}}@top-center{{content:none}}}}\n",
-        css_str(head)
-    ));
     o.push_str(
-        "html{font:10.5pt/1.25 \"EB Garamond\",\"Noto Sans Math\",\"DejaVu Sans\",serif;font-variant-numeric:lining-nums}\n\
+        "@page{size:A4;margin:2cm 1.9cm 2.4cm 1.9cm;@bottom-center{content:counter(page);font:9pt \"EB Garamond\",serif;vertical-align:top;padding-top:0.6cm}}\n\
+         html{font:11pt/14.4pt \"EB Garamond\",\"Noto Sans Math\",\"DejaVu Sans\",serif;font-variant-numeric:lining-nums}\n\
          body{margin:0}\n\
-         /* Edge n'a pas de césure française (testé T10) : fer à gauche */\n\
-         body{hyphens:manual;text-align:left}\n\
+         /* Edge n'a pas de césure française (testé T10) : pas de césure, texte justifié */\n\
+         body{hyphens:manual;text-align:justify}\n\
          p{margin:0;text-indent:0}\n\
-         .cols{column-count:2;column-gap:9mm;column-rule:none}\n\
-         .sp{display:inline-block;width:0.3em}\n\
-         .moves{font-weight:700;font-size:11.4pt;line-height:14.5pt;text-align:justify;text-align-last:left;margin:6pt 0}\n\
+         .cols{column-count:2;column-gap:6.3mm;column-rule:none}\n\
+         .sans{font-family:\"Franklin Print\",Arial,\"DejaVu Sans\",sans-serif;font-synthesis:none}\n\
+         .moves,.result,.gh .p{font-family:\"Franklin Print\",Arial,\"DejaVu Sans\",sans-serif;font-weight:700;font-synthesis:none}\n\
+         .moves{font-size:11pt;line-height:15.5pt;word-spacing:0.25em;text-align:justify;text-align-last:left;margin:3pt 0}\n\
          .nb{white-space:nowrap}\n\
-         .comm{text-indent:1.2em;margin:0}\n\
-         .var{padding-left:1.2em;margin:2pt 0 0 0;text-align:left}\n\
-         figure.diag{text-align:center;margin:6pt 0;break-inside:avoid}\n\
+         .comm{margin:0}\n\
+         .var{margin:0;word-spacing:0.25em;text-align:justify;text-align-last:left}\n\
+         figure.diag{text-align:center;margin:8pt 0;break-inside:avoid}\n\
          figure.diag svg{display:block;margin:0 auto}\n\
-         figure.diag figcaption{margin-top:4pt;font-style:italic;font-size:9pt}\n\
-         .result{font-weight:700;font-size:12pt;margin-top:6pt}\n\
+         figure.diag figcaption{margin-top:2pt;font-family:\"Franklin Print\",Arial,\"DejaVu Sans\",sans-serif;font-size:10pt}\n\
+         .result{font-size:11pt;line-height:15.5pt;margin:3pt 0}\n\
          .title{text-align:center;margin-bottom:10pt}\n\
          .title h1{font-size:20pt;line-height:24pt;font-weight:700;margin:0}\n\
          .title .rule{width:55%;margin:5pt auto 6pt auto;height:1.8pt;border-top:0.8pt solid #000;border-bottom:0.4pt solid #000}\n\
          .title .sub{font-size:12pt;margin:0}\n\
-         .title .notes{font-size:9pt;font-style:italic;margin:3pt 0 0 0}\n\
          .sep{width:40%;margin:12pt auto 0 auto;border-top:0.6pt solid #000;height:0;break-after:avoid}\n\
-         .gh{margin:14pt 0 6pt 0;break-inside:avoid;break-after:avoid;text-align:left}\n\
-         .gh .t{font-size:13pt;font-weight:700;margin:0}\n\
-         .gh .s{font-size:10.5pt;margin:0}\n\
-         .gh .n{font-size:9pt;font-style:italic;margin:0}\n",
+         .gh{margin:14pt 0 10pt 0;break-inside:avoid;break-after:avoid;text-align:left;font-family:\"Franklin Print\",Arial,\"DejaVu Sans\",sans-serif;font-size:11pt;line-height:15.5pt;font-synthesis:none}\n\
+         .cols>.gh:first-child{margin-top:0}\n\
+         .gh p{margin:0}\n\
+         .gh .o{font-style:italic}\n",
     );
     o
 }
@@ -150,6 +134,31 @@ fn title_block(title: &str, subtitle: &str, notes: &str) -> String {
     let mut o = format!("<div class=\"title\"><h1>{}</h1><div class=\"rule\"></div><p class=\"sub\">{}</p>", esc(title), esc(subtitle));
     if !notes.is_empty() {
         o.push_str(&format!("<p class=\"notes\">{}</p>", esc(notes)));
+    }
+    o.push_str("</div>\n");
+    o
+}
+
+/// En-tête d'une partie : « Partie n » (sélection seulement), Blanc et Noir en gras avec leur Elo, lieu et date,
+/// puis l'ouverture en italique avec son code ECO.
+fn game_header(b: &Book, number: Option<usize>) -> String {
+    let mut o = String::from("<div class=\"gh\">");
+    if let Some(n) = number {
+        let word = match b.lang {
+            Lang::Fr => "Partie",
+            Lang::En => "Game",
+            Lang::Tr => "Oyun",
+        };
+        o.push_str(&format!("<p class=\"g\">{word} {n}</p>"));
+    }
+    if !b.white.is_empty() || !b.black.is_empty() {
+        o.push_str(&format!("<p class=\"p\">{}</p><p class=\"p\">{}</p>", esc(&b.white), esc(&b.black)));
+    }
+    if !b.subtitle.is_empty() {
+        o.push_str(&format!("<p class=\"s\">{}</p>", esc(&b.subtitle)));
+    }
+    if !b.opening.is_empty() {
+        o.push_str(&format!("<p class=\"o\">{}</p>", esc(&b.opening)));
     }
     o.push_str("</div>\n");
     o
@@ -168,7 +177,10 @@ fn items_html(book: &Book, cb: bool, width_cm: f32, o: &mut String) {
             }
             Item::Comment(c) => o.push_str(&format!("<p class=\"comm\">{}</p>\n", segs_html(&comment_segs(c, book.lang), cb))),
             Item::Variation(toks) => {
-                let v: Vec<String> = var_items(toks, book.lang).iter().map(|s| segs_html(s, cb)).collect();
+                let v: Vec<String> = var_items(toks, book.lang)
+                    .iter()
+                    .map(|(is_move, s)| if *is_move { format!("<span class=\"nb\">{}</span>", segs_html(s, cb)) } else { segs_html(s, cb) })
+                    .collect();
                 o.push_str(&format!("<p class=\"var\">{}</p>\n", v.join(SEP)));
             }
             Item::Diagram { fen, caption } => {
@@ -205,12 +217,12 @@ fn books_html_with(
     let mut o = format!(
         "<!DOCTYPE html>\n<html lang=\"{lang}\"><head><meta charset=\"utf-8\"><title>{}</title>\n<style>\n{}</style></head><body>\n",
         esc(head),
-        css(head, figurinecb)
+        css(figurinecb)
     );
     if single {
         let b = &books[0];
-        o.push_str(&title_block(&b.title, &b.subtitle, &b.notes));
         o.push_str("<div class=\"cols\">\n");
+        o.push_str(&game_header(b, None));
         items_html(b, cb, width, &mut o);
     } else {
         // Bloc de titre pleine largeur en tête de la page 1 (hors des colonnes), parties à la suite en 2 colonnes.
@@ -220,11 +232,7 @@ fn books_html_with(
             if i > 0 {
                 o.push_str("<div class=\"sep\"></div>\n"); // filet entre deux parties, jamais après la dernière
             }
-            o.push_str(&format!("<div class=\"gh\"><p class=\"t\">{}</p><p class=\"s\">{}</p>", esc(&b.title), esc(&b.subtitle)));
-            if !b.notes.is_empty() {
-                o.push_str(&format!("<p class=\"n\">{}</p>", esc(&b.notes)));
-            }
-            o.push_str("</div>\n");
+            o.push_str(&game_header(b, Some(i + 1)));
             items_html(b, cb, width, &mut o);
         }
     }
@@ -250,6 +258,9 @@ mod tests {
             subtitle: "sub".into(),
             running_head: "head".into(),
             notes: String::new(),
+            white: "Emanuel Lasker (2800)".into(),
+            black: "William Napier".into(),
+            opening: "Sicilian Defense: Dragon Variation (B70)".into(),
             intro: String::new(),
             items,
             result: "*".into(),
@@ -263,12 +274,13 @@ mod tests {
         let b = book(raw, vec![Item::Comment(raw.into()), Item::Diagram { fen: "8/8/8/8/8/8/8/8 w - - 0 1".into(), caption: raw.into() }]);
         let h = books_html_with(&[b], None, None, None, None);
         let e = "a &amp; b &lt; c &gt; d &quot;q&quot;";
-        assert!(h.contains(&format!("<h1>{e}</h1>")));
+        assert!(h.contains("<p class=\"p\">Emanuel Lasker (2800)</p><p class=\"p\">William Napier</p>"));
+        assert!(h.contains("<p class=\"o\">Sicilian Defense: Dragon Variation (B70)</p>"));
         assert!(h.contains(&format!("<p class=\"comm\">{e}</p>")));
         assert!(h.contains(&format!("<figcaption>{e}</figcaption>")));
         assert!(!h.contains("a & b"));
-        let t = books_html_with(&[book("x", vec![])], Some("t\\\"</style>"), None, None, None);
-        assert!(t.contains("content:\"t\\\\\\\"\\3C /style>\""));
+        let t = books_html_with(&[book("x", vec![])], Some("t</style>"), None, None, None);
+        assert!(t.contains("<h1>t&lt;/style&gt;</h1>") && !t.contains("t</style>"));
     }
 
     #[test]
@@ -277,6 +289,15 @@ mod tests {
         let h = books_html_with(&[b], None, None, None, None);
         assert!(h.contains(&format!("<p class=\"moves\"><span class=\"nb\">1.e4</span>{SEP}<span class=\"nb\">e5</span>{SEP}<span class=\"nb\">2...c5</span></p>")));
         assert_eq!(h.matches("class=\"moves\"").count(), 1);
+    }
+
+    #[test]
+    fn variation_moves_are_unbreakable_and_start_flush() {
+        use crate::print::book::VarTok;
+        let b = book("t", vec![Item::Variation(vec![VarTok::Move(mv("22.", "Nxd6")), VarTok::Move(mv("", "Rf4")), VarTok::Comment("bon coup".into())])]);
+        let h = books_html_with(&[b], None, None, None, None);
+        assert!(h.contains("<p class=\"var\"><span class=\"nb\">22.<span class=\"fig\">♘</span>xd6</span> <span class=\"nb\"><span class=\"fig\">♖</span>f4</span> bon coup</p>"));
+        assert!(!h.contains("\"sp\""));
     }
 
     #[test]
@@ -304,10 +325,9 @@ mod tests {
         assert_eq!(h.matches("<div class=\"sep\">").count(), 1);
         let three = [book("A", vec![]), book("B", vec![]), book("C", vec![])];
         assert_eq!(books_html_with(&three, Some("T"), None, None, None).matches("<div class=\"sep\">").count(), 2);
-        assert!(h.contains("<p class=\"t\">Partie A</p>") && h.contains("<p class=\"t\">Partie B</p>"));
-        assert!(h.contains("content:\"Mon titre\""));
+        assert!(h.contains("<p class=\"g\">Partie 1</p>") && h.contains("<p class=\"g\">Partie 2</p>"));
         let one = books_html_with(&bs[..1], None, None, None, None);
-        assert!(!one.contains("class=\"sep\"") && one.contains("content:\"head\""));
+        assert!(!one.contains("class=\"sep\"") && !one.contains("class=\"g\"") && !one.contains("<h1>"));
     }
 
     #[test]

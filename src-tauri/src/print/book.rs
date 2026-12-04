@@ -36,6 +36,11 @@ pub struct Book {
     pub subtitle: String,
     pub running_head: String,
     pub notes: String,
+    /// Blanc puis Noir, prénom en entier et Elo entre parenthèses s'il existe : « Emanuel Lasker (2800) ».
+    pub white: String,
+    pub black: String,
+    /// Nom de l'ouverture (langue de l'interface) suivi du code ECO entre parenthèses ; vide si inconnue.
+    pub opening: String,
     /// Texte d'introduction : le commentaire de la position de départ (marques `[#]` et commandes ôtées).
     pub intro: String,
     pub items: Vec<Item>,
@@ -195,6 +200,50 @@ fn caption(node: &MoveNode, lang: Lang) -> String {
     }
 }
 
+/// Nom d'un joueur pour l'en-tête : « Nom, Prénom » devient « Prénom Nom », suivi de l'Elo entre parenthèses s'il existe.
+pub(crate) fn player_line(raw: &str, elo: u16) -> String {
+    let raw = raw.trim();
+    let name = match raw.split_once(',') {
+        Some((last, first)) if !first.trim().is_empty() => format!("{} {}", first.trim(), last.trim()),
+        _ => raw.to_owned(),
+    };
+    if elo > 0 { format!("{name} ({elo})") } else { name }
+}
+
+/// « Nom de l'ouverture (ECO) » : le nom reconnu par position (celui de l'en-tête, sinon calculé sur la ligne
+/// principale pour une partie hors base), traduit dans la langue de l'interface s'il existe en traduction.
+fn opening_line(g: &Game, lang: Lang) -> String {
+    use crate::storage::openings;
+    let valid = |e: &str| !e.is_empty() && e != "?";
+    let mut name = g.header.opening.clone();
+    let mut eco = if valid(&g.header.eco) { g.header.eco.clone() } else { String::new() };
+    if name.is_empty() {
+        let hashes = std::iter::once(0usize)
+            .chain(std::iter::successors(g.nodes[0].children.first().map(|&c| c as usize), |&c| g.nodes[c].children.first().map(|&c| c as usize)))
+            .filter_map(|i| crate::parser::position_from_fen(&g.nodes[i].fen).ok())
+            .map(|pos| openings::hash(&pos));
+        let found = openings::recognize(hashes);
+        if let Some(op) = openings::table().get(found.id) {
+            name = op.name.clone();
+            if eco.is_empty() {
+                eco = crate::parser::fields::format_eco(op.eco);
+            }
+        }
+    }
+    if !name.is_empty() {
+        if let Some(t) = openings::table().names(lang).and_then(|m| m.get(&name)) {
+            name = t.clone();
+        }
+        name = openings::without_repeats(&name);
+    }
+    match (name.is_empty(), eco.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => format!("({eco})"),
+        (false, true) => name,
+        (false, false) => format!("{name} ({eco})"),
+    }
+}
+
 /// Le livre d'une partie, avec les seuls diagrammes marqués `[#]`.
 pub fn from_game(g: &Game, lang: Lang) -> Book {
     from_game_with(g, lang, &super::diagrams::marked(g))
@@ -246,18 +295,14 @@ pub fn from_game_with(g: &Game, lang: Lang, diagrams: &std::collections::BTreeSe
         .cloned()
         .collect::<Vec<_>>()
         .join(", ");
-    let mut notes = Vec::new();
-    if h.white_elo > 0 || h.black_elo > 0 {
-        notes.push(format!("{} – {}", h.white_elo, h.black_elo));
-    }
-    if !h.eco.is_empty() {
-        notes.push(h.eco.clone());
-    }
     Book {
         running_head: title.clone(),
         title,
         subtitle,
-        notes: notes.join(" · "),
+        notes: String::new(),
+        white: player_line(&h.white, h.white_elo),
+        black: player_line(&h.black, h.black_elo),
+        opening: opening_line(g, lang),
         intro,
         items,
         result: h.result.clone(),
@@ -384,11 +429,13 @@ pub(crate) fn mv_segs(m: &Mv) -> Vec<Seg> {
     segs
 }
 
-/// Les éléments d'une variante : un par coup ou commentaire, parenthèses collées au voisin.
-pub(crate) fn var_items(toks: &[VarTok], lang: Lang) -> Vec<Vec<Seg>> {
-    let mut items: Vec<Vec<Seg>> = Vec::new();
+/// Les éléments d'une variante : un par coup ou commentaire, parenthèses collées au voisin. Le booléen vaut
+/// vrai pour un coup : numéro et coup y restent insécables.
+pub(crate) fn var_items(toks: &[VarTok], lang: Lang) -> Vec<(bool, Vec<Seg>)> {
+    let mut items: Vec<(bool, Vec<Seg>)> = Vec::new();
     let mut pending = String::new();
     for t in toks {
+        let is_move = matches!(t, VarTok::Move(_));
         let mut segs = match t {
             VarTok::Move(m) => mv_segs(m),
             VarTok::Comment(c) => comment_segs(c, lang),
@@ -398,8 +445,8 @@ pub(crate) fn var_items(toks: &[VarTok], lang: Lang) -> Vec<Vec<Seg>> {
             }
             VarTok::Close => {
                 match items.last_mut() {
-                    Some(last) => push_text(last, ")"),
-                    None => items.push(vec![Seg::Text(")".into())]),
+                    Some((_, last)) => push_text(last, ")"),
+                    None => items.push((false, vec![Seg::Text(")".into())])),
                 }
                 continue;
             }
@@ -407,7 +454,7 @@ pub(crate) fn var_items(toks: &[VarTok], lang: Lang) -> Vec<Vec<Seg>> {
         if !pending.is_empty() {
             segs.insert(0, Seg::Text(std::mem::take(&mut pending)));
         }
-        items.push(segs);
+        items.push((is_move, segs));
     }
     items
 }
@@ -444,6 +491,25 @@ mod tests {
         );
         let Item::Variation(v) = &b.items[3] else { panic!() };
         assert_eq!(v[0], VarTok::Move(Mv { num: "3.".into(), san: "Bc4".into(), nags: String::new() }));
+    }
+
+    #[test]
+    fn player_header_has_full_first_name_and_elo() {
+        assert_eq!(player_line("Lasker, Emanuel", 0), "Emanuel Lasker");
+        assert_eq!(player_line("Debailleul, P", 1970), "P Debailleul (1970)");
+        assert_eq!(player_line("Stockfish", 3500), "Stockfish (3500)");
+    }
+
+    #[test]
+    fn opening_line_has_name_then_eco() {
+        let g = game("[White \"A, B\"]
+[Black \"C\"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *");
+        let o = opening_line(&g, Lang::En);
+        assert!(o.starts_with("Sicilian Defense") && o.ends_with(')'), "{o}");
+        let b = from_game(&g, Lang::En);
+        assert_eq!((b.white.as_str(), b.black.as_str()), ("B A", "C"));
     }
 
     #[test]

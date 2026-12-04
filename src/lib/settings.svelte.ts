@@ -47,6 +47,8 @@ export type Settings = {
   diagramSize: DiagramSize;
   /** Impression de plusieurs parties : à la suite les unes des autres, ou une partie par page. */
   printLayout: PrintLayout;
+  /** Impression : police des figurines et des signes. `auto` (FigurineCB si installée), `unicode`, ou une famille FigurineCB installée. */
+  printFigurines: string;
   /** Construire l'index des positions sans demander (ouverture d'une base, import). */
   autoIndex: boolean;
   /** Fenêtre Base : ne pas montrer les parties supprimées. */
@@ -148,6 +150,7 @@ export const defaults: Settings = {
   figurines: "unicode",
   diagramSize: { mode: "fit", value: 100 },
   printLayout: "continuous",
+  printFigurines: "auto",
   autoIndex: true,
   hideDeleted: false,
   referenceBase: "",
@@ -234,6 +237,7 @@ function load(): Settings {
     notation: oneOf(raw.notation, ["columns", "inline"], defaults.notation),
     figurines: oneOf(raw.figurines, ["unicode", "figurinecb"], defaults.figurines),
     diagramSize: loadDiagramSize(raw.diagramSize),
+    printFigurines: typeof raw.printFigurines === "string" && raw.printFigurines ? raw.printFigurines : defaults.printFigurines,
     printLayout: oneOf(raw.printLayout, ["continuous", "perPage"] as const, defaults.printLayout),
     autoIndex: typeof raw.autoIndex === "boolean" ? raw.autoIndex : defaults.autoIndex,
     hideDeleted: typeof raw.hideDeleted === "boolean" ? raw.hideDeleted : defaults.hideDeleted,

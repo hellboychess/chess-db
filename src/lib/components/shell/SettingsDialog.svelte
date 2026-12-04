@@ -5,7 +5,7 @@
   import Board from "$lib/components/board/Board.svelte";
   import AiSettings from "./AiSettings.svelte";
   import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
-  import { associatePgn, getLibrary, inTauri, pickSoundFile } from "$lib/api";
+  import { associatePgn, getLibrary, inTauri, pickSoundFile, printFigurineFonts } from "$lib/api";
   import { decodeSound, playSound, soundKinds, soundNames } from "$lib/sound";
   import type { BaseSummary } from "$lib/chess/types";
   import { fmt, locales, t, type Locale } from "$lib/i18n/index.svelte";
@@ -26,6 +26,15 @@
   } from "$lib/settings.svelte";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
+
+  // Polices FigurineCB installées, proposées pour l'impression (relues à chaque ouverture).
+  let cbFonts = $state<string[]>([]);
+  $effect(() => {
+    if (open)
+      printFigurineFonts()
+        .then((f) => (cbFonts = f))
+        .catch(() => {});
+  });
 
   let assocNote = $state("");
   async function associate() {
@@ -312,6 +321,19 @@
             <option value="percent">{t("settings.print.percent")}</option>
             <option value="cm">{t("settings.print.cm")}</option>
             <option value="px">{t("settings.print.px")}</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>{t("settings.print.figurines")}</span>
+          <select bind:value={settings.printFigurines}>
+            <option value="auto">{t("settings.print.figurines.auto")}</option>
+            <option value="unicode">{t("settings.print.figurines.unicode")}</option>
+            {#each cbFonts as f (f)}
+              <option value={f}>{f}</option>
+            {/each}
+            {#if settings.printFigurines !== "auto" && settings.printFigurines !== "unicode" && !cbFonts.includes(settings.printFigurines)}
+              <option value={settings.printFigurines}>{t("settings.print.figurines.missing", { font: settings.printFigurines })}</option>
+            {/if}
           </select>
         </label>
         <label class="row">

@@ -8,7 +8,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 
 use super::board_svg::board_svg;
-use super::book::{comment_segs, mv_segs, var_items, Book, Item, Seg};
+use super::book::{cb_sign, comment_segs, mv_segs, var_items, Book, Item, Seg};
 use super::fonts;
 use crate::i18n::Lang;
 
@@ -58,6 +58,14 @@ fn segs_html(segs: &[Seg], cb: bool) -> String {
                 o.push(fig_char(*c, cb));
                 o.push_str("</span>");
             }
+            Seg::Sign(u) => match cb.then(|| cb_sign(u)).flatten() {
+                Some(c) => {
+                    o.push_str("<span class=\"fig\">");
+                    o.push_str(&esc(c));
+                    o.push_str("</span>");
+                }
+                None => o.push_str(&esc(u)),
+            },
             Seg::Thin => o.push('\u{202f}'),
         }
     }
@@ -87,7 +95,7 @@ fn shipped_faces() -> &'static str {
     })
 }
 
-fn css(figurinecb: Option<&[u8]>) -> String {
+fn css(figurinecb: Option<&[u8]>, figurinecb_bold: Option<&[u8]>) -> String {
     let mut o = String::from(shipped_faces());
     if let Some(data) = figurinecb {
         // `local("FigurineCB TimeSP")` n'est pas trouvé par Edge (T10) : fichier incorporé.
@@ -96,7 +104,7 @@ fn css(figurinecb: Option<&[u8]>) -> String {
             STANDARD.encode(data)
         ));
         // Face grasse de FigurineCB pour les coups en gras (sinon Edge épaissit le romain) ; pas dans les tests.
-        if let Some(bold) = if cfg!(test) { None } else { fonts::figurinecb_bold_bytes() } {
+        if let Some(bold) = figurinecb_bold {
             o.push_str(&format!(
                 "@font-face{{font-family:\"FigurineCB\";font-weight:700;src:url(data:font/ttf;base64,{}) format(\"truetype\")}}\n",
                 STANDARD.encode(bold)
@@ -208,13 +216,22 @@ pub fn books_html(books: &[Book], title: Option<&str>, subtitle: Option<&str>, d
     books_html_with(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes())
 }
 
-/// Comme `books_html`, avec le choix de mise en page : `page_per_game` commence chaque partie sur une nouvelle page.
-pub fn books_html_layout(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>, page_per_game: bool) -> String {
-    books_html_full(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes(), page_per_game)
+/// Comme `books_html`, avec les choix de l'utilisateur : `page_per_game` commence chaque partie sur une nouvelle
+/// page ; `figurine_font` : `"auto"`, `"unicode"` ou une famille FigurineCB (voir `fonts::figurinecb_choice`).
+pub fn books_html_layout(
+    books: &[Book],
+    title: Option<&str>,
+    subtitle: Option<&str>,
+    diagram_width_cm: Option<f32>,
+    page_per_game: bool,
+    figurine_font: &str,
+) -> String {
+    let (regular, bold) = fonts::figurinecb_choice(figurine_font);
+    books_html_full(books, title, subtitle, diagram_width_cm, regular, bold, page_per_game)
 }
 
 fn books_html_with(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>, figurinecb: Option<&[u8]>) -> String {
-    books_html_full(books, title, subtitle, diagram_width_cm, figurinecb, false)
+    books_html_full(books, title, subtitle, diagram_width_cm, figurinecb, None, false)
 }
 
 fn books_html_full(
@@ -223,6 +240,7 @@ fn books_html_full(
     subtitle: Option<&str>,
     diagram_width_cm: Option<f32>,
     figurinecb: Option<&[u8]>,
+    figurinecb_bold: Option<&[u8]>,
     page_per_game: bool,
 ) -> String {
     let cb = figurinecb.is_some();
@@ -237,7 +255,7 @@ fn books_html_full(
     let mut o = format!(
         "<!DOCTYPE html>\n<html lang=\"{lang}\"><head><meta charset=\"utf-8\"><title>{}</title>\n<style>\n{}</style></head><body>\n",
         esc(head),
-        css(figurinecb)
+        css(figurinecb, figurinecb_bold)
     );
     if single {
         let b = &books[0];
@@ -317,6 +335,15 @@ mod tests {
     }
 
     #[test]
+    fn nag_signs_follow_the_figurine_font() {
+        let b = book("t", vec![Item::Moves(vec![Mv { num: "5.".into(), san: "e4".into(), nags: "!?⩲".into() }])]);
+        let plain = books_html_with(&[b.clone()], None, None, None, None);
+        assert!(plain.contains("5.e4!?⩲"));
+        let cb = books_html_with(&[b], None, None, None, Some(b"abc".as_slice()));
+        assert!(cb.contains("5.e4!?<span class=\"fig\">²</span>"));
+    }
+
+    #[test]
     fn variation_moves_are_unbreakable_and_start_flush() {
         use crate::print::book::VarTok;
         let b = book("t", vec![Item::Variation(vec![VarTok::Move(mv("22.", "Nxd6")), VarTok::Move(mv("", "Rf4")), VarTok::Comment("bon coup".into())])]);
@@ -358,14 +385,14 @@ mod tests {
     #[test]
     fn page_per_game_starts_each_game_but_the_first_on_a_new_page() {
         let three = [book("A", vec![]), book("B", vec![]), book("C", vec![])];
-        let h = books_html_full(&three, Some("T"), None, None, None, true);
+        let h = books_html_full(&three, Some("T"), None, None, None, None, true);
         assert_eq!(h.matches("<div class=\"cols pg\">").count(), 2);
         assert_eq!(h.matches("<div class=\"cols\">").count(), 1);
         assert_eq!(h.matches("<div class=\"cols").count(), h.matches("</div>
 </body>").count() + h.matches("</div>
 <div class=\"cols pg\">").count());
         assert!(!h.contains("class=\"sep\"") && h.contains(".cols.pg{break-before:page}"));
-        let flow = books_html_full(&three, Some("T"), None, None, None, false);
+        let flow = books_html_full(&three, Some("T"), None, None, None, None, false);
         assert!(!flow.contains("<div class=\"cols pg\">") && flow.matches("<div class=\"sep\">").count() == 2);
     }
 

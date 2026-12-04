@@ -128,29 +128,53 @@ fn embedding(face: &Face) -> (String, bool) {
     (format!("{perm}, contours incorporables: {outlines}"), ok)
 }
 
-/// Le fichier FigurineCB installé et incorporable de la graisse demandée (TimeSP de préférence) :
-/// `bold` faux = le romain (ni gras ni italique), vrai = le gras (non italique).
-fn figurinecb_face(bold: bool) -> Option<&'static [u8]> {
+/// Le fichier FigurineCB installé et incorporable de la graisse demandée : `family` = la famille voulue
+/// (« FigurineCB LetterSP »), sinon TimeSP de préférence ; `bold` faux = le romain (ni gras ni italique),
+/// vrai = le gras (non italique).
+fn figurinecb_face(family: Option<&str>, bold: bool) -> Option<&'static [u8]> {
     let ok: Vec<&FigurineCbFound> = figurinecb_scan().iter().filter(|f| f.embeddable).collect();
-    let style_ok = |f: &&&FigurineCbFound| {
-        Face::parse(&f.bytes, 0).is_ok_and(|face| face.is_bold() == bold && !face.is_italic())
+    let style_ok = |f: &&&FigurineCbFound| Face::parse(&f.bytes, 0).is_ok_and(|face| face.is_bold() == bold && !face.is_italic());
+    let wants = |f: &&&&FigurineCbFound| match family {
+        Some(name) => f.families.iter().any(|n| n == name),
+        None => f.families.iter().any(|n| n.contains("TimeSP")),
     };
-    let pick = |timesp: bool| ok.iter().filter(style_ok).find(|f| !timesp || f.families.iter().any(|n| n.contains("TimeSP")));
-    pick(true).or_else(|| pick(false)).map(|f| f.bytes.as_slice())
+    let styled: Vec<&&FigurineCbFound> = ok.iter().filter(style_ok).collect();
+    let pick = styled.iter().find(wants).or_else(|| if family.is_none() { styled.first() } else { None });
+    pick.map(|f| f.bytes.as_slice())
 }
 
-/// FigurineCB romain à incorporer (TimeSP de préférence), s'il est installé et incorporable ; à défaut de
-/// romain, n'importe quelle face incorporable. `local()` ne trouve pas FigurineCB dans Edge (T10) : on incorpore les octets.
+/// Les polices FigurineCB à incorporer selon le choix de l'utilisateur : `"unicode"` = aucune (figurines et signes
+/// Unicode), `"auto"` = TimeSP si elle est installée, sinon une autre FigurineCB incorporable, sinon aucune ; un nom
+/// de famille (« FigurineCB AriesSP ») = celle-là, ou aucune si elle n'est plus installée. Renvoie (romain, gras) :
+/// le gras sert aux coups de la partie, et manque parfois (le navigateur épaissit alors le romain).
+pub fn figurinecb_choice(choice: &str) -> (Option<&'static [u8]>, Option<&'static [u8]>) {
+    let family = match choice {
+        "unicode" => return (None, None),
+        "auto" | "" => None,
+        name => Some(name),
+    };
+    let regular = figurinecb_face(family, false).or_else(|| {
+        if family.is_none() {
+            let ok: Vec<&FigurineCbFound> = figurinecb_scan().iter().filter(|f| f.embeddable).collect();
+            ok.first().map(|f| f.bytes.as_slice())
+        } else {
+            None
+        }
+    });
+    (regular, regular.and_then(|_| figurinecb_face(family, true)))
+}
+
+/// FigurineCB romain choisi automatiquement (voir `figurinecb_choice`).
 pub fn figurinecb_bytes() -> Option<&'static [u8]> {
-    figurinecb_face(false).or_else(|| {
-        let ok: Vec<&FigurineCbFound> = figurinecb_scan().iter().filter(|f| f.embeddable).collect();
-        ok.first().map(|f| f.bytes.as_slice())
-    })
+    figurinecb_choice("auto").0
 }
 
-/// FigurineCB gras (pour les coups de la partie en gras), s'il est installé et incorporable.
-pub fn figurinecb_bold_bytes() -> Option<&'static [u8]> {
-    figurinecb_face(true)
+/// Les familles FigurineCB installées et incorporables, sans doublon, triées : le choix des Paramètres.
+pub fn figurinecb_families() -> Vec<String> {
+    let mut v: Vec<String> = figurinecb_scan().iter().filter(|f| f.embeddable).flat_map(|f| f.families.iter().cloned()).collect();
+    v.sort();
+    v.dedup();
+    v
 }
 
 #[cfg(test)]
@@ -275,3 +299,26 @@ mod tests {
     }
 }
 
+
+#[cfg(test)]
+mod choice_tests {
+    use super::*;
+
+    #[test]
+    fn choice_follows_the_setting() {
+        assert_eq!(figurinecb_choice("unicode"), (None, None));
+        assert_eq!(figurinecb_choice("FigurineCB Absente"), (None, None));
+        // Sur une machine avec FigurineCB : « auto » en trouve une, et une famille nommée donne son romain et son gras.
+        for fam in figurinecb_families() {
+            let (regular, bold) = figurinecb_choice(&fam);
+            let regular = regular.expect("romain");
+            assert!(Face::parse(regular, 0).is_ok_and(|f| !f.is_bold() && !f.is_italic()), "{fam}");
+            if let Some(b) = bold {
+                assert!(Face::parse(b, 0).is_ok_and(|f| f.is_bold()), "{fam}");
+            }
+        }
+        if !figurinecb_families().is_empty() {
+            assert!(figurinecb_choice("auto").0.is_some());
+        }
+    }
+}

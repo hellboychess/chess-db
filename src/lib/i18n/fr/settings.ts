@@ -72,6 +72,10 @@ export const settings = {
   "settings.bases.hint":
     "À l'ouverture d'une base et après chaque import. L'index sert à la recherche de position et aux noms d'ouvertures ; il occupe environ 400 Mo par million de parties. Désactivé, il se construit à la première recherche de position ou depuis Fichier › Maintenance de la base. La base de référence alimente l'arbre d'ouvertures et la zone Référence de la fenêtre Partie.",
   "settings.print": "Impression",
+  "settings.print.figurines": "Police des figurines et des signes",
+  "settings.print.figurines.auto": "Automatique (FigurineCB si installée)",
+  "settings.print.figurines.unicode": "Unicode (sans FigurineCB)",
+  "settings.print.figurines.missing": "{font} (non installée)",
   "settings.print.layout": "Mise en page des parties",
   "settings.print.layout.continuous": "Parties à la suite",
   "settings.print.layout.perPage": "Une partie par page",

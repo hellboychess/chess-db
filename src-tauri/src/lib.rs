@@ -160,6 +160,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pgn_open::take_pending_pgn,
             pgn_open::associate_pgn,
+            commands::print_figurine_fonts,
             commands::get_library,
             commands::online::cancel_online_import,
             commands::online::get_import_sources,

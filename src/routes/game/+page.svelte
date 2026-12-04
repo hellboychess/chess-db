@@ -962,8 +962,9 @@
     say(t("dialogs.print.status"));
     try {
       const width = diagramWidthCm(settings);
+      const figurineFont = settings.printFigurines;
       await printGames(
-        base && currentId !== null ? { pgn: gamePgn(game), base, game: currentId, diagramWidthCm: width } : { pgn: gamePgn(game), diagramWidthCm: width },
+        base && currentId !== null ? { pgn: gamePgn(game), base, game: currentId, diagramWidthCm: width, figurineFont } : { pgn: gamePgn(game), diagramWidthCm: width, figurineFont },
         path,
         () => {},
       );

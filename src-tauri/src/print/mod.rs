@@ -4,6 +4,6 @@ pub mod board_svg;
 pub mod book;
 pub mod diagrams;
 pub mod docx;
-mod fonts;
+pub mod fonts;
 pub mod html;
 pub mod pdf;

@@ -11,7 +11,7 @@ use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 use super::board_svg::board_svg;
-use super::book::{comment_segs, mv_segs, var_items, Book, Item, Seg};
+use super::book::{cb_sign, comment_segs, mv_segs, var_items, Book, Item, Seg};
 use super::fonts;
 use crate::i18n::Lang;
 
@@ -136,6 +136,10 @@ fn segs_runs(segs: &[Seg], cb: Option<&str>, nb: bool) -> String {
         match s {
             Seg::Text(t) => o.push_str(&text_runs(t, nb)),
             Seg::Fig(c) => o.push_str(&run(&fig_char(*c, cb.is_some()).to_string(), cb.unwrap_or(DEJAVU))),
+            Seg::Sign(u) => match cb.and_then(|f| cb_sign(u).map(|c| (f, c))) {
+                Some((font, c)) => o.push_str(&run(c, font)),
+                None => o.push_str(&text_runs(u, nb)),
+            },
             Seg::Thin => o.push_str(&run("\u{202f}", EBG)),
         }
     }
@@ -384,9 +388,17 @@ pub fn books_docx(books: &[Book], title: Option<&str>, subtitle: Option<&str>, d
     books_docx_with(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes())
 }
 
-/// Comme `books_docx`, avec le choix de mise en page : `page_per_game` commence chaque partie sur une nouvelle page.
-pub fn books_docx_layout(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>, page_per_game: bool) -> Result<Vec<u8>, String> {
-    books_docx_full(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes(), page_per_game)
+/// Comme `books_docx`, avec les choix de l'utilisateur : `page_per_game` commence chaque partie sur une nouvelle
+/// page ; `figurine_font` : `"auto"`, `"unicode"` ou une famille FigurineCB (voir `fonts::figurinecb_choice`).
+pub fn books_docx_layout(
+    books: &[Book],
+    title: Option<&str>,
+    subtitle: Option<&str>,
+    diagram_width_cm: Option<f32>,
+    page_per_game: bool,
+    figurine_font: &str,
+) -> Result<Vec<u8>, String> {
+    books_docx_full(books, title, subtitle, diagram_width_cm, fonts::figurinecb_choice(figurine_font).0, page_per_game)
 }
 
 fn books_docx_with(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>, figurinecb: Option<&'static [u8]>) -> Result<Vec<u8>, String> {

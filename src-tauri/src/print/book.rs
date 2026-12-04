@@ -317,6 +317,8 @@ pub fn from_game_with(g: &Game, lang: Lang, diagrams: &std::collections::BTreeSe
 pub(crate) enum Seg {
     Text(String),
     Fig(char),
+    /// Signe d'évaluation (NAG) : son écriture Unicode ; `cb_sign` donne son caractère dans FigurineCB.
+    Sign(String),
     Thin,
 }
 
@@ -421,11 +423,41 @@ pub(crate) fn comment_segs(text: &str, lang: Lang) -> Vec<Seg> {
     out
 }
 
+/// Signes Unicode des NAG et leur caractère dans la police FigurineCB (table `OTHER_NAGS` de `notation.ts`).
+/// « = » et « +− / −+ » n'ont pas de caractère FigurineCB : ils restent du texte.
+const CB_SIGNS: &[(&str, &str)] = &[
+    ("=∞", "©"), ("□", "™"), ("∞", "÷"), ("⩲", "²"), ("⩱", "³"), ("±", "±"), ("∓", "µ"), ("⨀", "‡"), ("⟳", "‰"),
+    ("↑", "ƒ"), ("→", "‚"), ("⇆", "„"), ("⊕", "“"), ("∆", "…"), ("∇", "\u{81}"), ("⌓", "¹"), ("≤", "‹"),
+];
+
+/// Caractère FigurineCB d'un signe Unicode de NAG, s'il en a un.
+pub(crate) fn cb_sign(u: &str) -> Option<&'static str> {
+    CB_SIGNS.iter().find(|(k, _)| *k == u).map(|(_, v)| *v)
+}
+
+/// Les NAG imprimés d'un coup (« !?⩲ ») en morceaux : texte pour « !? », signe pour chaque signe de `CB_SIGNS`.
+fn nag_segs(nags: &str, segs: &mut Vec<Seg>) {
+    let mut rest = nags;
+    while let Some(c) = rest.chars().next() {
+        let hit = CB_SIGNS.iter().find(|(k, _)| rest.starts_with(k));
+        match hit {
+            Some((k, _)) => {
+                segs.push(Seg::Sign((*k).to_owned()));
+                rest = &rest[k.len()..];
+            }
+            None => {
+                push_text(segs, c.encode_utf8(&mut [0u8; 4]));
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+    }
+}
+
 pub(crate) fn mv_segs(m: &Mv) -> Vec<Seg> {
     let mut segs = Vec::new();
     push_text(&mut segs, &m.num);
     segs.extend(san_segs(&m.san));
-    push_text(&mut segs, &m.nags);
+    nag_segs(&m.nags, &mut segs);
     segs
 }
 
@@ -510,6 +542,16 @@ mod tests {
         assert!(o.starts_with("Sicilian Defense") && o.ends_with(')'), "{o}");
         let b = from_game(&g, Lang::En);
         assert_eq!((b.white.as_str(), b.black.as_str()), ("B A", "C"));
+    }
+
+    #[test]
+    fn nag_signs_are_segments_with_a_figurinecb_twin() {
+        let m = Mv { num: "5.".into(), san: "Nxe4".into(), nags: "!?⩲".into() };
+        let segs = mv_segs(&m);
+        assert_eq!(segs[segs.len() - 2..], [Seg::Text("xe4!?".into()), Seg::Sign("⩲".into())]);
+        let c = Mv { num: String::new(), san: "e5".into(), nags: "=∞".into() };
+        assert_eq!(mv_segs(&c).last(), Some(&Seg::Sign("=∞".into())));
+        assert_eq!((cb_sign("±"), cb_sign("⩲"), cb_sign("=∞"), cb_sign("+−")), (Some("±"), Some("²"), Some("©"), None));
     }
 
     #[test]

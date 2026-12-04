@@ -73,6 +73,10 @@ export const settings = {
   "settings.bases.hint":
     "Bir veritabanı açıldığında ve her içe aktarmadan sonra. Dizin, pozisyon arama ve açılış adları için kullanılır; milyon oyun başına yaklaşık 400 MB yer kaplar. Kapalıysa, ilk pozisyon aramasında veya Dosya › Bakım menüsünden oluşturulur. Referans veritabanı, açılış ağacını ve Oyun penceresindeki Referans panelini besler.",
   "settings.print": "Yazdırma",
+  "settings.print.figurines": "Figürin ve işaret yazı tipi",
+  "settings.print.figurines.auto": "Otomatik (kuruluysa FigurineCB)",
+  "settings.print.figurines.unicode": "Unicode (FigurineCB yok)",
+  "settings.print.figurines.missing": "{font} (kurulu değil)",
   "settings.print.layout": "Oyunların yerleşimi",
   "settings.print.layout.continuous": "Oyunlar art arda",
   "settings.print.layout.perPage": "Sayfa başına bir oyun",

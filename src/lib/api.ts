@@ -236,6 +236,10 @@ export const onOpenPgn = (handler: (path: string) => void) => on<string>("open-p
 export async function takePendingPgn(): Promise<string | null> {
   return inTauri ? invoke<string | null>("take_pending_pgn") : null;
 }
+/** Familles FigurineCB installées et incorporables (choix de la police d'impression). */
+export async function printFigurineFonts(): Promise<string[]> {
+  return inTauri ? invoke<string[]>("print_figurine_fonts") : [];
+}
 /** Associe les fichiers .pgn à Chess DB pour l'utilisateur courant. */
 export async function associatePgn(): Promise<void> {
   if (inTauri) await invoke("associate_pgn");
@@ -412,17 +416,17 @@ export async function exportGames(
  * toute la base) ou un PGN donné (`pgn`, ex. la partie d'une fenêtre avec ses changements).
  */
 export async function printGames(
-  src: { base?: string; selection?: GameSelection | null; pgn?: string; game?: number; title?: string; subtitle?: string; diagramWidthCm?: number; pagePerGame?: boolean },
+  src: { base?: string; selection?: GameSelection | null; pgn?: string; game?: number; title?: string; subtitle?: string; diagramWidthCm?: number; pagePerGame?: boolean; figurineFont?: string },
   path: string,
   onProgress: (p: IndexProgress) => void,
 ): Promise<ExportReport> {
-  const { base = null, selection = null, pgn = null, game = null, title = null, subtitle = null, diagramWidthCm = null, pagePerGame = false } = src;
+  const { base = null, selection = null, pgn = null, game = null, title = null, subtitle = null, diagramWidthCm = null, pagePerGame = false, figurineFont = "auto" } = src;
   if (!inTauri) return (await mock()).printGames(base ?? "", selection, pgn, path, onProgress);
   const stop = await on<IndexProgress>("print-progress", (p) => {
     if (!base || p.base === base) onProgress(p);
   });
   try {
-    return await invoke<ExportReport>("print_games", { base, selection, pgn, game, title, subtitle, diagramWidthCm, pagePerGame, path });
+    return await invoke<ExportReport>("print_games", { base, selection, pgn, game, title, subtitle, diagramWidthCm, pagePerGame, figurineFont, path });
   } finally {
     stop();
   }

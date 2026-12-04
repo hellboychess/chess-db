@@ -74,6 +74,10 @@ export const settings = {
   "settings.bases.hint":
     "When a database is opened and after each import. The index is used for position search and opening names; it takes about 400 MB per million games. When disabled, it is built on the first position search or from File › Database maintenance. The reference database feeds the opening tree and the Reference panel of the Game window.",
   "settings.print": "Printing",
+  "settings.print.figurines": "Font of figurines and signs",
+  "settings.print.figurines.auto": "Automatic (FigurineCB if installed)",
+  "settings.print.figurines.unicode": "Unicode (no FigurineCB)",
+  "settings.print.figurines.missing": "{font} (not installed)",
   "settings.print.layout": "Layout of the games",
   "settings.print.layout.continuous": "Games one after another",
   "settings.print.layout.perPage": "One game per page",

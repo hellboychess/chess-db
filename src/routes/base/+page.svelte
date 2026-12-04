@@ -621,7 +621,7 @@
     task = t("dialogs.print.status");
     try {
       const r = await printGames(
-        { base, selection: printSel, title: printTitle.trim(), subtitle: printSubtitle.trim() || undefined, diagramWidthCm: diagramWidthCm(settings), pagePerGame: settings.printLayout === "perPage" },
+        { base, selection: printSel, title: printTitle.trim(), subtitle: printSubtitle.trim() || undefined, diagramWidthCm: diagramWidthCm(settings), pagePerGame: settings.printLayout === "perPage", figurineFont: settings.printFigurines },
         path,
         (p) => {
           if (!p.finished) task = t("dialogs.print.percent", { percent: pct(p) });

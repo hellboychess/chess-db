@@ -132,16 +132,19 @@
     mode === "game" ? positions : estimate ? (redo ? estimate.plies : estimate.plies - estimate.upToDatePlies) : 0,
   );
   const games = $derived(estimate ? (redo ? estimate.games : estimate.games - estimate.upToDate) : 0);
+  // Lot : jamais plus de moteurs que de parties ; les cœurs choisis sont partagés entre eux.
+  const engineCount = $derived(Math.max(1, Math.min(workers, games || 1)));
+  const perEngine = $derived(mode === "game" ? threads : Math.max(1, Math.floor(threads / engineCount)));
   // Des moteurs en parallèle se gênent un peu (mémoire, cœurs logiques), comme les cœurs d'un seul moteur.
   const config = $derived(engines.find((e) => e.id === engine));
   // Un moteur neuronal tourne sur la carte graphique : les analyses en parallèle ne s'accélèrent pas.
   const duration = $derived(
     mode === "game"
       ? toDo * msPerPosition(config, seconds, threads, profile)
-      : (toDo * msPerPosition(config, seconds, 1, profile)) / (isNeural(config) ? 1 : Math.pow(Math.max(1, workers), 0.8)),
+      : (toDo * msPerPosition(config, seconds, perEngine, profile)) / (isNeural(config) ? 1 : Math.pow(engineCount, 0.8)),
   );
   const long = $derived(mode === "base" && duration > LONG_REVIEW_MS);
-  const memory = $derived(mode === "base" ? hash * workers : hash);
+  const memory = $derived(mode === "base" ? hash * engineCount : hash);
   /** Lot de commentaires de l'IA demandé pour une base. */
   const baseAi = $derived(mode === "base" && aiOn && !!ai?.provider && !!aiEstimate);
   /** Parties à commenter ; `null` tant que l'estimation n'est pas là. */
@@ -163,14 +166,14 @@
     settings.reviewSeconds = seconds;
     if (picked) settings.reviewProfile = picked;
     settings.reviewHash = hash;
-    if (mode === "game") settings.reviewThreads = threads;
-    else settings.reviewWorkers = workers;
+    settings.reviewThreads = threads;
+    if (mode === "base") settings.reviewWorkers = workers;
     const aiAsked = mode === "game" && aiOn && !!ai?.provider;
     if (aiAsked) settings.aiLevel = aiLevel;
     open = false;
     const aiBase = baseAi && !!aiRequests;
     if (aiBase) settings.aiLevel = aiLevel;
-    onstart({ engine, seconds, threads: mode === "game" ? threads : 1, hash, profile }, workers, redo, aiAsked || aiBase ? aiLevel : null, aiRedo);
+    onstart({ engine, seconds, threads, hash, profile }, workers, redo, aiAsked || aiBase ? aiLevel : null, aiRedo);
   }
 </script>
 
@@ -204,15 +207,14 @@
           </optgroup>
         </select>
 
-        {#if mode === "game"}
-          <label for="{uid}-threads">{t("review.field.cores")}</label>
-          <select id="{uid}-threads" bind:value={threads}>
-            {#each coreChoices as c (c)}<option value={c}>{c}</option>{/each}
-          </select>
-        {:else}
+        <label for="{uid}-threads">{t("review.field.cores")}</label>
+        <select id="{uid}-threads" bind:value={threads}>
+          {#each coreChoices as c (c)}<option value={c}>{c}</option>{/each}
+        </select>
+        {#if mode === "base"}
           <label for="{uid}-workers">{t("review.field.workers")}</label>
           <select id="{uid}-workers" bind:value={workers}>
-            {#each coreChoices as c (c)}<option value={c}>{t("review.workers.option", { n: c })}</option>{/each}
+            {#each coreChoices as c (c)}<option value={c}>{c}</option>{/each}
           </select>
         {/if}
 
@@ -234,7 +236,10 @@
       {:else}
         <p class="hint">{t("review.hint.thinks", { time: fixedTime(seconds) })}</p>
       {/if}
-      {#if mode === "base" && workers > 1}
+      {#if mode === "base" && estimate}
+        <p class="hint">{t("review.hint.perEngine", { count: engineCount, cores: perEngine })}</p>
+      {/if}
+      {#if mode === "base" && engineCount > 1}
         <p class="hint">{t("review.hash.total", { size: hashSize(memory) })}</p>
       {/if}
 

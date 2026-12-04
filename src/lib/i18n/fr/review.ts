@@ -39,7 +39,7 @@ export const review = {
   "review.quality.fixed": "Temps fixe par coup",
   "review.field.cores": "Cœurs",
   "review.field.workers": "Moteurs en parallèle",
-  "review.workers.option": "{n} (un cœur chacun)",
+  "review.hint.perEngine": { one: "Un seul moteur, qui utilise les {cores} cœurs choisis.", other: "{count} moteurs en parallèle, {cores} cœurs chacun." },
   "review.field.hash": "Mémoire (Hash)",
   "review.hash.total": "Mémoire totale : {size}.",
   "review.hint.thinks": "Le moteur réfléchit {time} sur chaque position de la partie.",

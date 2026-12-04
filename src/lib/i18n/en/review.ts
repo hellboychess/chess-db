@@ -40,7 +40,7 @@ export const review = {
   "review.quality.fixed": "Fixed time per move",
   "review.field.cores": "Cores",
   "review.field.workers": "Engines in parallel",
-  "review.workers.option": "{n} (one core each)",
+  "review.hint.perEngine": { one: "A single engine, using the {cores} cores chosen.", other: "{count} engines in parallel, {cores} cores each." },
   "review.field.hash": "Memory (Hash)",
   "review.hash.total": "Total memory: {size}.",
   "review.hint.thinks": "The engine thinks for {time} on each position of the game.",

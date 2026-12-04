@@ -20,6 +20,9 @@ conservés.
 - Les signes, commentaires et variantes du moteur sont ajoutés **automatiquement** à la partie : à la
   fin de l'analyse dans la fenêtre Partie (le bouton « Ajouter les annotations » disparaît), et pour
   chaque partie d'une sélection, y compris celles qui avaient déjà été analysées.
+- Analyse d'une sélection : le réglage **Cœurs** est maintenant pris en compte. Les cœurs choisis sont
+  partagés entre les **moteurs en parallèle** (jamais plus de moteurs que de parties) ; un lot de
+  quelques parties va aussi vite que l'analyse depuis la fenêtre Partie.
 
 **Imprimer**
 - Nouvelle mise en page : coups et en-têtes en Franklin Print, noms complets des joueurs avec leur Elo,

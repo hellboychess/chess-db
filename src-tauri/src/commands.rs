@@ -2759,7 +2759,7 @@ fn annotate_stored(open: &OpenBase, ids: &[u64]) -> CmdResult<u64> {
 }
 
 /// Analyse les parties choisies d'une base (toute la base si `selection` est absent) avec
-/// `workers` moteurs en parallèle (un cœur chacun) ; chaque partie analysée est remplacée
+/// `workers` moteurs en parallèle (les `settings.threads` cœurs partagés entre eux) ; chaque partie analysée est remplacée
 /// dans la base par sa version annotée, et son analyse enregistrée. Les parties déjà
 /// analysées dont les coups n'ont pas changé sont sautées, sauf avec `redo`. Progression
 /// par `base-review`, à la fenêtre qui le demande.
@@ -2802,8 +2802,9 @@ pub async fn start_base_review(
     };
     let label = window.label().to_owned();
     let cancel = start_job(&state, &label);
-    let workers = workers.clamp(1, 64) as usize;
-    let settings = ReviewSettings { threads: 1, ..settings };
+    // `settings.threads` : cœurs en tout, partagés entre les moteurs (jamais plus de moteurs que de parties).
+    let workers = (workers.clamp(1, 64) as usize).min(ids.len().max(1));
+    let settings = ReviewSettings { threads: (settings.threads / workers as u32).max(1), ..settings };
     std::thread::spawn(move || {
         let t0 = Instant::now();
         // Parties déjà analysées (coups inchangés) : leurs annotations sont ajoutées à partir de l'analyse enregistrée.

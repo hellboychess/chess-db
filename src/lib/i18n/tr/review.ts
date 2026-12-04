@@ -40,7 +40,7 @@ export const review = {
   "review.quality.fixed": "Hamle başına sabit süre",
   "review.field.cores": "Çekirdekler",
   "review.field.workers": "Paralel motorlar",
-  "review.workers.option": "{n} (her biri bir çekirdek)",
+  "review.hint.perEngine": { one: "Tek motor, seçilen {cores} çekirdeği kullanır.", other: "{count} paralel motor, her biri {cores} çekirdek." },
   "review.field.hash": "Bellek (Hash)",
   "review.hash.total": "Toplam bellek: {size}.",
   "review.hint.thinks": "Motor, oyunun her pozisyonunda {time} düşünür.",

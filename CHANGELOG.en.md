@@ -19,6 +19,9 @@ installer: your databases and settings are kept.
 - The engine's signs, comments and variations are added to the game **automatically**: when the analysis
   finishes in the Game window (the "Add annotations" button is gone), and for every game of a selection,
   including games that had already been analysed.
+- Analysing a selection: the **Cores** setting is now taken into account. The chosen cores are shared
+  between the **engines in parallel** (never more engines than games); a batch of a few games is as
+  fast as analysing from the Game window.
 
 **Printing**
 - New layout: moves and headers in Franklin Print, players' full names with their Elo, opening line in

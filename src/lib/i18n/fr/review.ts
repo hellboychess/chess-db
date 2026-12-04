@@ -108,4 +108,12 @@ export const review = {
   "review.ai.cost": "Coût estimé : {cost} (au plus {max}), prix du {date}.",
   "review.ai.subscription": "Abonnement Claude Code : pas de coût au jeton.",
   "review.ai.noPrice": "Prix du modèle inconnu : coût non estimé.",
+  "review.ai.requests": { one: "{count} requête", other: "{count} requêtes" },
+  "review.ai.redo": "Commenter aussi les parties déjà commentées par une IA",
+  "review.ai.baseTokens": "{games} à commenter : environ {input} jetons envoyés, {output} reçus (au plus {max}) en tout, une requête par partie.",
+  "review.ai.baseSubscription": "Abonnement Claude Code : pas de coût au jeton, mais ces {requests} comptent dans les limites d'usage de l'abonnement ; le lot s'arrête si une limite est atteinte.",
+  "review.ai.baseNone": "Aucune partie à commenter : l'IA les a toutes déjà commentées.",
+  "review.ai.confirmTitle": "Commenter avec l'IA ?",
+  "review.ai.confirmText": "Après l'analyse du moteur, l'IA commentera {games} de la base ; ses commentaires s'ajoutent à ceux qui existent déjà.",
+  "review.ai.confirmGo": "Lancer",
 } as const satisfies Section<"review">;

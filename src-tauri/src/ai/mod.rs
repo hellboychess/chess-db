@@ -9,6 +9,7 @@
 pub mod claude_code;
 pub mod client;
 pub mod comments;
+pub mod errors;
 pub mod models;
 
 pub use client::{AiReply, ModelInfo, PriceSource};

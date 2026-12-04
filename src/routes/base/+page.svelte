@@ -36,11 +36,14 @@
   import Button from "$lib/components/ui/Button.svelte";
   import ToolButton from "$lib/components/ui/ToolButton.svelte";
   import { formatDuration } from "$lib/review";
-  import type { BaseReviewEvent, EngineConfig, ReviewEstimate, ReviewSettings } from "$lib/chess/types";
+  import type { AiLevel, BaseAiEvent, BaseReviewEvent, EngineConfig, ReviewEstimate, ReviewSettings } from "$lib/chess/types";
   import {
+    aiEstimateBase,
     baseReviewEstimate,
     listEngines,
+    onBaseAi,
     onBaseReview,
+    startBaseAi,
     startBaseReview,
     stopReview,
     backupBase,
@@ -723,7 +726,14 @@
   let reviewEstimate = $state.raw<ReviewEstimate | null>(null);
   let baseReview = $state.raw<BaseReviewEvent | null>(null);
   let reviewStarted = $state(false);
-  const reviewRunning = $derived(reviewStarted && !baseReview?.finished);
+  // Commentaires de l'IA sur la même sélection : demandés avec l'analyse, lancés quand le moteur a fini
+  // (ou tout de suite s'il n'y a rien à analyser).
+  let aiAsk = $state.raw<{ level: AiLevel; redo: boolean } | null>(null);
+  let aiStarted = $state(false);
+  let baseAi = $state.raw<BaseAiEvent | null>(null);
+  const engineRunning = $derived(reviewStarted && !baseReview?.finished);
+  const aiRunning = $derived(aiStarted && !baseAi?.finished);
+  const reviewRunning = $derived(engineRunning || aiAsk !== null || aiRunning);
   let stopAskOpen = $state(false);
 
   /** `sel` : parties choisies ; `null` : toute la base. */
@@ -746,17 +756,41 @@
     }
   }
 
-  async function startReview(s: ReviewSettings, workers: number, redo: boolean) {
+  async function startReview(s: ReviewSettings, workers: number, redo: boolean, ai: AiLevel | null, aiRedo: boolean) {
     if (!base) return;
+    const e = reviewEstimate;
+    const toAnalyse = e ? (redo ? e.games : e.games - e.upToDate) : 1;
+    if (ai && toAnalyse === 0) return void startAi(ai, aiRedo);
     baseReview = null;
     reviewStarted = true;
+    aiAsk = ai ? { level: ai, redo: aiRedo } : null;
     try {
       await startBaseReview(base, reviewSel, s, workers, redo);
     } catch (e) {
       reviewStarted = false;
+      aiAsk = null;
       alert(t("base.alert.reviewFailed"), e);
     }
   }
+
+  async function startAi(level: AiLevel, redo: boolean) {
+    if (!base) return;
+    baseAi = null;
+    aiStarted = true;
+    aiAsk = null;
+    try {
+      await startBaseAi(base, reviewSel, level, redo);
+    } catch (e) {
+      aiStarted = false;
+      alert(t("base.alert.aiFailed"), e);
+    }
+  }
+
+  const AI_STOPPED = {
+    auth: "base.ai.stopped.auth",
+    rateLimit: "base.ai.stopped.rateLimit",
+    notInstalled: "base.ai.stopped.notInstalled",
+  } as const;
 
   onMount(() => {
     const stop = onBaseReview((ev) => {
@@ -773,11 +807,47 @@
         alert(t("base.alert.reviewInterruptedTitle"), t("base.alert.reviewInterrupted", { error: ev.error, result }));
       else if (ev.error && ev.failed) alert(t("base.alert.reviewPartialTitle"), t("base.alert.reviewPartial", { result, error: ev.error }));
       say(t(ev.cancelled ? "base.flash.reviewStopped" : "base.flash.reviewDone", { result }));
+      // Le moteur a fini : les commentaires de l'IA, sauf arrêt ou analyse interrompue.
+      const next = aiAsk;
+      if (next && !ev.cancelled && !(ev.error && !ev.failed)) void startAi(next.level, next.redo);
+      else aiAsk = null;
+    });
+    return () => void stop.then((f) => f());
+  });
+
+  onMount(() => {
+    const stop = onBaseAi((ev) => {
+      baseAi = ev;
+      if (!ev.finished) return;
+      aiStarted = false;
+      list?.refresh();
+      previewVersion++;
+      const commented = ev.done - ev.skipped - ev.failed;
+      const result = [
+        commented > 0 ? t("base.ai.done", { count: commented }) : t("base.ai.doneNone"),
+        ev.written ? t("base.ai.written", { count: ev.written }) : "",
+        ev.skipped ? t("base.ai.skipped", { count: ev.skipped }) : "",
+        ev.failed ? t("base.ai.failed", { count: ev.failed }) : "",
+        ev.dropped ? t("base.ai.dropped", { count: ev.dropped }) : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      if (ev.stoppedBy)
+        alert(
+          t("base.alert.aiStoppedTitle"),
+          t("base.alert.aiStopped", { reason: t(AI_STOPPED[ev.stoppedBy], { done: t("common.games", { count: ev.done }) }), error: ev.error ?? "", result }),
+        );
+      else if (ev.error && ev.failed) alert(t("base.alert.aiPartialTitle"), t("base.alert.aiPartial", { result, error: ev.error }));
+      say(t(ev.cancelled || ev.stoppedBy ? "base.flash.aiStopped" : "base.flash.aiDone", { result }));
     });
     return () => void stop.then((f) => f());
   });
 
   const reviewStatus = $derived.by(() => {
+    if (aiRunning || (!engineRunning && aiAsk !== null)) {
+      const a = baseAi;
+      return t("base.status.ai", { done: fmt(a?.done ?? 0), total: t("common.games", { count: a?.total ?? (reviewSel ? countOf(reviewSel) : (info?.games ?? 0)) }) });
+    }
     const ev = baseReview;
     if (!reviewRunning) return "";
     if (!ev) return t("base.status.reviewStarting");
@@ -1498,7 +1568,8 @@
   {engines}
   estimate={reviewEstimate}
   what={reviewWhat}
-  onstart={(s, workers, redo) => void startReview(s, workers, redo)}
+  aiEstimate={(level, redo) => (base ? aiEstimateBase(base, reviewSel, level, redo) : Promise.reject(new Error("base")))}
+  onstart={(s, workers, redo, ai, aiRedo) => void startReview(s, workers, redo, ai, aiRedo)}
   onmanage={() => {
     reviewOpen = false;
     enginesOpen = true;

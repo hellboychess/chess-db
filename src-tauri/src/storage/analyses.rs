@@ -96,14 +96,34 @@ impl Database {
     /// le lot, notée comme une suppression : l'index des positions reste à jour (les coups
     /// ne changent pas).
     pub fn replace_annotations(&mut self, games: &[(u64, Vec<u8>)]) -> Result<usize> {
+        let games: Vec<(u64, Vec<u8>, Option<String>)> = games.iter().map(|(id, a)| (*id, a.clone(), None)).collect();
+        self.replace_annotations_tagged(&games)
+    }
+
+    /// Comme [`Self::replace_annotations`], avec en plus la valeur du tag `Annotator` à écrire
+    /// (la valeur entière, déjà fusionnée avec l'ancienne par l'appelant) ; `None` : tags inchangés.
+    pub fn replace_annotations_tagged(&mut self, games: &[(u64, Vec<u8>, Option<String>)]) -> Result<usize> {
         if games.is_empty() {
             return Ok(0);
         }
         let mut changed: Vec<(u64, IndexRecord, Vec<u8>)> = Vec::with_capacity(games.len());
         let mut entry = Vec::new();
-        for (id, annotations) in games {
+        for (id, annotations, annotator) in games {
             let rec = self.record(*id).ok_or(DbError::NotFound(*id))?;
-            let (tags, _) = self.extras(&rec)?;
+            let (mut tags, _) = self.extras(&rec)?;
+            if let Some(value) = annotator {
+                let name = self.tag_names.intern("Annotator");
+                let conn = &self.conn;
+                let value = self.tag_values.intern(value, |v| {
+                    conn.prepare_cached("SELECT id FROM tag_values WHERE name = ?1")?.query_row([v], |r| r.get(0)).optional()
+                })?;
+                if name != 0 && value != 0 {
+                    match tags.iter_mut().find(|(k, _)| *k == name) {
+                        Some(t) => t.1 = value,
+                        None => tags.push((name, value)),
+                    }
+                }
+            }
             extras_entry(&tags, annotations, &mut entry);
             changed.push((*id, rec, entry.clone()));
         }
@@ -141,10 +161,12 @@ impl Database {
         // 2. Longueur et version dans SQLite : jusque-là, les anciennes entrées restent en place.
         let version = self.content_version + 1;
         let tx = self.conn.transaction()?;
+        super::persist_names(&tx, [&self.players, &self.events, &self.sites, &self.tag_names], &self.tag_values)?;
         tx.execute("INSERT INTO deletions(version, games) VALUES (?1, ?2)", params![version as i64, changed.len() as i64])?;
         set_meta(&tx, "content_version", version)?;
         set_meta(&tx, "extras_len", extras_len)?;
         tx.commit()?;
+        self.mark_names_persisted();
         self.content_version = version;
         self.extras_len = extras_len;
 
@@ -250,11 +272,18 @@ mod tests {
         assert_eq!(after.annotations, ann);
         assert!(db.export_pgn(0).unwrap().contains("Nc6 $6 {Imprécision.}"));
         assert!(db.position_index_ready());
+        // Avec l'étiquette Annotator (nouveau nom et nouvelle valeur), relue plus bas depuis le disque.
+        assert_eq!(db.replace_annotations_tagged(&[(0, ann.clone(), Some("modele-x".into()))]).unwrap(), 1);
+        let tagged = db.parsed_game(0).unwrap();
+        assert_eq!(tagged.annotations, ann);
+        assert_eq!(tagged.tags.iter().filter(|(k, v)| k == "Annotator" && v == "modele-x").count(), 1);
+        assert_eq!(tagged.tags.len(), before.tags.len() + usize::from(!before.tags.iter().any(|(k, _)| k == "Annotator")));
         drop(db);
         // Relue depuis le disque.
         let db = Database::open(&dir).unwrap();
         assert!(db.position_index_ready());
         assert_eq!(db.parsed_game(0).unwrap().annotations, ann);
+        assert_eq!(db.parsed_game(0).unwrap().tags, tagged.tags);
         assert_eq!(db.analysis(1).unwrap().unwrap().fingerprint, 42);
         drop(db);
         let _ = std::fs::remove_dir_all(&dir);

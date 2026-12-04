@@ -109,4 +109,12 @@ export const review = {
   "review.ai.cost": "Estimated cost: {cost} (at most {max}), prices of {date}.",
   "review.ai.subscription": "Claude Code subscription: no per-token cost.",
   "review.ai.noPrice": "Model price unknown: cost not estimated.",
+  "review.ai.requests": { one: "{count} request", other: "{count} requests" },
+  "review.ai.redo": "Also comment games already commented by an AI",
+  "review.ai.baseTokens": "{games} to comment: about {input} tokens sent, {output} received (at most {max}) in total, one request per game.",
+  "review.ai.baseSubscription": "Claude Code subscription: no per-token cost, but these {requests} count against the subscription's usage limits; the batch stops if a limit is reached.",
+  "review.ai.baseNone": "No game to comment: the AI has already commented them all.",
+  "review.ai.confirmTitle": "Comment with the AI?",
+  "review.ai.confirmText": "After the engine analysis, the AI will comment {games} in the base; its comments are added to the ones already there.",
+  "review.ai.confirmGo": "Start",
 } as const satisfies Translation<typeof fr>;

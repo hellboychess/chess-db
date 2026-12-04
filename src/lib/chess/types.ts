@@ -817,6 +817,34 @@ export type AiEstimate = {
   model: string | null;
 };
 
+/** Coût prévu des commentaires de l'IA sur une sélection (`ai_estimate_base`) : totaux de toutes les requêtes. */
+export type BaseAiEstimate = AiEstimate & {
+  /** Parties choisies. */
+  games: number;
+  /** Parties qui seront commentées (une requête chacune). */
+  requests: number;
+};
+
+/** Progression du lot de commentaires de l'IA (évènement `base-ai`). */
+export type BaseAiEvent = {
+  /** Parties traitées (commentées, sautées ou en échec), sur `total`. */
+  done: number;
+  total: number;
+  /** Déjà commentées par l'IA. */
+  skipped: number;
+  failed: number;
+  /** Textes écrits dans les parties. */
+  written: number;
+  /** Éléments refusés (commentaires, signes, variantes). */
+  dropped: number;
+  elapsedMs: number;
+  finished: boolean;
+  cancelled: boolean;
+  /** Erreur qui a arrêté le lot. */
+  stoppedBy?: "auth" | "rateLimit" | "notInstalled";
+  error?: string;
+};
+
 /** Ce qui a été écrit dans la partie et ce qui a été écarté (`ai_comment_game`). */
 export type AiApplied = {
   written: number;

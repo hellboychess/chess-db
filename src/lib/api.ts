@@ -67,6 +67,8 @@ import type {
   AiLevel,
   AiStatus,
   AiEstimate,
+  BaseAiEstimate,
+  BaseAiEvent,
   AiCommented,
   Review,
   ClaudeStatus,
@@ -974,6 +976,27 @@ export async function aiEstimateGame(game: Game, review: Review, level: AiLevel)
   return (await mock()).aiEstimateGame(game, review, level);
 }
 
+/** Coût prévu des commentaires de l'IA sur les parties choisies (toute la base si `selection` est `null`). */
+export async function aiEstimateBase(base: string, selection: GameSelection | null, level: AiLevel, redo: boolean): Promise<BaseAiEstimate> {
+  if (inTauri) return invoke<BaseAiEstimate>("ai_estimate_base", { base, selection, level, redo });
+  return (await mock()).aiEstimateBase(base, selection, level, redo);
+}
+
+/**
+ * Fait commenter les parties choisies par l'IA et les réécrit dans la base (`redo` : aussi celles déjà
+ * commentées par une IA). Progression par `onBaseAi` ; `stopReview` l'arrête.
+ */
+export async function startBaseAi(base: string, selection: GameSelection | null, level: AiLevel, redo: boolean): Promise<void> {
+  if (inTauri) return invoke("start_base_ai", { base, selection, level, redo });
+  return (await mock()).startBaseAi(base, selection, level, redo);
+}
+
+/** Progression du lot de commentaires de l'IA lancé par cette fenêtre. */
+export async function onBaseAi(handler: (ev: BaseAiEvent) => void): Promise<() => void> {
+  if (!inTauri) return (await mock()).onBaseAi(handler);
+  return windowListen("base-ai", handler);
+}
+
 /** La partie commentée par l'IA d'après l'analyse du moteur, avec ce qui a été écrit ou écarté. */
 export async function aiCommentGame(game: Game, review: Review, level: AiLevel): Promise<AiCommented> {
   if (inTauri) return invoke<AiCommented>("ai_comment_game", { pgn: gamePgn(game), review, level });
@@ -994,6 +1017,7 @@ export async function startGameReview(
 /** Arrête l'analyse de cette fenêtre (partie ou base). */
 export async function stopReview(): Promise<void> {
   if (inTauri) return invoke("stop_review");
+  (await mock()).stopBaseAi();
   return (await mockReview()).stopReview();
 }
 

@@ -242,6 +242,8 @@ pub fn run() {
             commands::ai_status,
             commands::ai_estimate_game,
             commands::ai_comment_game,
+            commands::base_ai::ai_estimate_base,
+            commands::base_ai::start_base_ai,
             commands::base_review_estimate,
             commands::start_base_review,
         ])

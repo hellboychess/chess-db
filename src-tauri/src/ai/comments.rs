@@ -959,6 +959,57 @@ pub fn comment_game(
     Ok(Commented { game, applied, usage })
 }
 
+/// Coups de la ligne principale (codes) et flux d'annotations (signes, commentaires, variantes) d'une
+/// partie : ce qu'il faut écrire dans la base pour une partie dont les coups ne changent pas.
+pub fn game_streams(game: &Game) -> Result<(Vec<u8>, Vec<u8>), String> {
+    use crate::parser::annot::AnnotWriter;
+    use crate::parser::movecode::encode_move;
+    let n = &game.nodes;
+    let code = |i: usize| -> Result<u8, String> {
+        let pos = position_of(&n[n[i].parent.ok_or("nœud sans parent")? as usize].fen).ok_or("position illisible")?;
+        let mv = n[i].uci.parse::<UciMove>().map_err(|e| e.to_string())?.to_move(&pos).map_err(|e| e.to_string())?;
+        Ok(encode_move(&pos, &mv))
+    };
+    fn run(n: &[MoveNode], mut i: usize, top: bool, w: &mut AnnotWriter, codes: &mut Vec<u8>, code: &dyn Fn(usize) -> Result<u8, String>) -> Result<(), String> {
+        loop {
+            if top {
+                w.main_move();
+                codes.push(code(i)?);
+            } else {
+                w.var_move(code(i)?);
+            }
+            n[i].nags.iter().for_each(|&g| w.nag(g));
+            n[i].comments_after.iter().for_each(|c| w.comment(c));
+            let p = n[i].parent.ok_or("nœud sans parent")? as usize;
+            if n[p].children[0] as usize == i {
+                for &v in &n[p].children[1..] {
+                    w.var_start();
+                    n[v as usize].comments_before.iter().for_each(|c| w.comment(c));
+                    run(n, v as usize, false, w, codes, code)?;
+                    w.var_end();
+                }
+            }
+            match n[i].children.first() {
+                Some(&c) => i = c as usize,
+                None => break,
+            }
+        }
+        Ok(())
+    }
+    let (mut w, mut codes) = (AnnotWriter::default(), Vec::new());
+    n[0].comments_after.iter().for_each(|c| w.comment(c));
+    if let Some(&first) = n[0].children.first() {
+        run(n, first as usize, true, &mut w, &mut codes, &code)?;
+    }
+    Ok((codes, w.finish()))
+}
+
+/// Analyse vide de `plies` demi-coups : sert à estimer avant l'analyse, ou quand la partie n'en a pas.
+pub fn empty_review(plies: usize) -> Review {
+    let at = || PositionReview { cp: None, mate: None, end: None, chances: 0.0, depth: 0, best: None, judgment: None, accuracy: None, loss: None, comment: None, line: Vec::new() };
+    Review { positions: (0..=plies).map(|_| at()).collect(), middlegame: None, endgame: None, white: Default::default(), black: Default::default() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1498,43 +1549,8 @@ mod tests {
 
     /// Texte du PGN d'une partie : relit l'arbre dans `movetext`.
     fn pgn_of(game: &Game) -> String {
-        use crate::parser::annot::AnnotWriter;
-        use crate::parser::movecode::encode_move;
-        let n = &game.nodes;
-        let code = |i: usize| {
-            let pos = position_from_fen(&n[n[i].parent.unwrap() as usize].fen).unwrap();
-            let mv = n[i].uci.parse::<UciMove>().unwrap().to_move(&pos).unwrap();
-            encode_move(&pos, &mv)
-        };
-        fn run(n: &[MoveNode], mut i: usize, top: bool, w: &mut AnnotWriter, codes: &mut Vec<u8>, code: &dyn Fn(usize) -> u8) {
-            loop {
-                if top {
-                    w.main_move();
-                    codes.push(code(i));
-                } else {
-                    w.var_move(code(i));
-                }
-                n[i].nags.iter().for_each(|&g| w.nag(g));
-                n[i].comments_after.iter().for_each(|c| w.comment(c));
-                let p = n[i].parent.unwrap() as usize;
-                if n[p].children[0] as usize == i {
-                    for &v in &n[p].children[1..] {
-                        w.var_start();
-                        n[v as usize].comments_before.iter().for_each(|c| w.comment(c));
-                        run(n, v as usize, false, w, codes, code);
-                        w.var_end();
-                    }
-                }
-                match n[i].children.first() {
-                    Some(&c) => i = c as usize,
-                    None => break,
-                }
-            }
-        }
-        let (mut w, mut codes) = (AnnotWriter::default(), Vec::new());
-        n[0].comments_after.iter().for_each(|c| w.comment(c));
-        run(n, n[0].children[0] as usize, true, &mut w, &mut codes, &code);
-        crate::parser::write::movetext(Chess::default(), &codes, &w.finish(), "*").unwrap()
+        let (codes, annotations) = game_streams(game).unwrap();
+        crate::parser::write::movetext(Chess::default(), &codes, &annotations, "*").unwrap()
     }
 
     fn snapshot(game: &Game) -> Vec<(String, Vec<String>, Vec<u8>, Vec<String>, usize)> {

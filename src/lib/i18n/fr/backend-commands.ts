@@ -108,6 +108,7 @@ export const backend_commands = {
   "backend.cmd.oneGameExpected": "Une partie attendue.",
   "backend.cmd.gameUnreadable": "Partie illisible : {error}",
   "backend.cmd.estimateInterrupted": "Estimation interrompue : {error}",
+  "backend.cmd.gameChanged": "La partie a été modifiée pendant le commentaire.",
   "backend.cmd.prepInterrupted": "Préparation interrompue : {error}",
   "backend.cmd.linkInvalid": "Lien non reconnu : {url}",
   "backend.cmd.linkGameNotFound": "La partie n° {id} n'existe pas dans « {path} ».",

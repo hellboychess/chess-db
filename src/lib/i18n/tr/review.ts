@@ -112,4 +112,12 @@ export const review = {
   "review.ai.cost": "Tahmini maliyet: {cost} (en çok {max}), {date} fiyatları.",
   "review.ai.subscription": "Claude Code aboneliği: jeton başına maliyet yok.",
   "review.ai.noPrice": "Model fiyatı bilinmiyor: maliyet tahmin edilmedi.",
+  "review.ai.requests": { one: "{count} istek", other: "{count} istek" },
+  "review.ai.redo": "Daha önce bir yapay zekâ tarafından yorumlanan oyunları da yorumla",
+  "review.ai.baseTokens": "Yorumlanacak {games}: toplam yaklaşık {input} jeton gönderilir, {output} alınır (en çok {max}), oyun başına bir istek.",
+  "review.ai.baseSubscription": "Claude Code aboneliği: jeton başına maliyet yok, ama bu {requests} aboneliğin kullanım sınırlarına sayılır; bir sınıra ulaşılırsa toplu işlem durur.",
+  "review.ai.baseNone": "Yorumlanacak oyun yok: yapay zekâ hepsini zaten yorumladı.",
+  "review.ai.confirmTitle": "Yapay zekâ ile yorumlansın mı?",
+  "review.ai.confirmText": "Motor analizinden sonra yapay zekâ veritabanındaki {games} yorumlayacak; yorumları mevcut olanlara eklenir.",
+  "review.ai.confirmGo": "Başlat",
 } as const satisfies Translation<typeof fr>;

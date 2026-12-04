@@ -90,6 +90,7 @@ use crate::parser::ParsedGame;
 use crate::storage::{Database, DbError, FLAG_DELETED, Game, GameHeader, ImportProgress, ImportReport};
 use crate::windows::{self, Windows};
 
+pub mod base_ai;
 pub mod online;
 
 pub const IMPORT_PROGRESS_EVENT: &str = "import-progress";

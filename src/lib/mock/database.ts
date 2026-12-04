@@ -55,6 +55,8 @@ import type {
   AiLevel,
   AiStatus,
   AiEstimate,
+  BaseAiEstimate,
+  BaseAiEvent,
   AiCommented,
   Review,
   ClaudeStatus,
@@ -1186,11 +1188,12 @@ export async function aiTest(_id: string, lang: string): Promise<AiReply> {
 
 // Fournisseur d'IA fictif actif, avec réglage de la réflexion. Pour tester les autres états depuis la console
 // du navigateur : `__mockAi.provider = null` (aucun fournisseur), `__mockAi.supportsReasoning = false`,
-// `__mockAi.subscription = true` (abonnement, sans coût au jeton).
-export const mockAi: { provider: string | null; supportsReasoning: boolean; subscription: boolean } = {
+// `__mockAi.subscription = true` (abonnement, sans coût au jeton), `__mockAi.fail = "auth"` (le lot de commentaires de la base s'arrête).
+export const mockAi: { provider: string | null; supportsReasoning: boolean; subscription: boolean; fail: "auth" | "rateLimit" | null } = {
   provider: "IA fictive",
   supportsReasoning: true,
   subscription: false,
+  fail: null,
 };
 if (typeof window !== "undefined") (window as unknown as { __mockAi: typeof mockAi }).__mockAi = mockAi;
 
@@ -1215,6 +1218,66 @@ export async function aiEstimateGame(game: Game, _review: Review, level: AiLevel
     subscription: mockAi.subscription,
     model: "modele-b",
   };
+}
+
+/** Aperçu : coût de commentaires sur la sélection (5000 parties sans sélection), parties de 82 demi-coups. */
+export async function aiEstimateBase(_base: string, selection: GameSelection | null, level: AiLevel, _redo: boolean): Promise<BaseAiEstimate> {
+  await delay();
+  if (!mockAi.provider) throw new Error("Aucun fournisseur d'IA n'est actif.");
+  const games = selection?.ranges ? selection.ranges.reduce((a, [s, e]) => a + e - s, 0) : 5000;
+  const input = games * (1500 + 82 * 60);
+  const [expected, max] = (level === "low" ? [11682, 16384] : level === "medium" ? [9663, 24576] : [23724, 32768]).map((n) => n * games);
+  const money = (out: number) => (mockAi.subscription ? null : (input * 3 + out * 15) / 1_000_000);
+  return {
+    games,
+    requests: games,
+    inputTokens: input,
+    outputTokensExpected: expected,
+    outputTokensMax: max,
+    cost: money(expected),
+    costMax: money(max),
+    priceDate: mockAi.subscription ? null : "2026-11-01",
+    subscription: mockAi.subscription,
+    model: "modele-b",
+  };
+}
+
+const baseAiListeners = new Set<(ev: BaseAiEvent) => void>();
+let baseAiTimer: ReturnType<typeof setInterval> | undefined;
+let baseAiLast: BaseAiEvent | null = null;
+
+/** Aperçu : un lot fictif, une partie toutes les 400 ms ; `__mockAi.fail = "auth"` l'arrête à la 3e partie. */
+export async function startBaseAi(_base: string, selection: GameSelection | null, _level: AiLevel, redo: boolean): Promise<void> {
+  const total = Math.min(selection?.ranges ? selection.ranges.reduce((a, [s, e]) => a + e - s, 0) : 5000, 40);
+  clearInterval(baseAiTimer);
+  const t0 = Date.now();
+  let ev: BaseAiEvent = { done: 0, total, skipped: 0, failed: 0, written: 0, dropped: 0, elapsedMs: 0, finished: false, cancelled: false };
+  baseAiLast = ev;
+  baseAiTimer = setInterval(() => {
+    const n = ev.done + 1;
+    const stop = mockAi.fail && n === 3;
+    ev = stop
+      ? { ...ev, finished: true, stoppedBy: mockAi.fail!, error: "Clé refusée par le fournisseur (code 401)." }
+      : { ...ev, done: n, written: ev.written + 8, dropped: ev.dropped + 1, skipped: ev.skipped + (!redo && n % 5 === 0 ? 1 : 0), failed: ev.failed + (n % 7 === 0 ? 1 : 0), finished: n >= total };
+    ev.elapsedMs = Date.now() - t0;
+    if (ev.finished) clearInterval(baseAiTimer);
+    baseAiLast = ev;
+    baseAiListeners.forEach((h) => h(ev));
+  }, 400);
+}
+
+/** Aperçu : arrête le lot fictif (appelé par `stopReview`). */
+export function stopBaseAi() {
+  if (!baseAiLast || baseAiLast.finished) return;
+  clearInterval(baseAiTimer);
+  baseAiLast = { ...baseAiLast, finished: true, cancelled: true };
+  const ev = baseAiLast;
+  baseAiListeners.forEach((h) => h(ev));
+}
+
+export async function onBaseAi(handler: (ev: BaseAiEvent) => void): Promise<() => void> {
+  baseAiListeners.add(handler);
+  return () => baseAiListeners.delete(handler);
 }
 
 export async function aiCommentGame(game: Game, _review: Review, level: AiLevel): Promise<AiCommented> {

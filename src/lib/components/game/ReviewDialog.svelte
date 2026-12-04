@@ -3,7 +3,8 @@
   // Base) : moteur, qualité (un profil Rapide, Équilibrée ou Profonde, ou un temps fixe de
   // 1 à 300 s par coup), cœurs, mémoire du moteur, et la durée estimée avant de lancer.
   // Pour une base, une durée longue est annoncée clairement ; les parties déjà analysées
-  // (coups inchangés) sont sautées.
+  // (coups inchangés) sont sautées. Les commentaires de l'IA (case « Ajouter les commentaires de l'IA ») :
+  // une partie, ou la sélection d'une base avec le coût de tout le lot, confirmé avant de lancer.
   import { untrack } from "svelte";
   import Dialog from "$lib/components/ui/Dialog.svelte";
   import Button from "$lib/components/ui/Button.svelte";
@@ -24,7 +25,7 @@
     msPerPosition,
     qualityLabel,
   } from "$lib/review";
-  import type { AiEstimate, AiLevel, AiStatus, EngineConfig, ReviewEstimate, ReviewProfile, ReviewSettings } from "$lib/chess/types";
+  import type { AiEstimate, AiLevel, AiStatus, BaseAiEstimate, EngineConfig, ReviewEstimate, ReviewProfile, ReviewSettings } from "$lib/chess/types";
 
   type Props = {
     open?: boolean;
@@ -36,10 +37,10 @@
     estimate?: ReviewEstimate | null;
     /** Ce qui est analysé, pour le titre : « 12 parties », « toute la base »… */
     what?: string;
-    /** Estimation du coût du commentaire par l'IA (fenêtre Partie) ; absente : pas de commentaires de l'IA. */
-    aiEstimate?: (level: AiLevel) => Promise<AiEstimate>;
-    /** `ai` : niveau de réflexion si « Ajouter les commentaires de l'IA » est coché, sinon `null`. */
-    onstart: (settings: ReviewSettings, workers: number, redo: boolean, ai: AiLevel | null) => void;
+    /** Estimation du coût du commentaire par l'IA (la partie, ou la sélection d'une base : `redo` compte aussi les parties déjà commentées) ; absente : pas de commentaires de l'IA. */
+    aiEstimate?: (level: AiLevel, redo: boolean) => Promise<AiEstimate | BaseAiEstimate>;
+    /** `ai` : niveau de réflexion si « Ajouter les commentaires de l'IA » est coché, sinon `null` ; `aiRedo` : (base) commenter aussi les parties déjà commentées. */
+    onstart: (settings: ReviewSettings, workers: number, redo: boolean, ai: AiLevel | null, aiRedo: boolean) => void;
     onmanage?: () => void;
   };
   let { open = $bindable(false), mode, engines, positions = 0, estimate = null, what = "", aiEstimate, onstart, onmanage }: Props = $props();
@@ -58,7 +59,9 @@
   let aiOn = $state(false);
   let aiLevel = $state<AiLevel>("medium");
   let ai = $state<AiStatus | null>(null);
-  let aiCost = $state<AiEstimate | null>(null);
+  let aiRedo = $state(false);
+  let confirmOpen = $state(false);
+  let aiCost = $state<AiEstimate | BaseAiEstimate | null>(null);
   let aiFailed = $state(false);
   const AI_LEVELS: [AiLevel, "review.ai.low" | "review.ai.medium" | "review.ai.high"][] = [
     ["low", "review.ai.low"],
@@ -86,6 +89,8 @@
       workers = Math.min(cores, settings.reviewWorkers);
       redo = false;
       aiOn = false;
+      aiRedo = false;
+      confirmOpen = false;
       aiLevel = settings.aiLevel;
       aiCost = null;
       ai = null;
@@ -96,13 +101,14 @@
   let aiSeq = 0;
   $effect(() => {
     const level = aiLevel;
+    const again = aiRedo;
     const wanted = open && aiOn && !!ai?.provider && !!aiEstimate;
     if (!wanted) return;
     const seq = ++aiSeq;
     untrack(() => {
       aiCost = null;
       aiFailed = false;
-      void aiEstimate!(level)
+      void aiEstimate!(level, again)
         .then((e) => seq === aiSeq && (aiCost = e))
         .catch(() => seq === aiSeq && (aiFailed = true));
     });
@@ -136,11 +142,23 @@
   );
   const long = $derived(mode === "base" && duration > LONG_REVIEW_MS);
   const memory = $derived(mode === "base" ? hash * workers : hash);
-  const ready = $derived(!!engine && (mode === "game" ? positions > 1 : !!estimate && games > 0));
+  /** Lot de commentaires de l'IA demandé pour une base. */
+  const baseAi = $derived(mode === "base" && aiOn && !!ai?.provider && !!aiEstimate);
+  /** Parties à commenter ; `null` tant que l'estimation n'est pas là. */
+  const aiRequests = $derived(aiCost && "requests" in aiCost ? aiCost.requests : null);
+  /** Sans rien à analyser par le moteur, le lot peut ne faire que les commentaires. */
+  const ready = $derived(
+    !!engine && (mode === "game" ? positions > 1 : !!estimate && (games > 0 ? !baseAi || !!aiCost : baseAi && !!aiRequests)),
+  );
 
   function start(e?: Event) {
     e?.preventDefault();
     if (!ready) return;
+    if (baseAi && !!aiRequests && !confirmOpen) {
+      confirmOpen = true;
+      return;
+    }
+    confirmOpen = false;
     settings.reviewEngine = engine;
     settings.reviewSeconds = seconds;
     if (picked) settings.reviewProfile = picked;
@@ -150,7 +168,9 @@
     const aiAsked = mode === "game" && aiOn && !!ai?.provider;
     if (aiAsked) settings.aiLevel = aiLevel;
     open = false;
-    onstart({ engine, seconds, threads: mode === "game" ? threads : 1, hash, profile }, workers, redo, aiAsked ? aiLevel : null);
+    const aiBase = baseAi && !!aiRequests;
+    if (aiBase) settings.aiLevel = aiLevel;
+    onstart({ engine, seconds, threads: mode === "game" ? threads : 1, hash, profile }, workers, redo, aiAsked || aiBase ? aiLevel : null, aiRedo);
   }
 </script>
 
@@ -236,7 +256,7 @@
         {/if}
       {/if}
 
-      {#if mode === "game" && aiEstimate}
+      {#if aiEstimate}
         <div class="ai">
           <label class="check"><input type="checkbox" bind:checked={aiOn} disabled={!ai?.provider} /> {t("review.ai.comment")}</label>
           {#if ai && !ai.provider}
@@ -251,15 +271,24 @@
             {#if !ai.supportsReasoning}
               <p class="hint">{t("review.ai.noReasoning")}</p>
             {/if}
+            {#if mode === "base"}
+              <label class="check"><input type="checkbox" bind:checked={aiRedo} /> {t("review.ai.redo")}</label>
+            {/if}
             <p class="hint" aria-live="polite">
               {#if aiFailed}
                 {t("review.ai.estimateFailed")}
               {:else if !aiCost}
                 {t("review.ai.estimating")}
+              {:else if aiRequests === 0}
+                {t("review.ai.baseNone")}
               {:else}
-                {t("review.ai.tokens", { input: fmt(aiCost.inputTokens), output: fmt(aiCost.outputTokensExpected), max: fmt(aiCost.outputTokensMax) })}
+                {#if aiRequests !== null}
+                  {t("review.ai.baseTokens", { games: t("common.games", { count: aiRequests }), input: fmt(aiCost.inputTokens), output: fmt(aiCost.outputTokensExpected), max: fmt(aiCost.outputTokensMax) })}
+                {:else}
+                  {t("review.ai.tokens", { input: fmt(aiCost.inputTokens), output: fmt(aiCost.outputTokensExpected), max: fmt(aiCost.outputTokensMax) })}
+                {/if}
                 {#if aiCost.subscription}
-                  {t("review.ai.subscription")}
+                  {aiRequests !== null ? t("review.ai.baseSubscription", { requests: t("review.ai.requests", { count: aiRequests }) }) : t("review.ai.subscription")}
                 {:else if aiCost.cost !== null && aiCost.costMax !== null}
                   {t("review.ai.cost", { cost: fmt(aiCost.cost, { style: "currency", currency: "USD" }), max: fmt(aiCost.costMax, { style: "currency", currency: "USD" }), date: aiCost.priceDate ?? "" })}
                 {:else}
@@ -289,6 +318,25 @@
   </form>
   {#snippet actions()}
     <Button variant="primary" type="submit" form="{uid}-form" disabled={!ready}>{long ? t("review.dialog.startAnyway") : t("review.dialog.start")}</Button>
+  {/snippet}
+</Dialog>
+
+<Dialog title={t("review.ai.confirmTitle")} bind:open={confirmOpen} width="30rem" closeLabel={t("common.cancel")} closeVariant="secondary">
+  <p>{t("review.ai.confirmText", { games: t("common.games", { count: aiRequests ?? 0 }) })}</p>
+  {#if aiCost}
+    <p class="hint">
+      {t("review.ai.baseTokens", { games: t("common.games", { count: aiRequests ?? 0 }), input: fmt(aiCost.inputTokens), output: fmt(aiCost.outputTokensExpected), max: fmt(aiCost.outputTokensMax) })}
+      {#if aiCost.subscription}
+        {t("review.ai.baseSubscription", { requests: t("review.ai.requests", { count: aiRequests ?? 0 }) })}
+      {:else if aiCost.cost !== null && aiCost.costMax !== null}
+        {t("review.ai.cost", { cost: fmt(aiCost.cost, { style: "currency", currency: "USD" }), max: fmt(aiCost.costMax, { style: "currency", currency: "USD" }), date: aiCost.priceDate ?? "" })}
+      {:else}
+        {t("review.ai.noPrice")}
+      {/if}
+    </p>
+  {/if}
+  {#snippet actions()}
+    <Button variant="primary" onclick={() => start()}>{t("review.ai.confirmGo")}</Button>
   {/snippet}
 </Dialog>
 

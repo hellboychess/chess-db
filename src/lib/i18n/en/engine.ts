@@ -200,6 +200,8 @@ export const engine = {
     "The first {max} games out of {total}: to see them all, use Game › Search this position in the database (Ctrl+Shift+F).",
   "engine.ref.menuLabel": "Game",
   "engine.ref.openGame": "Open the game",
+  "engine.ref.attachComment": "Copy the game as a comment in the current game",
+  "engine.ref.attachVariation": "Copy the game as a variation in the current game",
   "engine.ref.copyGame": "Copy the game (PGN)",
   "engine.ref.copyGameTo": "Copy the game to a database…",
   "engine.ref.exportGame": "Export the game as PGN…",

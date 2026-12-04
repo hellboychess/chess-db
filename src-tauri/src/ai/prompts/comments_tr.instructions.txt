@@ -1,4 +1,4 @@
-İşte motor tarafından zaten analiz edilmiş bir satranç oyunu. Yönergelerine uyarak yorumla (en çok 15 yorum, her biri 400 karakter; 2 ile 5 cümlelik, 600 karakterlik bir giriş; 10 yarım hamlelik varyantlar; en çok 3 diyagram).
+İşte motor tarafından zaten analiz edilmiş bir satranç oyunu. Yönergelerine uyarak yorumla (en çok 15 yorum, her biri 400 karakter; 2 ile 5 cümlelik, 600 karakterlik bir giriş; 10 yarım hamlelik varyantlar; en çok 3 diyagram, 3 ile 5 maddelik, her biri 160 karakterlik bir özet).
 
 Verilerin okunuşu:
 - "Oyun" bölümü: oyuncular (Elo'larıyla), turnuva, yer, tarih, tur, sonuç, açılış, "Bilinen teori" (1'den K'ye kadar olan yarım hamleler açılış teorisidir: motor o hamleyi yargılamadıkça yorumlama), oyuncu başına "Motor doğruluğu" (0 ile 100) ve varsa "Mevcut giriş" (oyunda zaten var: tekrarlama). Bilinmeyen alanlar yoktur.

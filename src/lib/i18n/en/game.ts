@@ -114,6 +114,10 @@ export const game = {
   // --- Confirmations brèves (barre d'état, 2,5 s) ---
   "game.say.saved": "Game saved",
   "game.say.savedNumbered": "Game saved (no. {n})",
+  "game.say.refComment": "Game copied as a comment",
+  "game.say.refVariation": "Rest of the game copied as a variation",
+  "game.say.refNoContinuation": "This game has no continuation from the displayed position",
+  "game.error.refAttach": "Could not copy the game",
   "game.say.lineAdded": "Line added as a variation",
   "game.say.lineExists": "This line is already in the game",
   "game.say.reviewSaved": "Analysis complete and saved in the database",

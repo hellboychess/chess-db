@@ -26,17 +26,20 @@
     onLibraryChanged,
     onLinkFailed,
     onMaintenanceProgress,
+    onOpenPgn,
     onQuitBlocked,
     openBaseWindow,
     openGameWindow,
     pickBackupFile,
     pickBackupSaveFile,
     pickFolder,
+    pickPgnFile,
     quitApp,
     removeBase,
     renameBase,
     requestSaves,
     restoreBackup,
+    takePendingPgn,
     revealFolder,
     setMyBasesDir,
     setWindowTitle,
@@ -65,7 +68,12 @@
   onMount(() => {
     setWindowTitle("Chess DB");
     load();
+    // PGN qui a lancé le programme (double-clic) : ouvert dès que l'accueil est prêt.
+    void takePendingPgn().then((p) => {
+      if (p) void openPgn(p);
+    });
     const stops = [
+      onOpenPgn((p) => void openPgn(p)),
       onLibraryChanged(load),
       onQuitBlocked(() => void showQuit()),
       // Lien chessdb:// d'un rapport qui ne peut pas s'ouvrir (base déplacée, partie absente).
@@ -216,6 +224,59 @@
 
   let importer: ImportDialog;
   let task = $state("");
+  /** Base à ouvrir dès que l'import en cours est fini (« Ouvrir un PGN »). */
+  let openAfterImport: string | null = null;
+
+  /**
+   * « Ouvrir un PGN » : choisit un fichier, le charge dans une base qui porte son nom (« nom (2) » si
+   * ce nom est pris) et ouvre cette base, sans autre question. Le fichier d'origine n'est pas modifié.
+   */
+  async function openPgn(given: string | null = null) {
+    if (task) return;
+    let path: string | null = given;
+    if (!path) {
+      try {
+        path = await pickPgnFile();
+      } catch (e) {
+        message = String(e);
+        return;
+      }
+    }
+    if (!path) return;
+    const stem = (path.split(/[\\/]/).pop() ?? "").replace(/\.pgn$/i, "").replace(/[\\/:*?"<>|]+/g, " ").trim() || t("home.openPgn.defaultName");
+    let created: BaseSummary | null = null;
+    let lastError: unknown = null;
+    for (let n = 1; n <= 20 && !created; n++) {
+      try {
+        created = await createBase(n === 1 ? stem : `${stem} (${n})`);
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (!created) {
+      message = String(lastError).replace(/^Error: /, "");
+      return;
+    }
+    await load();
+    group = group === "added" || group === "recent" ? "all" : group;
+    selectedPath = created.path;
+    openAfterImport = created.path;
+    importer.start(created.path, created.name, path);
+  }
+
+  async function onImported() {
+    await load();
+    const path = openAfterImport;
+    openAfterImport = null;
+    if (path) {
+      importer.dismiss();
+      try {
+        await openBaseWindow(path);
+      } catch (e) {
+        message = String(e);
+      }
+    }
+  }
   function importInto(b: BaseSummary | null) {
     if (b && !b.missing) importer.start(b.path, b.name);
   }
@@ -433,6 +494,7 @@
       label: t("home.menu.file"),
       items: [
         { label: t("home.menu.newBase"), shortcut: "Ctrl+N", run: () => startCreate() },
+        { label: t("home.menu.openPgn"), shortcut: "Ctrl+Shift+O", run: () => void openPgn(), disabled: !!task },
         { label: t("home.menu.addExisting"), shortcut: "Ctrl+O", run: addExisting },
         { label: t("home.menu.importNew"), shortcut: "Ctrl+I", run: () => startCreate(true), disabled: !!task },
         { label: t("home.menu.importOnline"), run: () => importOnlineInto(selected) },
@@ -478,6 +540,7 @@
     const actions: Record<string, () => void> = {
       "Ctrl+n": () => startCreate(),
       "Ctrl+o": addExisting,
+      "Ctrl+Shift+O": () => void openPgn(),
       "Ctrl+i": () => !task && startCreate(true),
       "Ctrl+Shift+N": () => openGameWindow({}),
       "Ctrl+,": () => (settingsOpen = true),
@@ -522,6 +585,7 @@
     <MenuBar bind:this={menubar} {menus} />
     <div class="toolbar" role="toolbar" aria-label={t("home.toolbar.label")}>
       <ToolButton icon="plus" label={t("home.tool.newBase")} shortcut="Ctrl+N" text="wide" title={t("home.tool.newBaseTitle")} onclick={() => startCreate()} />
+      <ToolButton icon="open" label={t("home.tool.openPgn")} text="wide" shortcut="Ctrl+Shift+O" title={t("home.tool.openPgnTitle")} disabled={!!task} onclick={() => void openPgn()} />
       <ToolButton icon="folder" label={t("home.tool.addExisting")} short={t("home.tool.addExistingShort")} text="wide" shortcut="Ctrl+O" title={t("home.tool.addExistingTitle")} onclick={addExisting} />
       <ToolButton icon="import" label={t("home.tool.importPgn")} text="wide" shortcut="Ctrl+I" title={t("home.tool.importPgnTitle")} disabled={!!task} onclick={() => startCreate(true)} />
       <span class="tool-sep" aria-hidden="true"></span>
@@ -540,7 +604,7 @@
       <ToolButton icon="backup" label={t("home.tool.backup")} disabled={!usable || !!work} onclick={() => void backupSelected(selected)} />
       <ToolButton icon="trash" label={t("home.tool.delete")} shortcut={t("home.key.shiftDelete")} disabled={!usable} onclick={() => startDelete(selected)} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <ToolButton icon="newGame" label={t("home.tool.newGame")} text="wide" shortcut={t("home.key.ctrlShiftN")} title={t("home.tool.newGameTitle")} onclick={() => openGameWindow({})} />
+      <ToolButton icon="newGame" label={t("home.tool.newGame")} text shortcut={t("home.key.ctrlShiftN")} title={t("home.tool.newGameTitle")} onclick={() => openGameWindow({})} />
 
       <label class="searchbox">
         <span class="visually-hidden">{t("home.filter.label")}</span>
@@ -657,7 +721,7 @@
   </footer>
 </div>
 
-<ImportDialog bind:this={importer} bind:status={task} onimported={load} />
+<ImportDialog bind:this={importer} bind:status={task} onimported={onImported} />
 <OnlineImportDialog bind:this={onlineImporter} bind:status={onlineTask} onimported={load} />
 <SettingsDialog bind:open={settingsOpen} />
 

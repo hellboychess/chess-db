@@ -49,6 +49,10 @@ pub const MAX_INTRO_CHARS: usize = 600;
 pub const MAX_VARIATION_PLIES: usize = 10;
 /// Nombre maximal de diagrammes demandés dans une réponse.
 pub const MAX_DIAGRAMS: usize = 3;
+/// Nombre maximal de points du bilan de fin de partie.
+pub const MAX_SUMMARY_POINTS: usize = 5;
+/// Longueur maximale d'un point du bilan, en caractères.
+pub const MAX_SUMMARY_CHARS: usize = 160;
 /// Nombre maximal de moments clés dans la charge utile.
 pub const KEY_MOMENTS_MAX: usize = 8;
 /// Écart minimal, en demi-coups, entre deux moments clés choisis par leur amplitude.
@@ -504,6 +508,11 @@ pub fn schema() -> Value {
                 "type": "string",
                 "description": format!("Introduction of the game, 2 to 5 sentences, at most {MAX_INTRO_CHARS} characters. Empty string if none.")
             },
+            "summary": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": format!("Wrap-up of the game: 3 to {MAX_SUMMARY_POINTS} short points, at most {MAX_SUMMARY_CHARS} characters each, one per item, no bullet or number. Empty array if none.")
+            },
             "comments": {
                 "type": "array",
                 "description": format!("The comments, at most {MAX_COMMENTS}, in increasing ply order. Empty array if none."),
@@ -543,7 +552,7 @@ pub fn schema() -> Value {
                 }
             }
         },
-        "required": ["intro", "comments"],
+        "required": ["intro", "summary", "comments"],
         "additionalProperties": false
     })
 }
@@ -556,6 +565,9 @@ pub struct AiComments {
     /// Introduction ; vide ou blanche : `None`.
     #[serde(default)]
     pub intro: Option<String>,
+    /// Bilan de la partie en quelques points (vide : pas de bilan).
+    #[serde(default, deserialize_with = "or_default")]
+    pub summary: Vec<String>,
     #[serde(default, deserialize_with = "or_default")]
     pub comments: Vec<AiComment>,
 }
@@ -874,6 +886,43 @@ pub fn apply(game: &mut Game, review: &Review, theory_plies: usize, reply: &AiCo
     out
 }
 
+/// Titre du bilan, dans la langue de l'interface.
+fn summary_label(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Fr => "Bilan",
+        Lang::En => "Summary",
+        Lang::Tr => "Özet",
+    }
+}
+
+/// Écrit le bilan en commentaire du dernier coup de la ligne principale : « Bilan : • point • point ».
+/// Un point qui cite un coup faux (numéro, couleur ou coup qui n'est pas ceux de la partie) est écarté ;
+/// au plus `MAX_SUMMARY_POINTS` points de `MAX_SUMMARY_CHARS` caractères. Renvoie vrai si un bilan est écrit.
+pub fn apply_summary(game: &mut Game, points: &[String], lang: Lang) -> bool {
+    let main = main_line(game);
+    let Some(&last) = main.last().filter(|&&n| n != 0) else { return false };
+    let known: Vec<(u32, bool, String)> =
+        main.iter().skip(1).map(|&n| (game.nodes[n].number, game.nodes[n].white, plain(&game.nodes[n].san))).collect();
+    let kept: Vec<String> = points
+        .iter()
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .filter(|p| {
+            cited_moves(p).into_iter().all(|(n, w, tok)| {
+                let r = readings(&tok);
+                r.is_empty() || known.iter().any(|(kn, kw, ks)| *kn == n && *kw == w && r.contains(ks))
+            })
+        })
+        .take(MAX_SUMMARY_POINTS)
+        .map(|p| format!("• {}", truncate_words(p, MAX_SUMMARY_CHARS)))
+        .collect();
+    if kept.is_empty() {
+        return false;
+    }
+    game.nodes[last].comments_after.push(format!("{} : {}", summary_label(lang), kept.join(" ")));
+    true
+}
+
 // --- Commentaire d'une partie, de bout en bout ---
 
 /// Ce que le fournisseur a consommé pour une réponse.
@@ -946,7 +995,10 @@ pub fn comment_game(
     let reply = call(system, &user, &schema(), level.max_tokens(), CALL_TIMEOUT, Some(level))?;
     let comments = parse(&reply.json)?;
     let theory = known_theory_plies(&game);
-    let applied = apply(&mut game, review, theory, &comments);
+    let mut applied = apply(&mut game, review, theory, &comments);
+    if apply_summary(&mut game, &comments.summary, lang) {
+        applied.written += 1;
+    }
     set_annotator(&mut game, &reply.model);
     let usage = Usage {
         model: reply.model,
@@ -1305,7 +1357,7 @@ mod tests {
         for lang in [Lang::Fr, Lang::En, Lang::Tr] {
             let (system, instructions) = prompts(lang);
             let all = format!("{system}\n{instructions}");
-            for n in [MAX_COMMENTS, MAX_TEXT_CHARS, MAX_INTRO_CHARS, MAX_VARIATION_PLIES, MAX_DIAGRAMS] {
+            for n in [MAX_COMMENTS, MAX_TEXT_CHARS, MAX_INTRO_CHARS, MAX_VARIATION_PLIES, MAX_DIAGRAMS, MAX_SUMMARY_POINTS, MAX_SUMMARY_CHARS] {
                 assert!(system.contains(&n.to_string()), "{lang:?} système sans {n}");
                 assert!(instructions.contains(&n.to_string()), "{lang:?} consigne d'usage sans {n}");
             }
@@ -1349,7 +1401,7 @@ mod tests {
     }
 
     fn reply(comments: Vec<AiComment>) -> AiComments {
-        AiComments { intro: None, comments }
+        AiComments { comments, ..Default::default() }
     }
 
     fn node_of(game: &Game, ply: usize) -> &MoveNode {
@@ -1535,7 +1587,7 @@ mod tests {
     fn apply_troncature_aux_mots() {
         let (mut game, rv) = short();
         let words = "mot ".repeat(300);
-        let r = apply(&mut game, &rv, 6, &AiComments { intro: Some(words.clone()), comments: vec![ai(20, &words)] });
+        let r = apply(&mut game, &rv, 6, &AiComments { intro: Some(words.clone()), comments: vec![ai(20, &words)], ..Default::default() });
         assert_eq!(r.written, 2);
         let intro = &game.nodes[0].comments_after;
         let text = &node_of(&game, 20).comments_after[0];
@@ -1570,7 +1622,7 @@ mod tests {
             AiComment { nag_move: Some(6), nag_position: Some(15), ..ai(17, "Attaque la dame.") },
             ai(12, "Le pion e4 est repris."),
         ];
-        let r = apply(&mut game, &rv, 6, &AiComments { intro: Some("Une partie vive.".into()), comments });
+        let r = apply(&mut game, &rv, 6, &AiComments { intro: Some("Une partie vive.".into()), comments, ..Default::default() });
         assert_eq!((r.dropped_theory, r.written, r.diagrams, r.dropped_variations), (1, 6, 2, 0));
         // L1 : chaque ancienne donnée est toujours là, à sa place, devant les ajouts.
         let new = snapshot(&game);
@@ -1620,19 +1672,43 @@ mod tests {
     }
 
     #[test]
+    fn bilan_ecrit_sur_le_dernier_coup() {
+        let (mut game, _) = short();
+        let main = main_line(&game);
+        let last = *main.last().unwrap();
+        let before = game.nodes[last].comments_after.len();
+        let long = "mot ".repeat(80);
+        let pts: Vec<String> = ["  Une partie tactique.  ", "", "Le tournant : 99.Cf3 gagne.", "Deux", "Trois", "Quatre", "Cinq"]
+            .iter()
+            .map(|s| s.to_string())
+            .chain([long])
+            .collect();
+        assert!(apply_summary(&mut game, &pts, Lang::Fr));
+        let c = game.nodes[last].comments_after.last().unwrap();
+        assert_eq!(game.nodes[last].comments_after.len(), before + 1, "ajouté, rien d'enlevé");
+        assert!(c.starts_with("Bilan : • Une partie tactique. • Deux • Trois • Quatre • Cinq"), "{c}");
+        assert!(!c.contains("99.") && c.matches('•').count() == MAX_SUMMARY_POINTS);
+        let (mut g2, _) = short();
+        assert!(!apply_summary(&mut g2, &["".into(), "99.Cf3".into()], Lang::En));
+        assert!(apply_summary(&mut g2, &["Fine.".into()], Lang::En));
+        assert!(g2.nodes[last].comments_after.last().unwrap().starts_with("Summary : • Fine."));
+    }
+
+    #[test]
     fn comment_game_reussite() {
         let (_, rv) = short();
         let seen = std::cell::RefCell::new(None);
         let out = comment_game(&pgn_text(0), &rv, Lang::Fr, Level::Medium, |system, user, _schema, max, timeout, reasoning| {
             *seen.borrow_mut() = Some((system.to_owned(), user.to_owned(), max, timeout, reasoning));
-            Ok(fake_reply(json!({"intro": "Une partie courte.", "comments": [{"ply": 17, "text": "Le moteur préfère autre chose."}]})))
+            Ok(fake_reply(json!({"intro": "Une partie courte.", "summary": ["Une partie courte."], "comments": [{"ply": 17, "text": "Le moteur préfère autre chose."}]})))
         })
         .unwrap();
         let (system, user, max, timeout, reasoning) = seen.into_inner().unwrap();
         assert_eq!((system.as_str(), max, timeout, reasoning), (prompts(Lang::Fr).0, 24576, std::time::Duration::from_secs(180), Some(Level::Medium)));
         assert!(user.starts_with(&prompts(Lang::Fr).1));
-        assert_eq!(out.applied.written, 2);
+        assert_eq!(out.applied.written, 3);
         assert_eq!(out.game.nodes[0].comments_after.last().map(String::as_str), Some("Une partie courte."));
+        assert_eq!(out.game.nodes[*main_line(&out.game).last().unwrap()].comments_after.last().map(String::as_str), Some("Bilan : • Une partie courte."));
         assert_eq!(node_of(&out.game, 17).comments_after.last().map(String::as_str), Some("Le moteur préfère autre chose."));
         assert!(out.game.tags.contains(&("Annotator".to_owned(), "faux-modele".to_owned())));
         assert_eq!(out.usage.input_tokens, Some(1200));

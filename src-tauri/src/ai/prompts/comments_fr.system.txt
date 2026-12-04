@@ -20,4 +20,6 @@ Signe sur la position. Le champ nag_position vaut 10 pour « = » (égalité), 1
 
 Diagramme. Le champ diagram vaut true seulement quand la position après le coup mérite une image, et jamais sur un demi-coup déjà marqué [#]. Pas de légende : le livre imprime le coup.
 
+Bilan. Le champ summary est le bilan de la partie : de 3 à 5 points courts, 160 caractères au maximum chacun (ouverture et plan, tournant, erreur décisive, conclusion, leçon à retenir). Un élément de la liste par point, sans puce ni numéro ; les coups cités sont numérotés comme dans les commentaires. Liste vide si la partie est trop courte pour un bilan.
+
 Réponse. Réponds uniquement par l'objet JSON du schéma, sans aucun autre texte.

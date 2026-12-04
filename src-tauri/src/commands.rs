@@ -142,6 +142,8 @@ pub struct AppState {
     pub review_pending: Mutex<HashMap<String, PendingReview>>,
     /// Imports en ligne en cours, par base : de quoi les annuler (voir `online`).
     pub online: Mutex<HashMap<String, crate::online::Cancel>>,
+    /// Fichier PGN qui a lancé le programme (double-clic), en attente de l'accueil (`pgn_open`).
+    pub pending_pgn: Mutex<Option<String>>,
 }
 
 /// Erreur renvoyée au JS : la promesse `invoke` est rejetée avec ce message.
@@ -1163,6 +1165,7 @@ fn print_core(
     title: Option<&str>,
     subtitle: Option<&str>,
     diagram_width_cm: Option<f32>,
+    page_per_game: bool,
     path: &str,
     emit: impl Fn(u64, u64, bool),
     pdf: impl FnOnce(&str) -> CmdResult<()>,
@@ -1178,10 +1181,10 @@ fn print_core(
         emit(i as u64 + 1, total, false);
     }
     if path.to_lowercase().ends_with(".docx") {
-        let bytes = crate::print::docx::books_docx(&books, title, subtitle, diagram_width_cm)?;
+        let bytes = crate::print::docx::books_docx_layout(&books, title, subtitle, diagram_width_cm, page_per_game)?;
         return std::fs::write(path, bytes).map_err(|e| e.to_string());
     }
-    let html = crate::print::html::books_html(&books, title, subtitle, diagram_width_cm);
+    let html = crate::print::html::books_html_layout(&books, title, subtitle, diagram_width_cm, page_per_game);
     pdf(&html)
 }
 
@@ -1201,6 +1204,7 @@ pub async fn print_games(
     title: Option<String>,
     subtitle: Option<String>,
     diagram_width_cm: Option<f32>,
+    page_per_game: Option<bool>,
     path: String,
 ) -> CmdResult<String> {
     let lang = i18n::ui();
@@ -1229,6 +1233,7 @@ pub async fn print_games(
                 title_ref,
                 sub_ref,
                 diagram_width_cm,
+                page_per_game.unwrap_or(false),
                 &path,
                 emit,
                 |html| crate::print::pdf::html_to_pdf(&printer, html, &path),
@@ -1251,6 +1256,7 @@ pub async fn print_games(
                 title_ref,
                 sub_ref,
                 diagram_width_cm,
+                page_per_game.unwrap_or(false),
                 &path,
                 emit,
                 |html| crate::print::pdf::html_to_pdf(&printer, html, &path),
@@ -2992,7 +2998,7 @@ mod tests {
     fn print_zero_games_is_error() {
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("none.pdf");
-        let e = print_core(0, |_| unreachable!(), None, None, None, out.to_str().unwrap(), |_, _, _| {}, |_| Ok(())).unwrap_err();
+        let e = print_core(0, |_| unreachable!(), None, None, None, false, out.to_str().unwrap(), |_, _, _| {}, |_| Ok(())).unwrap_err();
         assert!(e.contains("printNoGames"), "{e}");
         assert!(!out.exists());
     }
@@ -3054,7 +3060,7 @@ mod tests {
             result: "*".into(),
             lang: i18n::Lang::Fr,
         };
-        print_core(1, |_| Ok(book.clone()), None, None, None, out.to_str().unwrap(), |_, _, _| {}, |_| Err("pdf".into())).unwrap();
+        print_core(1, |_| Ok(book.clone()), None, None, None, false, out.to_str().unwrap(), |_, _, _| {}, |_| Err("pdf".into())).unwrap();
         let bytes = std::fs::read(&out).unwrap();
         assert_eq!(&bytes[..2], b"PK");
         let _ = std::fs::remove_file(&out);
@@ -3091,6 +3097,7 @@ mod tests {
             Some("Trois parties"),
             Some("Essai"),
             None,
+            false,
             out.to_str().unwrap(),
             |d, t, f| events.borrow_mut().push((d, t, f)),
             |html| {

@@ -1,4 +1,4 @@
-Here is a chess game already analysed by the engine. Comment on it following your instructions (at most 15 comments of 400 characters, an introduction of 2 to 5 sentences and 600 characters, variations of 10 plies, at most 3 diagrams).
+Here is a chess game already analysed by the engine. Comment on it following your instructions (at most 15 comments of 400 characters, an introduction of 2 to 5 sentences and 600 characters, variations of 10 plies, at most 3 diagrams, a summary of 3 to 5 points of 160 characters).
 
 How to read the data:
 - "Game" section: the players (with their Elo), the event, the site, the date, the round, the result, the opening, "Known theory" (plies 1 to K are opening theory: do not comment on them, unless the engine judged that move), "Engine accuracy" per player (0 to 100) and, if there is one, "Existing introduction" (already in the game: do not repeat it). Unknown fields are absent.

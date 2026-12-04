@@ -1,4 +1,4 @@
-Voici une partie d'échecs déjà analysée par le moteur. Commente-la en suivant tes consignes (au plus 15 commentaires de 400 caractères, une introduction de 2 à 5 phrases et 600 caractères, des variantes de 10 demi-coups, au plus 3 diagrammes).
+Voici une partie d'échecs déjà analysée par le moteur. Commente-la en suivant tes consignes (au plus 15 commentaires de 400 caractères, une introduction de 2 à 5 phrases et 600 caractères, des variantes de 10 demi-coups, au plus 3 diagrammes, un bilan de 3 à 5 points de 160 caractères).
 
 Comment lire les données :
 - Section « Partie » : les joueurs (avec leur Elo), le tournoi, le lieu, la date, la ronde, le résultat, l'ouverture, « Théorie connue » (les demi-coups 1 à K sont de la théorie d'ouverture : ne les commente pas, sauf jugement du moteur sur ce coup), « Précision du moteur » par joueur (0 à 100) et, s'il existe, « Introduction existante » (déjà dans la partie : ne la répète pas). Les champs inconnus sont absents.

@@ -36,6 +36,9 @@
     "publisher": "Chess DB",
     "copyright": "© 2026 Chess DB",
     "category": "Utility",
+    "fileAssociations": [
+      { "ext": ["pgn"], "name": "Fichier PGN", "description": "Parties d'échecs (PGN)", "role": "Editor" }
+    ],
     "shortDescription": "Base de parties d'échecs",
     "longDescription": "Chess DB : gestion de bases de parties d'échecs (PGN), recherche, analyse avec moteur.",
     "windows": {

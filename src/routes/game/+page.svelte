@@ -112,7 +112,8 @@
   import type { Arrow } from "$lib/components/board/Board.svelte";
   import { moveGlyph, type BoardGlyph } from "$lib/chess/glyphs";
   import { movesLabel, requestPositionSearch } from "$lib/positionSearch";
-  import { fmt, t, tParts } from "$lib/i18n/index.svelte";
+  import { fmt, locale, t, tParts } from "$lib/i18n/index.svelte";
+  import { lineFrom } from "$lib/chess/tree";
 
   const defaults = { boardWidth: 760 };
   const layout = persistedLayout("game", defaults);
@@ -593,6 +594,52 @@
 
   const setEngineLines = (n: number) => (settings.engineLines = Math.max(1, Math.min(MAX_ENGINE_LINES, n)));
 
+  /**
+   * Clic droit sur une partie de la base de référence : sa suite, à partir de la position affichée, est copiée
+   * dans la partie courante, en commentaire (joueurs, lieu, résultat et coups, en lettres de la langue) ou
+   * en variante (non enregistrée tant que la partie ne l'est pas).
+   */
+  async function attachReference(id: number, as: "comment" | "variation") {
+    const cur = session.node;
+    if (!refBase || !cur) return;
+    try {
+      const g = await getGame(refBase, id);
+      const key = (f: string) => f.trim().split(/\s+/).slice(0, 4).join(" ");
+      const line = lineFrom(g.nodes, 0);
+      const k = line.findIndex((n) => key(g.nodes[n].fen) === key(cur.fen));
+      const next = k >= 0 ? line.slice(k + 1).map((n) => g.nodes[n]) : [];
+      if (as === "variation") {
+        if (!next.length) return say(t("game.say.refNoContinuation"));
+        const before = session.nodes.length;
+        session.insertLine(
+          next.map((n) => ({
+            uci: n.uci,
+            san: n.san,
+            from: n.uci.slice(0, 2),
+            to: n.uci.slice(2, 4),
+            promotion: (n.uci[4] as LegalMove["promotion"]) || undefined,
+            fen: n.fen,
+          })),
+        );
+        return say(session.nodes.length > before ? t("game.say.refVariation") : t("game.say.lineExists"));
+      }
+      const letters: Record<string, string> = locale() === "fr" ? { K: "R", Q: "D", R: "T", B: "F", N: "C" } : locale() === "tr" ? { K: "Ş", Q: "V", R: "K", B: "F", N: "A" } : {};
+      const local = (san: string) => san.replace(/[KQRBN]/g, (c) => letters[c] ?? c);
+      const h = g.header;
+      const year = /^\d{4}/.test(h.date) ? h.date.slice(0, 4) : "";
+      const where = [h.event, year].filter((s) => s && s !== "?").join(" ");
+      const head = `${h.white} – ${h.black}${where ? `, ${where}` : ""} (${h.result})`;
+      const moves = next
+        .map((n, i) => (n.white ? `${n.number}.` : i === 0 ? `${n.number}...` : "") + local(n.san))
+        .join(" ");
+      const text = moves ? `${head} : ${moves}` : head;
+      session.setCommentAfter(session.current, [session.commentAfter(session.current), text].filter(Boolean).join(" "));
+      say(t("game.say.refComment"));
+    } catch (e) {
+      showError(t("game.error.refAttach"), e);
+    }
+  }
+
   /** Joue les coups d'une ligne du moteur (ajoutés en variante s'ils manquent). */
   function playLine(moves: LegalMove[]) {
     session.go(session.insertLine(moves));
@@ -783,10 +830,12 @@
   }
 
   /** Commentaires de l'IA d'après l'analyse du moteur : la partie est remplacée (à enregistrer ensuite, Ctrl+S). */
+  let aiBusy = $state(false);
   async function commentWithAi(review: Review, level: AiLevel) {
     const game = session.game;
     if (!game) return;
     say(t("game.say.aiRunning"), 600000);
+    aiBusy = true;
     try {
       const { game: commented, applied: a, usage: u } = await aiCommentGame(game, review, level);
       session.replaceNodes(commented.nodes);
@@ -810,6 +859,8 @@
     } catch (e) {
       say("");
       showError(t("game.error.aiComment"), e);
+    } finally {
+      aiBusy = false;
     }
   }
 
@@ -1265,7 +1316,7 @@
       <ToolButton icon="up" label={t("game.prevGame")} shortcut="Page↑" disabled={!hasPrev} onclick={() => stepGame(-1)} />
       <ToolButton icon="down" label={t("game.nextGame")} shortcut="Page↓" disabled={!hasNext} onclick={() => stepGame(1)} />
       <span class="tool-sep" aria-hidden="true"></span>
-      <ToolButton icon="newGame" label={t("game.newGame")} shortcut="Ctrl+N" title={t("game.tool.newGameTitle")} onclick={() => openGameWindow({})} />
+      <ToolButton icon="newGame" label={t("game.newGame")} text shortcut="Ctrl+N" title={t("game.tool.newGameTitle")} onclick={() => openGameWindow({})} />
       <ToolButton
         icon="save"
         label={session.blank ? t("game.saveDots") : t("game.save")}
@@ -1418,7 +1469,7 @@
     <span class="cell">{baseName ? baseName : session.blank ? t("game.outside") : ""}</span>
     <span class="cell tabular">{#if currentId !== null && baseGames}{t("game.status.position", { n: currentId + 1, total: baseGames })}{/if}</span>
     <span class="cell">{session.edited ? t("game.status.unsaved") : ""}</span>
-    <span class="cell grow" aria-live="polite">{flash}</span>
+    <span class="cell grow" class:busy={aiBusy} aria-live="polite">{#if aiBusy}<span class="spinner" aria-hidden="true"></span>{/if}{flash}</span>
   </footer>
 </div>
 
@@ -1511,6 +1562,7 @@
       {tree}
       message={treeMessage}
       onopen={(id) => refBase && openGameWindow({ base: refBase, id })}
+      onattach={(id, as) => void attachReference(id, as)}
       onmessage={say}
       onerror={showError}
     />

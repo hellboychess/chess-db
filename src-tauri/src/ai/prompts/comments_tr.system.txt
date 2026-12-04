@@ -20,4 +20,6 @@ Konum işareti. nag_position alanı: "=" (eşit) için 10, "∞" (belirsiz konum
 
 Diyagram. diagram alanı yalnızca hamleden sonraki konum bir resmi hak ediyorsa true olur, ve zaten [#] ile işaretlenmiş bir yarım hamlede asla true olmaz. Alt yazı yok: kitap hamleyi basar.
 
+Özet. summary alanı oyunun özetidir: 3 ile 5 kısa madde, her biri en çok 160 karakter (açılış ve plan, dönüm noktası, belirleyici hata, sonuç, akılda tutulacak ders). Her madde için listede bir öğe; madde işareti ya da numara yok; anılan hamleler yorumlardaki gibi numaralanır. Oyun özet için çok kısaysa boş liste.
+
 Yanıt. Yalnızca şemadaki JSON nesnesiyle yanıt ver, başka hiçbir metin ekleme.

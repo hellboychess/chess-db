@@ -200,6 +200,8 @@ export const engine = {
     "{total} oyunun ilk {max} tanesi: hepsi için Oyun › Bu pozisyonu veritabanında ara (Ctrl+Shift+F).",
   "engine.ref.menuLabel": "Oyun",
   "engine.ref.openGame": "Oyunu aç",
+  "engine.ref.attachComment": "Oyunu geçerli oyuna yorum olarak kopyala",
+  "engine.ref.attachVariation": "Oyunu geçerli oyuna varyant olarak kopyala",
   "engine.ref.copyGame": "Oyunu kopyala (PGN)",
   "engine.ref.copyGameTo": "Oyunu bir veritabanına kopyala…",
   "engine.ref.exportGame": "Oyunu PGN olarak dışa aktar…",

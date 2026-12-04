@@ -621,7 +621,7 @@
     task = t("dialogs.print.status");
     try {
       const r = await printGames(
-        { base, selection: printSel, title: printTitle.trim(), subtitle: printSubtitle.trim() || undefined, diagramWidthCm: diagramWidthCm(settings) },
+        { base, selection: printSel, title: printTitle.trim(), subtitle: printSubtitle.trim() || undefined, diagramWidthCm: diagramWidthCm(settings), pagePerGame: settings.printLayout === "perPage" },
         path,
         (p) => {
           if (!p.finished) task = t("dialogs.print.percent", { percent: pct(p) });
@@ -1161,7 +1161,7 @@
         disabled={!selection}
         onclick={() => selection && openGame(selection.id)}
       />
-      <ToolButton icon="newGame" label={t("base.menu.game.newGame")} shortcut="Ctrl+N" title={t("base.toolbar.newGameTitle")} onclick={() => openGameWindow({})} />
+      <ToolButton icon="newGame" label={t("base.menu.game.newGame")} text shortcut="Ctrl+N" title={t("base.toolbar.newGameTitle")} onclick={() => openGameWindow({})} />
 
       {#if gamesTab}
         <span class="tool-sep" aria-hidden="true"></span>
@@ -1491,7 +1491,7 @@
       </span>
     {/if}
     <span class="cell grow"></span>
-    <span class="cell" aria-live="polite">
+    <span class="cell" class:busy={aiRunning} aria-live="polite">
       {#if reviewStatus}<span class="spinner" aria-hidden="true"></span>{reviewStatus}
         <button class="stop-review" onclick={() => void stopReview()} title={t("base.review.stopTitle")}>{t("base.review.stop")}</button
         >{:else if maintenanceStatus}<span class="spinner" aria-hidden="true"></span>{maintenanceStatus}{:else if task}<span class="spinner" aria-hidden="true"></span>{task}{:else if onlineTask}<button class="status-link" onclick={() => onlineImporter.reopen()}><span class="spinner" aria-hidden="true"></span>{onlineTask}</button>{:else if flash}{flash}{:else if indexStatus}<span class="spinner" aria-hidden="true"></span>{indexStatus}{:else if !inTauri}<span class="muted">{t("base.status.preview")}</span>{:else}<span class="muted">{t("base.status.ready")}</span>{/if}

@@ -20,4 +20,6 @@ Position symbol. The nag_position field is 10 for "=" (equal), 13 for "∞" (unc
 
 Diagram. The diagram field is true only when the position after the move deserves a picture, and never on a ply already marked [#]. No caption: the book prints the move.
 
+Summary. The summary field is the game's wrap-up: 3 to 5 short points, at most 160 characters each (opening and plan, turning point, decisive mistake, conclusion, lesson to remember). One list item per point, with no bullet or number; cited moves are numbered as in the comments. Empty list if the game is too short for a summary.
+
 Reply. Answer only with the JSON object of the schema, with no other text.

@@ -50,15 +50,17 @@
    * Demande un fichier puis l'importe dans la base `base` (nommée `name` dans
    * les messages). Sans effet si un import est déjà en cours.
    */
-  export async function start(base: string, name = "") {
+  export async function start(base: string, name = "", given: string | null = null) {
     if (phase.kind === "running") return;
-    let path: string | null;
-    try {
-      path = await pickPgnFile();
-    } catch (e) {
-      phase = { kind: "failed", file: "", error: String(e) };
-      dialog.showModal();
-      return;
+    let path: string | null = given;
+    if (!path) {
+      try {
+        path = await pickPgnFile();
+      } catch (e) {
+        phase = { kind: "failed", file: "", error: String(e) };
+        dialog.showModal();
+        return;
+      }
     }
     if (!path) return;
     const file = fileName(path);
@@ -81,6 +83,11 @@
     } catch (e) {
       phase = { kind: "failed", file, error: String(e) };
     }
+  }
+
+  /** Ferme la boîte si l'import est fini (ouverture directe d'un PGN : pas de bilan à lire). */
+  export function dismiss() {
+    if (phase.kind === "done") close();
   }
 
   function close() {

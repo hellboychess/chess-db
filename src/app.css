@@ -556,6 +556,24 @@ kbd {
   }
 }
 
+/* Travail de l'IA en cours (commentaires) : texte accentué en gras, fond qui pulse doucement. */
+.statusbar .cell.busy {
+  color: var(--text-primary);
+  font-weight: 600;
+  background: var(--accent-subtle);
+  animation: busy-pulse 1.4s ease-in-out infinite;
+}
+@keyframes busy-pulse {
+  50% {
+    background: rgb(106 165 230 / 0.42);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .statusbar .cell.busy {
+    animation: none;
+  }
+}
+
 /* --- Liste de raccourcis (Aide) --- */
 .shortcuts {
   display: grid;

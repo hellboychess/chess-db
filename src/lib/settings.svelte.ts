@@ -45,6 +45,8 @@ export type Settings = {
   figurines: FigurineStyle;
   /** Impression : taille des diagrammes (ajustée à la colonne, ou pourcentage / cm / px de la colonne). */
   diagramSize: DiagramSize;
+  /** Impression de plusieurs parties : à la suite les unes des autres, ou une partie par page. */
+  printLayout: PrintLayout;
   /** Construire l'index des positions sans demander (ouverture d'une base, import). */
   autoIndex: boolean;
   /** Fenêtre Base : ne pas montrer les parties supprimées. */
@@ -98,6 +100,7 @@ export type Settings = {
 };
 
 export type DiagramMode = "fit" | "percent" | "cm" | "px";
+export type PrintLayout = "continuous" | "perPage";
 export type DiagramSize = { mode: DiagramMode; value: number };
 
 /** Largeur de la colonne d'impression, en cm. */
@@ -144,6 +147,7 @@ export const defaults: Settings = {
   notation: "columns",
   figurines: "unicode",
   diagramSize: { mode: "fit", value: 100 },
+  printLayout: "continuous",
   autoIndex: true,
   hideDeleted: false,
   referenceBase: "",
@@ -230,6 +234,7 @@ function load(): Settings {
     notation: oneOf(raw.notation, ["columns", "inline"], defaults.notation),
     figurines: oneOf(raw.figurines, ["unicode", "figurinecb"], defaults.figurines),
     diagramSize: loadDiagramSize(raw.diagramSize),
+    printLayout: oneOf(raw.printLayout, ["continuous", "perPage"] as const, defaults.printLayout),
     autoIndex: typeof raw.autoIndex === "boolean" ? raw.autoIndex : defaults.autoIndex,
     hideDeleted: typeof raw.hideDeleted === "boolean" ? raw.hideDeleted : defaults.hideDeleted,
     referenceBase: typeof raw.referenceBase === "string" ? raw.referenceBase : defaults.referenceBase,

@@ -219,7 +219,7 @@ fn items_xml(book: &Book, ctx: &mut Ctx, o: &mut String) {
                     ctx.media.push(png);
                     o.push_str(&para("Diag", "", "", &drawing(ctx.media.len(), ctx.width_cm)));
                 }
-                o.push_str(&para("Cap", "", "", &text_runs(caption, false)));
+                o.push_str(&para("Cap", "", "", &segs_runs(&comment_segs(caption, book.lang), ctx.cb.as_deref(), false)));
             }
         }
     }
@@ -227,24 +227,26 @@ fn items_xml(book: &Book, ctx: &mut Ctx, o: &mut String) {
 }
 
 /// En-tête d'une partie : « Partie n » (sélection), Blanc et Noir en gras avec leur Elo, lieu et date, ouverture en italique.
-fn game_header(b: &Book, number: Option<usize>, o: &mut String) {
+fn game_header(b: &Book, number: Option<usize>, page_break: bool, o: &mut String) {
+    // Saut de page avant le premier paragraphe de l'en-tête (une partie par page).
+    let mut pb = if page_break { "<w:pageBreakBefore/>" } else { "" };
     if let Some(n) = number {
         let word = match b.lang {
             Lang::Fr => "Partie",
             Lang::En => "Game",
             Lang::Tr => "Oyun",
         };
-        o.push_str(&para("GhG", "", "", &text_runs(&format!("{word} {n}"), false)));
+        o.push_str(&para("GhG", std::mem::take(&mut pb), "", &text_runs(&format!("{word} {n}"), false)));
     }
     if !b.white.is_empty() || !b.black.is_empty() {
-        o.push_str(&para("GhP", "", "", &text_runs(&b.white, false)));
+        o.push_str(&para("GhP", std::mem::take(&mut pb), "", &text_runs(&b.white, false)));
         o.push_str(&para("GhP", "", "", &text_runs(&b.black, false)));
     }
     if !b.subtitle.is_empty() {
-        o.push_str(&para("GhS", "", "", &text_runs(&b.subtitle, false)));
+        o.push_str(&para("GhS", std::mem::take(&mut pb), "", &text_runs(&b.subtitle, false)));
     }
     if !b.opening.is_empty() {
-        o.push_str(&para("GhO", "", "", &text_runs(&b.opening, false)));
+        o.push_str(&para("GhO", std::mem::take(&mut pb), "", &text_runs(&b.opening, false)));
     }
 }
 
@@ -281,11 +283,11 @@ fn styles_xml(lang: &str) -> String {
     );
     let bold = "<w:b/><w:bCs/>";
     let sans = |f: &str| rfonts(f);
-    o.push_str(&style("Moves", "Moves", &format!("{}<w:jc w:val=\"both\"/>", spacing(60, 60, 310)), &format!("{}{bold}", sans(SANS))));
+    o.push_str(&style("Moves", "Moves", &format!("{}<w:jc w:val=\"both\"/>", spacing(60, 60, 290)), &format!("{}{bold}<w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/>", sans(SANS))));
     o.push_str(&style("Comm", "Comment", "<w:jc w:val=\"both\"/>", ""));
     o.push_str(&style("Var", "Variation", "<w:jc w:val=\"both\"/>", ""));
     o.push_str(&style("Diag", "Diagram", &format!("<w:keepNext/>{}<w:jc w:val=\"center\"/>", "<w:spacing w:before=\"120\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/>"), ""));
-    o.push_str(&style("Cap", "Caption", &format!("{}<w:jc w:val=\"center\"/>", spacing(40, 160, 240)), &format!("{}<w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/>", sans(SANS_BOOK))));
+    o.push_str(&style("Cap", "Caption", &format!("{}<w:jc w:val=\"center\"/>", spacing(40, 160, 240)), "<w:i/><w:iCs/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>"));
     o.push_str(&style("Ttl", "Book title", &format!("{}<w:jc w:val=\"center\"/>", spacing(0, 0, 480)), &format!("{bold}<w:sz w:val=\"40\"/><w:szCs w:val=\"40\"/>")));
     o.push_str(&style(
         "Rule",
@@ -297,7 +299,7 @@ fn styles_xml(lang: &str) -> String {
     o.push_str(&style("Notes", "Book notes", &format!("{}<w:jc w:val=\"center\"/>", spacing(60, 0, 220)), "<w:i/><w:iCs/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>"));
     // Filet entre deux parties : ~40 % de la colonne (4564 tw), 0,6 pt, collé à l'en-tête suivant.
     o.push_str(&style("Sep", "Game separator", &format!("<w:keepNext/><w:pBdr><w:bottom w:val=\"single\" w:sz=\"5\" w:space=\"1\" w:color=\"000000\"/></w:pBdr>{}<w:ind w:left=\"1369\" w:right=\"1369\"/>", spacing(240, 0, 40)), "<w:sz w:val=\"4\"/><w:szCs w:val=\"4\"/>"));
-    o.push_str(&style("Res", "Result", &spacing(60, 0, 310), &format!("{}{bold}", sans(SANS))));
+    o.push_str(&style("Res", "Result", &spacing(60, 0, 290), &format!("{}{bold}<w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/>", sans(SANS))));
     // En-tête de partie : sans empattement, à gauche ; « Partie n » et lieu en normal, joueurs en gras, ouverture en italique.
     let gh = |before: u32, after: u32| format!("<w:keepNext/>{}<w:jc w:val=\"left\"/>", spacing(before, after, 310));
     o.push_str(&style("GhG", "Game number", &gh(280, 0), &sans(SANS_BOOK)));
@@ -382,12 +384,22 @@ pub fn books_docx(books: &[Book], title: Option<&str>, subtitle: Option<&str>, d
     books_docx_with(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes())
 }
 
-fn books_docx_with(
+/// Comme `books_docx`, avec le choix de mise en page : `page_per_game` commence chaque partie sur une nouvelle page.
+pub fn books_docx_layout(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>, page_per_game: bool) -> Result<Vec<u8>, String> {
+    books_docx_full(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes(), page_per_game)
+}
+
+fn books_docx_with(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>, figurinecb: Option<&'static [u8]>) -> Result<Vec<u8>, String> {
+    books_docx_full(books, title, subtitle, diagram_width_cm, figurinecb, false)
+}
+
+fn books_docx_full(
     books: &[Book],
     title: Option<&str>,
     subtitle: Option<&str>,
     diagram_width_cm: Option<f32>,
     figurinecb: Option<&'static [u8]>,
+    page_per_game: bool,
 ) -> Result<Vec<u8>, String> {
     let mut ctx = Ctx { cb: figurinecb.map(family_of), width_cm: diagram_width_cm.unwrap_or(MAX_DIAGRAM_CM).clamp(1.0, MAX_DIAGRAM_CM), media: Vec::new() };
     let lang = match books.first().map(|b| b.lang).unwrap_or(Lang::En) {
@@ -399,16 +411,16 @@ fn books_docx_with(
     let mut body = String::new();
     if single {
         let b = &books[0];
-        game_header(b, None, &mut body);
+        game_header(b, None, false, &mut body);
         items_xml(b, &mut ctx, &mut body);
     } else {
         // Bloc de titre : section à une colonne, sans en-tête ni pied, close par un saut de section continu.
         title_block(title.unwrap_or(""), subtitle.unwrap_or(""), "", 0, &sect_pr("nextPage", 1, false), &mut body);
         for (i, b) in books.iter().enumerate() {
-            if i > 0 {
+            if i > 0 && !page_per_game {
                 body.push_str(&para("Sep", "", "", ""));
             }
-            game_header(b, Some(i + 1), &mut body);
+            game_header(b, Some(i + 1), page_per_game && i > 0, &mut body);
             items_xml(b, &mut ctx, &mut body);
         }
     }
@@ -576,6 +588,18 @@ mod tests {
         assert!(ft.contains("embedRegular") && ft.contains("embedItalic") && ft.contains("embedBold") && ft.contains("w:fontKey"));
         assert!(String::from_utf8_lossy(part(&parts, "word/settings.xml")).contains("embedTrueTypeFonts"));
         assert_eq!(parts.iter().filter(|(n, _)| n.ends_with(".odttf")).count(), 8);
+    }
+
+    #[test]
+    fn page_per_game_breaks_before_every_game_but_the_first() {
+        let doc = |per_page: bool| {
+            let p = unzip(&books_docx_full(&[sample(), sample(), sample()], Some("T"), None, None, None, per_page).unwrap());
+            String::from_utf8_lossy(part(&p, "word/document.xml")).into_owned()
+        };
+        let d = doc(true);
+        assert_eq!(d.matches("<w:pageBreakBefore/>").count(), 2);
+        assert!(!d.contains("w:val=\"Sep\"/>"));
+        assert_eq!(doc(false).matches("<w:pageBreakBefore/>").count(), 0);
     }
 
     #[test]

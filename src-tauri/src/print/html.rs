@@ -95,9 +95,17 @@ fn css(figurinecb: Option<&[u8]>) -> String {
             "@font-face{{font-family:\"FigurineCB\";src:url(data:font/ttf;base64,{}) format(\"truetype\")}}\n",
             STANDARD.encode(data)
         ));
+        // Face grasse de FigurineCB pour les coups en gras (sinon Edge épaissit le romain) ; pas dans les tests.
+        if let Some(bold) = if cfg!(test) { None } else { fonts::figurinecb_bold_bytes() } {
+            o.push_str(&format!(
+                "@font-face{{font-family:\"FigurineCB\";font-weight:700;src:url(data:font/ttf;base64,{}) format(\"truetype\")}}\n",
+                STANDARD.encode(bold)
+            ));
+        }
         o.push_str(".fig{font-family:\"FigurineCB\"}\n");
     } else {
-        o.push_str(".fig{font-family:\"DejaVu Sans\";font-weight:400}\n");
+        // Sans FigurineCB : les figurines Unicode sont plus petites que les lettres ; on les agrandit sans toucher à l'interligne.
+        o.push_str(".fig{font-family:\"DejaVu Sans\";font-weight:400;font-size:1.2em;line-height:0}\n");
     }
     o.push_str(
         "@page{size:A4;margin:2cm 1.9cm 2.4cm 1.9cm;@bottom-center{content:counter(page);font:9pt \"EB Garamond\",serif;vertical-align:top;padding-top:0.6cm}}\n\
@@ -109,20 +117,22 @@ fn css(figurinecb: Option<&[u8]>) -> String {
          .cols{column-count:2;column-gap:6.3mm;column-rule:none}\n\
          .sans{font-family:\"Franklin Print\",Arial,\"DejaVu Sans\",sans-serif;font-synthesis:none}\n\
          .moves,.result,.gh .p{font-family:\"Franklin Print\",Arial,\"DejaVu Sans\",sans-serif;font-weight:700;font-synthesis:none}\n\
-         .moves{font-size:11pt;line-height:15.5pt;word-spacing:0.25em;text-align:justify;text-align-last:left;margin:3pt 0}\n\
+         .moves{font-size:10pt;line-height:14.5pt;word-spacing:0.25em;text-align:justify;text-align-last:left;margin:3pt 0}\n\
          .nb{white-space:nowrap}\n\
          .comm{margin:0}\n\
          .var{margin:0;word-spacing:0.25em;text-align:justify;text-align-last:left}\n\
          figure.diag{text-align:center;margin:8pt 0;break-inside:avoid}\n\
          figure.diag svg{display:block;margin:0 auto}\n\
-         figure.diag figcaption{margin-top:2pt;font-family:\"Franklin Print\",Arial,\"DejaVu Sans\",sans-serif;font-size:10pt}\n\
-         .result{font-size:11pt;line-height:15.5pt;margin:3pt 0}\n\
+         figure.diag figcaption{margin-top:2pt;font-style:italic;font-size:9pt}\n\
+         figure.diag figcaption .fig{font-style:normal}\n\
+         .result{font-size:10pt;line-height:14.5pt;margin:3pt 0}\n\
          .title{text-align:center;margin-bottom:10pt}\n\
          .title h1{font-size:20pt;line-height:24pt;font-weight:700;margin:0}\n\
          .title .rule{width:55%;margin:5pt auto 6pt auto;height:1.8pt;border-top:0.8pt solid #000;border-bottom:0.4pt solid #000}\n\
          .title .sub{font-size:12pt;margin:0}\n\
          .sep{width:40%;margin:12pt auto 0 auto;border-top:0.6pt solid #000;height:0;break-after:avoid}\n\
          .gh{margin:14pt 0 10pt 0;break-inside:avoid;break-after:avoid;text-align:left;font-family:\"Franklin Print\",Arial,\"DejaVu Sans\",sans-serif;font-size:11pt;line-height:15.5pt;font-synthesis:none}\n\
+         .cols.pg{break-before:page}\n\
          .cols>.gh:first-child{margin-top:0}\n\
          .gh p{margin:0}\n\
          .gh .o{font-style:italic}\n",
@@ -185,7 +195,7 @@ fn items_html(book: &Book, cb: bool, width_cm: f32, o: &mut String) {
             }
             Item::Diagram { fen, caption } => {
                 let svg = board_svg(fen).unwrap_or_default().replacen("<svg ", &format!("<svg width=\"{width_cm}cm\" height=\"{width_cm}cm\" "), 1);
-                o.push_str(&format!("<figure class=\"diag\">{svg}<figcaption>{}</figcaption></figure>\n", esc(caption)));
+                o.push_str(&format!("<figure class=\"diag\">{svg}<figcaption>{}</figcaption></figure>\n", segs_html(&comment_segs(caption, book.lang), cb)));
             }
         }
     }
@@ -198,12 +208,22 @@ pub fn books_html(books: &[Book], title: Option<&str>, subtitle: Option<&str>, d
     books_html_with(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes())
 }
 
-fn books_html_with(
+/// Comme `books_html`, avec le choix de mise en page : `page_per_game` commence chaque partie sur une nouvelle page.
+pub fn books_html_layout(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>, page_per_game: bool) -> String {
+    books_html_full(books, title, subtitle, diagram_width_cm, fonts::figurinecb_bytes(), page_per_game)
+}
+
+fn books_html_with(books: &[Book], title: Option<&str>, subtitle: Option<&str>, diagram_width_cm: Option<f32>, figurinecb: Option<&[u8]>) -> String {
+    books_html_full(books, title, subtitle, diagram_width_cm, figurinecb, false)
+}
+
+fn books_html_full(
     books: &[Book],
     title: Option<&str>,
     subtitle: Option<&str>,
     diagram_width_cm: Option<f32>,
     figurinecb: Option<&[u8]>,
+    page_per_game: bool,
 ) -> String {
     let cb = figurinecb.is_some();
     let width = diagram_width_cm.unwrap_or(MAX_DIAGRAM_CM).clamp(1.0, MAX_DIAGRAM_CM);
@@ -227,9 +247,14 @@ fn books_html_with(
     } else {
         // Bloc de titre pleine largeur en tête de la page 1 (hors des colonnes), parties à la suite en 2 colonnes.
         o.push_str(&title_block(title.unwrap_or(""), subtitle.unwrap_or(""), ""));
-        o.push_str("<div class=\"cols\">\n");
+        if !page_per_game {
+            o.push_str("<div class=\"cols\">\n");
+        }
         for (i, b) in books.iter().enumerate() {
-            if i > 0 {
+            if page_per_game {
+                // Un conteneur à deux colonnes par partie ; chacun, sauf le premier, commence une page.
+                o.push_str(if i == 0 { "<div class=\"cols\">\n" } else { "</div>\n<div class=\"cols pg\">\n" });
+            } else if i > 0 {
                 o.push_str("<div class=\"sep\"></div>\n"); // filet entre deux parties, jamais après la dernière
             }
             o.push_str(&game_header(b, Some(i + 1)));
@@ -328,6 +353,20 @@ mod tests {
         assert!(h.contains("<p class=\"g\">Partie 1</p>") && h.contains("<p class=\"g\">Partie 2</p>"));
         let one = books_html_with(&bs[..1], None, None, None, None);
         assert!(!one.contains("class=\"sep\"") && !one.contains("class=\"g\"") && !one.contains("<h1>"));
+    }
+
+    #[test]
+    fn page_per_game_starts_each_game_but_the_first_on_a_new_page() {
+        let three = [book("A", vec![]), book("B", vec![]), book("C", vec![])];
+        let h = books_html_full(&three, Some("T"), None, None, None, true);
+        assert_eq!(h.matches("<div class=\"cols pg\">").count(), 2);
+        assert_eq!(h.matches("<div class=\"cols\">").count(), 1);
+        assert_eq!(h.matches("<div class=\"cols").count(), h.matches("</div>
+</body>").count() + h.matches("</div>
+<div class=\"cols pg\">").count());
+        assert!(!h.contains("class=\"sep\"") && h.contains(".cols.pg{break-before:page}"));
+        let flow = books_html_full(&three, Some("T"), None, None, None, false);
+        assert!(!flow.contains("<div class=\"cols pg\">") && flow.matches("<div class=\"sep\">").count() == 2);
     }
 
     #[test]

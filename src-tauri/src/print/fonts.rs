@@ -128,16 +128,30 @@ fn embedding(face: &Face) -> (String, bool) {
     (format!("{perm}, contours incorporables: {outlines}"), ok)
 }
 
-/// Le fichier FigurineCB à incorporer (TimeSP de préférence), s'il est installé et incorporable.
-/// `local()` ne trouve pas FigurineCB dans Edge (T10) : on incorpore les octets.
-pub fn figurinecb_bytes() -> Option<&'static [u8]> {
+/// Le fichier FigurineCB installé et incorporable de la graisse demandée (TimeSP de préférence) :
+/// `bold` faux = le romain (ni gras ni italique), vrai = le gras (non italique).
+fn figurinecb_face(bold: bool) -> Option<&'static [u8]> {
     let ok: Vec<&FigurineCbFound> = figurinecb_scan().iter().filter(|f| f.embeddable).collect();
-    ok.iter()
-        .find(|f| f.families.iter().any(|n| n.contains("TimeSP")))
-        .or(ok.first())
-        .map(|f| f.bytes.as_slice())
+    let style_ok = |f: &&&FigurineCbFound| {
+        Face::parse(&f.bytes, 0).is_ok_and(|face| face.is_bold() == bold && !face.is_italic())
+    };
+    let pick = |timesp: bool| ok.iter().filter(style_ok).find(|f| !timesp || f.families.iter().any(|n| n.contains("TimeSP")));
+    pick(true).or_else(|| pick(false)).map(|f| f.bytes.as_slice())
 }
 
+/// FigurineCB romain à incorporer (TimeSP de préférence), s'il est installé et incorporable ; à défaut de
+/// romain, n'importe quelle face incorporable. `local()` ne trouve pas FigurineCB dans Edge (T10) : on incorpore les octets.
+pub fn figurinecb_bytes() -> Option<&'static [u8]> {
+    figurinecb_face(false).or_else(|| {
+        let ok: Vec<&FigurineCbFound> = figurinecb_scan().iter().filter(|f| f.embeddable).collect();
+        ok.first().map(|f| f.bytes.as_slice())
+    })
+}
+
+/// FigurineCB gras (pour les coups de la partie en gras), s'il est installé et incorporable.
+pub fn figurinecb_bold_bytes() -> Option<&'static [u8]> {
+    figurinecb_face(true)
+}
 
 #[cfg(test)]
 mod tests {
@@ -260,3 +274,4 @@ mod tests {
         println!("FigurineCB: {cb_chars} caractères cb couverts");
     }
 }
+

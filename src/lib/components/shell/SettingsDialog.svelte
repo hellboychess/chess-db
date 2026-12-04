@@ -5,7 +5,7 @@
   import Board from "$lib/components/board/Board.svelte";
   import AiSettings from "./AiSettings.svelte";
   import { pieceSets, type PieceSetId } from "$lib/chess/pieces";
-  import { getLibrary, inTauri, pickSoundFile } from "$lib/api";
+  import { associatePgn, getLibrary, inTauri, pickSoundFile } from "$lib/api";
   import { decodeSound, playSound, soundKinds, soundNames } from "$lib/sound";
   import type { BaseSummary } from "$lib/chess/types";
   import { fmt, locales, t, type Locale } from "$lib/i18n/index.svelte";
@@ -26,6 +26,16 @@
   } from "$lib/settings.svelte";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
+
+  let assocNote = $state("");
+  async function associate() {
+    try {
+      await associatePgn();
+      assocNote = t("settings.bases.associateDone");
+    } catch (e) {
+      assocNote = String(e).replace(/^Error: /, "");
+    }
+  }
 
   // Bases proposées comme base de référence (relues à chaque ouverture de la fenêtre).
   let bases = $state<BaseSummary[]>([]);
@@ -282,6 +292,15 @@
           </select>
         </label>
         <p class="muted hint">{t("settings.bases.hint")}</p>
+        {#if inTauri}
+          <div class="row">
+            <span>{t("settings.bases.associate")}</span>
+            <span class="speed">
+              <button type="button" onclick={() => void associate()}>{t("settings.bases.associateButton")}</button>
+              {#if assocNote}<span class="muted hint">{assocNote}</span>{/if}
+            </span>
+          </div>
+        {/if}
       </fieldset>
 
       <fieldset>
@@ -293,6 +312,13 @@
             <option value="percent">{t("settings.print.percent")}</option>
             <option value="cm">{t("settings.print.cm")}</option>
             <option value="px">{t("settings.print.px")}</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>{t("settings.print.layout")}</span>
+          <select bind:value={settings.printLayout}>
+            <option value="continuous">{t("settings.print.layout.continuous")}</option>
+            <option value="perPage">{t("settings.print.layout.perPage")}</option>
           </select>
         </label>
         {#if settings.diagramSize.mode !== "fit"}

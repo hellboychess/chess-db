@@ -230,6 +230,16 @@ async function on<T>(event: string, handler: (payload: T) => void): Promise<() =
   return listen<T>(event, (e) => handler(translateBackend(e.payload)));
 }
 
+/** PGN ouvert depuis l'Explorateur alors que le programme tourne déjà. */
+export const onOpenPgn = (handler: (path: string) => void) => on<string>("open-pgn", handler);
+/** PGN qui a lancé le programme (double-clic), une seule fois ; `null` sinon. */
+export async function takePendingPgn(): Promise<string | null> {
+  return inTauri ? invoke<string | null>("take_pending_pgn") : null;
+}
+/** Associe les fichiers .pgn à Chess DB pour l'utilisateur courant. */
+export async function associatePgn(): Promise<void> {
+  if (inTauri) await invoke("associate_pgn");
+}
 /** La liste des bases a changé (création, ajout, retrait, import, ouverture). */
 export const onLibraryChanged = (handler: () => void) => on("library-changed", handler);
 /** Une fenêtre s'est ouverte, fermée ou a changé de titre. */
@@ -402,17 +412,17 @@ export async function exportGames(
  * toute la base) ou un PGN donné (`pgn`, ex. la partie d'une fenêtre avec ses changements).
  */
 export async function printGames(
-  src: { base?: string; selection?: GameSelection | null; pgn?: string; game?: number; title?: string; subtitle?: string; diagramWidthCm?: number },
+  src: { base?: string; selection?: GameSelection | null; pgn?: string; game?: number; title?: string; subtitle?: string; diagramWidthCm?: number; pagePerGame?: boolean },
   path: string,
   onProgress: (p: IndexProgress) => void,
 ): Promise<ExportReport> {
-  const { base = null, selection = null, pgn = null, game = null, title = null, subtitle = null, diagramWidthCm = null } = src;
+  const { base = null, selection = null, pgn = null, game = null, title = null, subtitle = null, diagramWidthCm = null, pagePerGame = false } = src;
   if (!inTauri) return (await mock()).printGames(base ?? "", selection, pgn, path, onProgress);
   const stop = await on<IndexProgress>("print-progress", (p) => {
     if (!base || p.base === base) onProgress(p);
   });
   try {
-    return await invoke<ExportReport>("print_games", { base, selection, pgn, game, title, subtitle, diagramWidthCm, path });
+    return await invoke<ExportReport>("print_games", { base, selection, pgn, game, title, subtitle, diagramWidthCm, pagePerGame, path });
   } finally {
     stop();
   }

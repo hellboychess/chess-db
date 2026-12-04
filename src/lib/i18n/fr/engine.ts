@@ -199,6 +199,8 @@ export const engine = {
     "Les {max} premières parties sur {total} : toutes avec Partie › Rechercher cette position dans la base (Ctrl+Maj+F).",
   "engine.ref.menuLabel": "Partie",
   "engine.ref.openGame": "Ouvrir la partie",
+  "engine.ref.attachComment": "Copier la partie en commentaire dans la partie courante",
+  "engine.ref.attachVariation": "Copier la partie en variante dans la partie courante",
   "engine.ref.copyGame": "Copier la partie (PGN)",
   "engine.ref.copyGameTo": "Copier la partie vers une base…",
   "engine.ref.exportGame": "Exporter la partie en PGN…",

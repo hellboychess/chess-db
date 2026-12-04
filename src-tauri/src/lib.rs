@@ -7,6 +7,7 @@ pub mod library;
 pub mod online;
 pub mod links;
 pub mod parser;
+pub mod pgn_open;
 pub mod position;
 pub mod print;
 pub mod review;
@@ -57,6 +58,9 @@ pub fn run() {
         // Le greffon doit être le premier enregistré.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             let link = args.iter().skip(1).any(|a| a.starts_with(&format!("{}:", links::SCHEME)));
+            if let Some(pgn) = pgn_open::pgn_arg(&args) {
+                pgn_open::forward(app, pgn);
+            }
             if !link {
                 windows::show_home(app);
             }
@@ -92,6 +96,7 @@ pub fn run() {
                 reviews: Mutex::default(),
                 review_pending: Mutex::default(),
                 online: Mutex::default(),
+                pending_pgn: Mutex::new(pgn_open::pgn_arg(&std::env::args().collect::<Vec<_>>())),
             });
             // Liens chessdb:// : le protocole désigne l'exécutable lancé (installé ou de
             // développement), le lien qui a lancé le programme, puis ceux reçus ensuite.
@@ -153,6 +158,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            pgn_open::take_pending_pgn,
+            pgn_open::associate_pgn,
             commands::get_library,
             commands::online::cancel_online_import,
             commands::online::get_import_sources,

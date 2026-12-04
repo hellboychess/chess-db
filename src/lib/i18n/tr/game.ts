@@ -114,6 +114,10 @@ export const game = {
   // --- Confirmations brèves (barre d'état, 2,5 s) ---
   "game.say.saved": "Oyun kaydedildi",
   "game.say.savedNumbered": "Oyun kaydedildi (no: {n})",
+  "game.say.refComment": "Oyun yorum olarak kopyalandı",
+  "game.say.refVariation": "Oyunun devamı varyant olarak kopyalandı",
+  "game.say.refNoContinuation": "Bu oyunun gösterilen konumdan devamı yok",
+  "game.error.refAttach": "Oyun kopyalanamadı",
   "game.say.lineAdded": "Hat varyant olarak eklendi",
   "game.say.lineExists": "Bu hat zaten oyunda var",
   "game.say.reviewSaved": "Analiz tamamlandı ve veritabanına kaydedildi",

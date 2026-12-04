@@ -11,7 +11,7 @@
 // sont traduits ici (table reconstituée d'après les dessins de la police et le
 // contexte des commentaires de 131 216 parties de la Megabase).
 
-import { t, type PlainKey } from "$lib/i18n/index.svelte";
+import { locale, t, type PlainKey } from "$lib/i18n/index.svelte";
 
 export type FigurineStyle = "unicode" | "figurinecb";
 
@@ -116,6 +116,33 @@ const CB_HIDDEN = new Set([0xe022]);
 const PRIVATE = /[-]/;
 const PRIVATE_ALL = /[-]/g;
 
+// Lettres de pièces écrites dans la langue de l'interface -> lettre anglaise (comme `piece_letter` côté impression).
+const PIECE_LETTERS: Record<string, Record<string, string>> = {
+  fr: { R: "K", D: "Q", T: "R", F: "B", C: "N" },
+  en: { K: "K", Q: "Q", R: "R", B: "B", N: "N" },
+  tr: { Ş: "K", V: "Q", K: "R", F: "B", A: "N" },
+};
+const MOVE_AFTER = /^(?:x?[a-h][1-8]|[a-h1-8]x?[a-h][1-8])/;
+
+/** Texte libre : les coups cités avec des lettres de pièces (`Cc5+`, `5...Fe7`) montrés en figurines. */
+function proseParts(text: string, style: FigurineStyle): Part[] {
+  const letters = PIECE_LETTERS[locale()] ?? PIECE_LETTERS.en;
+  const parts: Part[] = [];
+  let buf = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const e = letters[c];
+    const prevOk = i === 0 || !/\p{L}/u.test(text[i - 1]);
+    if (e && prevOk && MOVE_AFTER.test(text.slice(i + 1))) {
+      if (buf) parts.push({ text: buf });
+      buf = "";
+      parts.push(signPart(PIECES[e], style));
+    } else buf += c;
+  }
+  if (buf) parts.push({ text: buf });
+  return parts;
+}
+
 /** Texte de commentaire découpé : signes ChessBase traduits, le reste tel quel. */
 export function commentParts(text: string, style: FigurineStyle): Part[] {
   // `[#]` : marqueur « Diagramme », montré par une petite icône à la place du texte.
@@ -124,12 +151,12 @@ export function commentParts(text: string, style: FigurineStyle): Part[] {
       ...(i ? [{ text: "", diagram: true, title: t("notation.diagram") }] : []),
       ...(s ? commentParts(s, style) : []),
     ]);
-  if (!PRIVATE.test(text)) return [{ text }];
+  if (!PRIVATE.test(text)) return proseParts(text, style);
   const parts: Part[] = [];
   let last = 0;
   for (const m of text.matchAll(PRIVATE_ALL)) {
     const i = m.index ?? 0;
-    if (i > last) parts.push({ text: text.slice(last, i) });
+    if (i > last) parts.push(...proseParts(text.slice(last, i), style));
     last = i + m[0].length;
     const code = m[0].codePointAt(0) ?? 0;
     if (CB_HIDDEN.has(code)) continue;
@@ -140,7 +167,7 @@ export function commentParts(text: string, style: FigurineStyle): Part[] {
         : { text: "◇", title: t("notation.cb.unknown", { code: code.toString(16).toUpperCase() }) },
     );
   }
-  if (last < text.length) parts.push({ text: text.slice(last) });
+  if (last < text.length) parts.push(...proseParts(text.slice(last), style));
   return parts;
 }
 

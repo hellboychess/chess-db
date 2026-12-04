@@ -61,7 +61,7 @@ export const review = {
   },
   "review.base.redo": "Zaten analiz edilmiş oyunları da yeniden yap",
   "review.base.annotateHint":
-    "Analiz edilen her oyun, veritabanında açıklamalı sürümüyle değiştirilir: ?!, ? ve ?? işaretleri, “Hata. En iyi hamle Nc3 idi.” yorumu ve motor hattı bir varyant olarak. Mevcut açıklamalar korunur.",
+    "Analiz edilen her oyun, veritabanında açıklamalı sürümüyle değiştirilir: ?!, ? ve ?? işaretleri, “Hata. En iyi hamle Nc3 idi.” yorumu ve motor hattı bir varyant olarak. Mevcut açıklamalar korunur. Daha önce analiz edilmiş oyunlar da yeni bir analiz yapılmadan açıklamalarını alır.",
   "review.base.allDone": "Bu oyunların tümü zaten analiz edilmiş.",
 
   // --- Courbe sous l'échiquier (ReviewChart) ---

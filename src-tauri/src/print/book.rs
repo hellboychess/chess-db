@@ -244,6 +244,22 @@ fn opening_line(g: &Game, lang: Lang) -> String {
     }
 }
 
+/// Un commentaire qui contient le bilan (« Bilan : • point • point ») en paragraphes : le texte qui précède,
+/// le titre, puis chaque point sur sa ligne.
+fn split_summary(text: &str, lang: Lang) -> Vec<String> {
+    let head = format!("{} : •", crate::ai::comments::summary_label(lang));
+    let Some(i) = text.find(&head) else { return vec![text.to_owned()] };
+    let mut out = Vec::new();
+    let before = text[..i].trim();
+    if !before.is_empty() {
+        out.push(before.to_owned());
+    }
+    out.push(format!("{} :", crate::ai::comments::summary_label(lang)));
+    let points = &text[i + head.len() - '•'.len_utf8()..];
+    out.extend(points.split('•').map(str::trim).filter(|p| !p.is_empty()).map(|p| format!("• {p}")));
+    out
+}
+
 /// Le livre d'une partie, avec les seuls diagrammes marqués `[#]`.
 pub fn from_game(g: &Game, lang: Lang) -> Book {
     from_game_with(g, lang, &super::diagrams::marked(g))
@@ -275,7 +291,7 @@ pub fn from_game_with(g: &Game, lang: Lang, diagrams: &std::collections::BTreeSe
         if !after.is_empty() || !alts.is_empty() || diag {
             flush(&mut items, &mut block);
             if !after.is_empty() {
-                items.push(Item::Comment(after));
+                items.extend(split_summary(&after, lang).into_iter().map(Item::Comment));
             }
             for &a in alts {
                 items.push(Item::Variation(var_line(n, a as usize)));
@@ -593,6 +609,13 @@ mod tests {
         assert_eq!(moves(&b.items), ["M:1.e4", "C:Le pion central", "D", "M:1...e5"]);
         let Item::Diagram { caption, .. } = &b.items[2] else { panic!() };
         assert_eq!(caption, "Après 1.e4");
+    }
+
+    #[test]
+    fn summary_is_split_into_title_and_bullets() {
+        let v = split_summary("Fin. Bilan : • Un • Deux", Lang::Fr);
+        assert_eq!(v, vec!["Fin.", "Bilan :", "• Un", "• Deux"]);
+        assert_eq!(split_summary("Rien", Lang::Fr), vec!["Rien"]);
     }
 
     #[test]

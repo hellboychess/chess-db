@@ -887,7 +887,7 @@ pub fn apply(game: &mut Game, review: &Review, theory_plies: usize, reply: &AiCo
 }
 
 /// Titre du bilan, dans la langue de l'interface.
-fn summary_label(lang: Lang) -> &'static str {
+pub(crate) fn summary_label(lang: Lang) -> &'static str {
     match lang {
         Lang::Fr => "Bilan",
         Lang::En => "Summary",

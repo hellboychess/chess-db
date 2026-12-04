@@ -26,14 +26,11 @@
     /** Écriture d'un demi-coup (« 23. Cc3 », « 23… Fe7 »). */
     moveLabel: (ply: number) => string;
     onply: (ply: number) => void;
-    onannotate?: () => void;
     onredo?: () => void;
     onstop?: () => void;
     onclose?: () => void;
-    /** Les annotations ont déjà été ajoutées à la partie. */
-    annotated?: boolean;
   };
-  let { view, progress, current, valid, moveLabel, onply, onannotate, onredo, onstop, onclose, annotated = false }: Props = $props();
+  let { view, progress, current, valid, moveLabel, onply, onredo, onstop, onclose }: Props = $props();
 
   let width = $state(0);
   const H = 82;
@@ -93,11 +90,6 @@
       </span>
       {#if stale}<span class="stale" title={t("review.chart.staleTitle")}>{t("review.chart.stale")}</span>{/if}
       <span class="push"></span>
-      {#if onannotate && !stale}
-        <button class="act" onclick={onannotate} disabled={annotated} title={t("review.chart.annotateTitle")}>
-          {annotated ? t("review.chart.annotated") : t("review.chart.annotate")}
-        </button>
-      {/if}
       <button class="act" onclick={onredo}>{t("review.chart.redo")}</button>
     {/if}
     {#if !running}

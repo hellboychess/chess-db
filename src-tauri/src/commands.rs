@@ -2723,6 +2723,41 @@ fn write_reviews(open: &OpenBase, batch: &mut Vec<Analysed>, engine: &str, setti
     Ok((rows.len() as u64, skipped))
 }
 
+/// Ajoute aux parties `ids` les annotations de leur analyse enregistrée (signe, commentaire, ligne du moteur
+/// en variante), sans refaire l'analyse. Une partie sans analyse lisible ou dont les coups ont changé est laissée.
+/// Renvoie le nombre de parties réécrites.
+fn annotate_stored(open: &OpenBase, ids: &[u64]) -> CmdResult<u64> {
+    let mut written = 0;
+    for chunk in ids.chunks(REVIEW_WRITE_BATCH) {
+        let _indexing = lock(&open.indexing);
+        let mut db = lock_db(open)?;
+        let mut annotations = Vec::with_capacity(chunk.len());
+        for &id in chunk {
+            let Some(stored) = db.analysis(id).map_err(|e| e.to_string())? else { continue };
+            let Some((fen, codes, raw)) = review::decode(&stored.data) else { continue };
+            let current = db.main_line(id).map_err(|e| e.to_string())?;
+            if current.0 != fen || current.1 != codes {
+                continue;
+            }
+            let line = MainLine::new(start_position(fen.as_deref())?, &codes)?;
+            let rv = review::review(&line, &raw);
+            let notes = review::notes(&rv, &raw);
+            let parsed = db.parsed_game(id).map_err(|e| e.to_string())?;
+            let new = review::annotate(parsed.moves.len(), &parsed.annotations, &notes)?;
+            if new != parsed.annotations {
+                annotations.push((id, new));
+            }
+        }
+        if !annotations.is_empty() {
+            db.replace_annotations(&annotations).map_err(|e| crate::msg!("backend.cmd.saveFailed", error = e.to_string()))?;
+            written += annotations.len() as u64;
+        }
+        drop(db);
+        forget_caches(open);
+    }
+    Ok(written)
+}
+
 /// Analyse les parties choisies d'une base (toute la base si `selection` est absent) avec
 /// `workers` moteurs en parallèle (un cœur chacun) ; chaque partie analysée est remplacée
 /// dans la base par sa version annotée, et son analyse enregistrée. Les parties déjà
@@ -2742,23 +2777,25 @@ pub async fn start_base_review(
 ) -> CmdResult<()> {
     let config = state.engines.get(&settings.engine).ok_or(crate::msg!("backend.engine.unknown"))?;
     let open = self::base(&state, &base)?;
-    let (ids, plies) = {
+    let (ids, plies, stored_ids) = {
         let open = Arc::clone(&open);
-        tauri::async_runtime::spawn_blocking(move || -> CmdResult<(Vec<u64>, u64)> {
+        tauri::async_runtime::spawn_blocking(move || -> CmdResult<(Vec<u64>, u64, Vec<u64>)> {
             let db = lock_db(&open)?;
             let ids = review_ids(&open, &db, selection.as_ref())?;
             let done = if redo { HashMap::new() } else { db.analysis_fingerprints().map_err(|e| e.to_string())? };
             let mut keep = Vec::with_capacity(ids.len());
+            let mut stored = Vec::new();
             let mut plies = 0;
             for id in ids {
                 let (fen, codes) = db.main_line(id).map_err(|e| e.to_string())?;
                 if done.get(&id).is_some_and(|&fp| fp == review::fingerprint(fen.as_deref(), &codes)) {
+                    stored.push(id);
                     continue;
                 }
                 plies += codes.len() as u64 + 1;
                 keep.push(id);
             }
-            Ok((keep, plies))
+            Ok((keep, plies, stored))
         })
         .await
         .map_err(|e| crate::msg!("backend.cmd.prepInterrupted", error = e.to_string()))??
@@ -2769,6 +2806,10 @@ pub async fn start_base_review(
     let settings = ReviewSettings { threads: 1, ..settings };
     std::thread::spawn(move || {
         let t0 = Instant::now();
+        // Parties déjà analysées (coups inchangés) : leurs annotations sont ajoutées à partir de l'analyse enregistrée.
+        if !stored_ids.is_empty() && annotate_stored(&open, &stored_ids).is_ok_and(|n| n > 0) {
+            let _ = app.emit(BASE_CHANGED_EVENT, base.clone());
+        }
         let total = ids.len() as u64;
         let queue = Arc::new(Mutex::new(std::collections::VecDeque::from(ids)));
         let plies_done = Arc::new(AtomicU64::new(0));
@@ -3117,7 +3158,7 @@ mod tests {
             },
         )
         .unwrap();
-        // Le PDF lui-même (WebView2) ne se teste qu'avec une application : l'épreuve T11 (phase-ends/current/logs/T11.c1.md).
+        // Le PDF lui-même (WebView2) ne se teste qu'avec une application.
         assert!(html_seen.borrow().contains("<html") && html_seen.borrow().contains("Trois parties"));
         assert_eq!(events.borrow().last(), Some(&(3, 3, false)));
         drop(base);

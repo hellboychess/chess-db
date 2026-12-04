@@ -308,8 +308,8 @@ fn styles_xml(lang: &str) -> String {
     let gh = |before: u32, after: u32| format!("<w:keepNext/>{}<w:jc w:val=\"left\"/>", spacing(before, after, 310));
     o.push_str(&style("GhG", "Game number", &gh(280, 0), &sans(SANS_BOOK)));
     o.push_str(&style("GhP", "Game player", &gh(0, 0), &format!("{}{bold}", sans(SANS))));
-    o.push_str(&style("GhS", "Game subtitle", &gh(0, 0), &sans(SANS_BOOK)));
-    o.push_str(&style("GhO", "Game opening", &gh(0, 200), &format!("{}<w:i/><w:iCs/>", sans(SANS_BOOK))));
+    o.push_str(&style("GhS", "Game subtitle", &gh(0, 0), &format!("{}<w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/>", sans(SANS_BOOK))));
+    o.push_str(&style("GhO", "Game opening", &gh(0, 200), &format!("{}<w:i/><w:iCs/><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/>", sans(SANS_BOOK))));
     o.push_str(&style("Header", "header", "<w:jc w:val=\"center\"/>", ""));
     o.push_str(&style("Footer", "footer", "<w:jc w:val=\"center\"/>", "<w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>"));
     o.push_str("</w:styles>");

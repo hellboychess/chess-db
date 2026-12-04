@@ -647,8 +647,6 @@
   let reviewDialogOpen = $state(false);
   /** Courbe et bilan affichés (le × de la courbe les masque). */
   let reviewShown = $state(true);
-  /** Les annotations de l'analyse ont été ajoutées à la partie affichée. */
-  let reviewAnnotated = $state(false);
   let reviewSettings: ReviewSettings | null = null;
   /** Niveau des commentaires de l'IA demandés avec l'analyse en cours, ou `null`. */
   let reviewAi: AiLevel | null = null;
@@ -713,7 +711,6 @@
     if (key === reviewKey) return;
     reviewKey = key;
     reviewView = null;
-    reviewAnnotated = false;
     if (reviewProgress && !reviewProgress.finished) void stopReview();
     reviewProgress = null;
     void loadReview();
@@ -745,7 +742,6 @@
     const moves = mainNodes.slice(1).map((n) => session.nodes[n].uci);
     reviewSettings = s;
     reviewShown = true;
-    reviewAnnotated = false;
     reviewProgress = { done: 0, total: moves.length + 1, elapsedMs: 0, finished: false };
     try {
       await startGameReview(base, currentId, game.fen ?? null, moves, s);
@@ -769,7 +765,11 @@
         say(ev.view?.saved ? t("game.say.reviewSaved") : t("game.say.reviewDone"));
         const level = reviewAi;
         reviewAi = null;
-        if (level && ev.view) void commentWithAi(ev.view.review, level);
+        const view = ev.view;
+        void (async () => {
+          if (view) await annotateFromReview(view);
+          if (level && view) await commentWithAi(view.review, level);
+        })();
         const s = reviewSettings;
         if (s && s.seconds === 0) rememberSpeed(engines.find((e) => e.id === s.engine), s.threads, ev.total, ev.elapsedMs, s.profile);
       }
@@ -786,7 +786,6 @@
   async function clearReview() {
     if (reviewing) await stopReview();
     reviewView = null;
-    reviewAnnotated = false;
     reviewProgress = null;
     try {
       await deleteGameReview(base || null, currentId);
@@ -803,17 +802,15 @@
     if (all || (!left.variations && !left.comments && !left.nags)) void clearReview();
   }
 
-  /** Ajoute à la partie les annotations de l'analyse ; à enregistrer ensuite (Ctrl+S). */
-  async function annotateFromReview() {
+  /** Ajoute à la partie les annotations de l'analyse qui vient de finir ; à enregistrer ensuite (Ctrl+S). */
+  async function annotateFromReview(view: ReviewView) {
     const game = session.game;
-    const view = reviewView;
-    if (!game || !view) return;
-    const notes = reviewNotes(view).filter((n) => n.ply <= reviewValid);
-    if (!notes.length) return say(t("game.say.noJudged"));
+    if (!game) return;
+    const notes = reviewNotes(view).filter((n) => n.ply <= matchingPlies(view, session.nodes, mainNodes));
+    if (!notes.length) return;
     try {
       const annotated = await annotateGame(game, notes);
       session.replaceNodes(annotated.nodes);
-      reviewAnnotated = true;
       say(t("game.say.annotated", { count: notes.length }));
     } catch (e) {
       showError(t("game.error.annotate"), e);
@@ -1484,11 +1481,9 @@
     valid={reviewValid}
     moveLabel={reviewMoveLabel}
     onply={(k) => session.go(mainNodes[Math.min(k, mainNodes.length - 1)])}
-    onannotate={() => void annotateFromReview()}
     onredo={openReviewDialog}
     onstop={() => void stopReview()}
     onclose={() => (reviewShown = false)}
-    annotated={reviewAnnotated}
   />
 {/snippet}
 

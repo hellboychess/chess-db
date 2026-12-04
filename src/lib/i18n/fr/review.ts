@@ -57,7 +57,7 @@ export const review = {
   "review.base.skipped": { one: "{count} déjà analysée (sautée)", other: "{count} déjà analysées (sautées)" },
   "review.base.redo": "Refaire aussi les parties déjà analysées",
   "review.base.annotateHint":
-    "Chaque partie analysée est remplacée dans la base par sa version annotée : signes ?!, ? et ??, commentaire « Erreur. Cc3 était meilleur. » et ligne du moteur en variante. Les annotations déjà présentes sont gardées.",
+    "Chaque partie analysée est remplacée dans la base par sa version annotée : signes ?!, ? et ??, commentaire « Erreur. Cc3 était meilleur. » et ligne du moteur en variante. Les annotations déjà présentes sont gardées. Les parties déjà analysées reçoivent aussi leurs annotations, sans nouvelle analyse.",
   "review.base.allDone": "Toutes ces parties sont déjà analysées.",
 
   // --- Courbe sous l'échiquier (ReviewChart) ---

@@ -58,7 +58,7 @@ export const review = {
   "review.base.skipped": { one: "{count} already analysed (skipped)", other: "{count} already analysed (skipped)" },
   "review.base.redo": "Also redo games already analysed",
   "review.base.annotateHint":
-    "Each analysed game is replaced in the database by its annotated version: ?!, ? and ?? signs, the comment “Mistake. Nc3 was best.” and the engine line as a variation. Annotations already present are kept.",
+    "Each analysed game is replaced in the database by its annotated version: ?!, ? and ?? signs, the comment “Mistake. Nc3 was best.” and the engine line as a variation. Annotations already present are kept. Games already analysed also receive their annotations, without a new analysis.",
   "review.base.allDone": "All these games are already analysed.",
 
   // --- Courbe sous l'échiquier (ReviewChart) ---

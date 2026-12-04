@@ -112,7 +112,7 @@
   import type { Arrow } from "$lib/components/board/Board.svelte";
   import { moveGlyph, type BoardGlyph } from "$lib/chess/glyphs";
   import { movesLabel, requestPositionSearch } from "$lib/positionSearch";
-  import { fmt, locale, t, tParts } from "$lib/i18n/index.svelte";
+  import { fmt, t, tParts } from "$lib/i18n/index.svelte";
   import { lineFrom } from "$lib/chess/tree";
 
   const defaults = { boardWidth: 760 };
@@ -595,11 +595,11 @@
   const setEngineLines = (n: number) => (settings.engineLines = Math.max(1, Math.min(MAX_ENGINE_LINES, n)));
 
   /**
-   * Clic droit sur une partie de la base de référence : sa suite, à partir de la position affichée, est copiée
-   * dans la partie courante, en commentaire (joueurs, lieu, résultat et coups, en lettres de la langue) ou
-   * en variante (non enregistrée tant que la partie ne l'est pas).
+   * Clic droit sur une partie de la base de référence : sa suite, à partir de la position affichée (celle où la
+   * partie est arrivée), est insérée dans la partie courante en variante ; l'en-tête de la partie citée (joueurs,
+   * résultat, tournoi, date) est le commentaire du dernier coup de cette variante.
    */
-  async function attachReference(id: number, as: "comment" | "variation") {
+  async function attachReference(id: number) {
     const cur = session.node;
     if (!refBase || !cur) return;
     try {
@@ -608,33 +608,24 @@
       const line = lineFrom(g.nodes, 0);
       const k = line.findIndex((n) => key(g.nodes[n].fen) === key(cur.fen));
       const next = k >= 0 ? line.slice(k + 1).map((n) => g.nodes[n]) : [];
-      if (as === "variation") {
-        if (!next.length) return say(t("game.say.refNoContinuation"));
-        const before = session.nodes.length;
-        session.insertLine(
-          next.map((n) => ({
-            uci: n.uci,
-            san: n.san,
-            from: n.uci.slice(0, 2),
-            to: n.uci.slice(2, 4),
-            promotion: (n.uci[4] as LegalMove["promotion"]) || undefined,
-            fen: n.fen,
-          })),
-        );
-        return say(session.nodes.length > before ? t("game.say.refVariation") : t("game.say.lineExists"));
-      }
-      const letters: Record<string, string> = locale() === "fr" ? { K: "R", Q: "D", R: "T", B: "F", N: "C" } : locale() === "tr" ? { K: "Ş", Q: "V", R: "K", B: "F", N: "A" } : {};
-      const local = (san: string) => san.replace(/[KQRBN]/g, (c) => letters[c] ?? c);
+      if (!next.length) return say(t("game.say.refNoContinuation"));
+      const before = session.nodes.length;
+      const last = session.insertLine(
+        next.map((n) => ({
+          uci: n.uci,
+          san: n.san,
+          from: n.uci.slice(0, 2),
+          to: n.uci.slice(2, 4),
+          promotion: (n.uci[4] as LegalMove["promotion"]) || undefined,
+          fen: n.fen,
+        })),
+      );
+      if (session.nodes.length === before) return say(t("game.say.lineExists"));
       const h = g.header;
-      const year = /^\d{4}/.test(h.date) ? h.date.slice(0, 4) : "";
-      const where = [h.event, year].filter((s) => s && s !== "?").join(" ");
-      const head = `${h.white} – ${h.black}${where ? `, ${where}` : ""} (${h.result})`;
-      const moves = next
-        .map((n, i) => (n.white ? `${n.number}.` : i === 0 ? `${n.number}...` : "") + local(n.san))
-        .join(" ");
-      const text = moves ? `${head} : ${moves}` : head;
-      session.setCommentAfter(session.current, [session.commentAfter(session.current), text].filter(Boolean).join(" "));
-      say(t("game.say.refComment"));
+      const known = (s: string) => !!s && s !== "?" && s !== "????.??.??";
+      const head = `${h.white} – ${h.black}, ${[h.result, h.event, h.date].filter(known).join(", ")}`;
+      session.setCommentAfter(last, [session.commentAfter(last), head].filter(Boolean).join(" "));
+      say(t("game.say.refVariation"));
     } catch (e) {
       showError(t("game.error.refAttach"), e);
     }
@@ -1562,7 +1553,7 @@
       {tree}
       message={treeMessage}
       onopen={(id) => refBase && openGameWindow({ base: refBase, id })}
-      onattach={(id, as) => void attachReference(id, as)}
+      onattach={(id) => void attachReference(id)}
       onmessage={say}
       onerror={showError}
     />

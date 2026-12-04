@@ -113,7 +113,6 @@ export const game = {
   // --- Confirmations brèves (barre d'état, 2,5 s) ---
   "game.say.saved": "Partie enregistrée",
   "game.say.savedNumbered": "Partie enregistrée (n° {n})",
-  "game.say.refComment": "Partie copiée en commentaire",
   "game.say.refVariation": "Suite de la partie copiée en variante",
   "game.say.refNoContinuation": "Cette partie n'a pas de suite depuis la position affichée",
   "game.error.refAttach": "Copie de la partie impossible",

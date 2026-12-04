@@ -28,8 +28,8 @@
     /** Message à la place du contenu (pas de base, index absent, erreur). */
     message?: string;
     onopen: (id: number) => void;
-    /** Copie la partie `id` dans la partie courante : en commentaire, ou en variante à partir de la position. */
-    onattach?: (id: number, as: "comment" | "variation") => void;
+    /** Insère la partie `id` dans la partie courante, en variante à partir de la position affichée. */
+    onattach?: (id: number) => void;
     /** Message bref pour la barre d'état (copie faite, export…). */
     onmessage?: (text: string) => void;
     /** Erreur à montrer dans une fenêtre (copie ou export impossible). */
@@ -181,8 +181,7 @@
     const all = total ?? 0;
     return [
       { label: t("engine.ref.openGame"), shortcut: t("engine.shortcut.enter"), run: () => g && onopen(g.id), disabled: !g },
-      { label: t("engine.ref.attachComment"), run: () => g && onattach?.(g.id, "comment"), disabled: !g || !onattach },
-      { label: t("engine.ref.attachVariation"), run: () => g && onattach?.(g.id, "variation"), disabled: !g || !onattach },
+      { label: t("engine.ref.attachVariation"), run: () => g && onattach?.(g.id), disabled: !g || !onattach },
       "separator",
       { label: t("engine.ref.copyGame"), run: () => void copy(i), disabled: !g },
       { label: t("engine.ref.copyGameTo"), run: () => copyTo(i), disabled: !g },

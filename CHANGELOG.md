@@ -15,6 +15,7 @@ conservés.
   niveau de **réflexion** choisi (Faible, Moyen, Élevé) et le coût estimé avant de lancer.
 - Aussi pour une **sélection de parties** ou une base : nombre de requêtes et coût estimés, confirmation,
   puis les parties commentées une à une. Les commentaires de l'IA s'ajoutent à ceux qui existent déjà.
+- Correction : avec une clé d'API Anthropic, les commentaires échouaient (« Invalid schema … code 400 »).
 
 **Analyse du moteur**
 - Les signes, commentaires et variantes du moteur sont ajoutés **automatiquement** à la partie : à la

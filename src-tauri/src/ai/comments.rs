@@ -528,13 +528,11 @@ pub fn schema() -> Value {
                             "description": format!("The comment, at most {MAX_TEXT_CHARS} characters; cited moves are numbered (e.g. 23.<move>, 23...<move>), with the piece letters the instructions give.")
                         },
                         "nag_move": {
-                            "type": ["integer", "null"],
-                            "enum": [1, 2, 3, 4, 5, 6, null],
+                            "anyOf": [{"type": "integer", "enum": [1, 2, 3, 4, 5, 6]}, {"type": "null"}],
                             "description": "Move symbol: 1 !, 2 ?, 3 !!, 4 ??, 5 !?, 6 ?!. null if none."
                         },
                         "nag_position": {
-                            "type": ["integer", "null"],
-                            "enum": [10, 13, 14, 15, 16, 17, 18, 19, null],
+                            "anyOf": [{"type": "integer", "enum": [10, 13, 14, 15, 16, 17, 18, 19]}, {"type": "null"}],
                             "description": "Position symbol after the move: 10 =, 13 unclear, 14 +=, 15 =+, 16 +/-, 17 -/+, 18 +-, 19 -+. null if none."
                         },
                         "variation": {
@@ -1323,7 +1321,8 @@ mod tests {
         assert_eq!(found, 2, "la racine et les commentaires");
         let text = s.to_string();
         assert!(text.contains(&MAX_COMMENTS.to_string()) && text.contains(&MAX_TEXT_CHARS.to_string()) && text.contains(&MAX_INTRO_CHARS.to_string()));
-        assert_eq!(s["properties"]["comments"]["items"]["properties"]["nag_move"]["enum"], json!([1, 2, 3, 4, 5, 6, null]));
+        // Pas de `"type": ["integer", "null"]` avec `enum` : l'API d'Anthropic le refuse (400).
+        assert_eq!(s["properties"]["comments"]["items"]["properties"]["nag_move"]["anyOf"], json!([{"type": "integer", "enum": [1, 2, 3, 4, 5, 6]}, {"type": "null"}]));
     }
 
     #[test]

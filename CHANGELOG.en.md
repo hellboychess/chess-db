@@ -14,6 +14,7 @@ installer: your databases and settings are kept.
   **AI reasoning** level (Low, Medium, High) and the estimated cost shown before starting.
 - Also for a **selection of games** or a database: estimated number of requests and cost, confirmation,
   then the games are commented one by one. The AI's comments are added to the ones already there.
+- Fix: with an Anthropic API key, comments failed ("Invalid schema … code 400").
 
 **Engine analysis**
 - The engine's signs, comments and variations are added to the game **automatically**: when the analysis

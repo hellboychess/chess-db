@@ -375,6 +375,15 @@ fn anthropic(p: &ProviderConfig, key: Option<&str>, model: &str, system: &str, u
         (level, ignored) = (None, true);
         (status, text) = post(&agent, &url, &headers, &body, key)?;
     }
+    // Schéma refusé (modèle sans sortie structurée, schéma non pris en charge) : il passe dans la consigne.
+    if refuses_output_format(status, &text) {
+        body["output_config"].as_object_mut().map(|o| o.remove("format"));
+        if body["output_config"].as_object().is_some_and(|o| o.is_empty()) {
+            body.as_object_mut().map(|o| o.remove("output_config"));
+        }
+        body["system"] = json!(format!("{system}\n\n{}", schema_instruction(crate::i18n::ui(), &strict_schema(schema))));
+        (status, text) = post(&agent, &url, &headers, &body, key)?;
+    }
     if !(200..300).contains(&status) {
         return Err(status_error(status, &text, key, false));
     }
@@ -402,6 +411,11 @@ enum Format {
 fn refuses_format(status: u16, body: &str) -> bool {
     let b = body.to_lowercase();
     status == 400 && (b.contains("response_format") || b.contains("json_schema"))
+}
+
+/// Le 400 d'Anthropic qui refuse la sortie structurée (`output_config.format`).
+fn refuses_output_format(status: u16, body: &str) -> bool {
+    status == 400 && body.to_lowercase().contains("output_config.format")
 }
 
 /// Consigne donnée quand le schéma n'est pas transmis au fournisseur, dans la langue `lang`
@@ -870,5 +884,12 @@ mod tests {
         let ids: Vec<&str> = m.iter().map(|x| x.id.as_str()).collect();
         assert_eq!(ids, ["default", "sonnet", "opus", "haiku"]);
         assert!(m.iter().all(|x| x.price_source == PriceSource::Subscription));
+    }
+
+    #[test]
+    fn schema_refused_by_anthropic_is_recognised() {
+        let body = r#"{"type":"error","error":{"type":"invalid_request_error","message":"output_config.format.schema: Invalid schema: Enum value 1 does not match declared type '['integer', 'null']'"}}"#;
+        assert!(refuses_output_format(400, body));
+        assert!(!refuses_output_format(401, body) && !refuses_output_format(400, "max_tokens: too large"));
     }
 }

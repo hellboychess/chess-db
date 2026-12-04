@@ -143,7 +143,7 @@ fn css(figurinecb: Option<&[u8]>, figurinecb_bold: Option<&[u8]>) -> String {
          .cols.pg{break-before:page}\n\
          .cols>.gh:first-child{margin-top:0}\n\
          .gh p{margin:0}\n\
-         .gh .s,.gh .o{font-size:10pt;line-height:14pt}\n\
+         .gh .s,.gh .o{font-size:9pt;line-height:12pt;overflow-wrap:anywhere}\n\
          .gh .o{font-style:italic}\n",
     );
     o

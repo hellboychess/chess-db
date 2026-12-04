@@ -26,7 +26,7 @@ conservés.
 
 **Imprimer**
 - Nouvelle mise en page : coups et en-têtes en Franklin Print, noms complets des joueurs avec leur Elo,
-  ligne de l'ouverture en italique ; lieu et ouverture en 10 pt.
+  ligne de l'ouverture en italique ; lieu et ouverture en 9 pt.
 - **Paramètres › Impression** : **Mise en page des parties** (à la suite, ou une partie par page) et
   **Police des figurines et des signes** (automatique, Unicode, ou une police FigurineCB installée).
 - Le bilan de l'IA s'imprime en liste à puces, chaque point sur sa ligne.

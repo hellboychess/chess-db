@@ -25,7 +25,7 @@ installer: your databases and settings are kept.
 
 **Printing**
 - New layout: moves and headers in Franklin Print, players' full names with their Elo, opening line in
-  italics; site and opening in 10 pt.
+  italics; site and opening in 9 pt.
 - **Settings › Printing**: **Layout of the games** (one after another, or one game per page) and **Font of
   figurines and signs** (automatic, Unicode, or an installed FigurineCB font).
 - The AI summary is printed as a bulleted list, each point on its own line.

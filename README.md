@@ -14,9 +14,8 @@ language) and can be changed in Settings.
 
 To update, close Chess DB and run the new installer: your databases and settings are kept.
 
-What's new and the feature list are written in French ([CHANGELOG.md](CHANGELOG.md),
-[FONCTIONNALITES.md](FONCTIONNALITES.md)) and Turkish ([CHANGELOG.tr.md](CHANGELOG.tr.md),
-[FONCTIONNALITES.tr.md](FONCTIONNALITES.tr.md)).
+What's new: [CHANGELOG.en.md](CHANGELOG.en.md) · Features: [FONCTIONNALITES.en.md](FONCTIONNALITES.en.md)
+(also in French and Turkish).
 
 ## Running from source
 

@@ -1,9 +1,42 @@
 # Chess DB : nouveautés
 
+*[English](CHANGELOG.en.md) · Français · [Türkçe](CHANGELOG.tr.md)*
+
 Programme de base de parties d'échecs pour Windows, entre ChessBase et lichess.
 Les nouveautés les plus récentes sont en haut. Pour mettre à jour, fermez Chess DB
 puis lancez le nouveau programme d'installation : vos bases et vos réglages sont
 conservés.
+
+## 4 décembre 2026
+
+**Commentaires de l'IA**
+- Dans la fenêtre d'analyse, case **Ajouter les commentaires de l'IA** : après l'analyse du moteur, l'IA
+  active commente la partie (introduction, commentaires des coups, bilan en quelques points), avec le
+  niveau de **réflexion** choisi (Faible, Moyen, Élevé) et le coût estimé avant de lancer.
+- Aussi pour une **sélection de parties** ou une base : nombre de requêtes et coût estimés, confirmation,
+  puis les parties commentées une à une. Les commentaires de l'IA s'ajoutent à ceux qui existent déjà.
+
+**Analyse du moteur**
+- Les signes, commentaires et variantes du moteur sont ajoutés **automatiquement** à la partie : à la
+  fin de l'analyse dans la fenêtre Partie (le bouton « Ajouter les annotations » disparaît), et pour
+  chaque partie d'une sélection, y compris celles qui avaient déjà été analysées.
+
+**Imprimer**
+- Nouvelle mise en page : coups et en-têtes en Franklin Print, noms complets des joueurs avec leur Elo,
+  ligne de l'ouverture en italique ; lieu et ouverture en 10 pt.
+- **Paramètres › Impression** : **Mise en page des parties** (à la suite, ou une partie par page) et
+  **Police des figurines et des signes** (automatique, Unicode, ou une police FigurineCB installée).
+- Le bilan de l'IA s'imprime en liste à puces, chaque point sur sa ligne.
+
+**Partie et notation**
+- Les coups cités dans les commentaires (`Cc5+`, `5...Fe7`) s'affichent en figurines.
+- Zone **Référence** : **Copier la partie en variante dans la partie courante**, terminée par l'en-tête
+  de la partie citée.
+
+**Accueil**
+- **Ouvrir un fichier PGN…** : une base à son nom est créée et ouverte. Dans les Paramètres, **Associer
+  les .pgn à Chess DB** pour les ouvrir d'un double-clic.
+- Bouton **Nouvelle partie** pour jouer depuis la position initiale.
 
 ## 3 décembre 2026
 

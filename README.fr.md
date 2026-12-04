@@ -13,6 +13,7 @@ si Windows SmartScreen affiche « Windows a protégé votre ordinateur », cliqu
 Windows (français, anglais ou turc ; anglais pour les autres langues) et se change dans les Paramètres.
 
 Nouveautés : [CHANGELOG.md](CHANGELOG.md) · Fonctionnalités : [FONCTIONNALITES.md](FONCTIONNALITES.md)
+(aussi en anglais et en turc).
 
 ## Lancer
 

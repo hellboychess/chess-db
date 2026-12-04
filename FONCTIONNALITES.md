@@ -1,5 +1,7 @@
 # Chess DB : fonctionnalités
 
+*[English](FONCTIONNALITES.en.md) · Français · [Türkçe](FONCTIONNALITES.tr.md)*
+
 Chess DB est un programme de bases de parties d'échecs pour Windows. Il range des
 millions de parties, les cherche en un instant et aide à les étudier avec un moteur.
 Il s'inspire de ChessBase pour la gestion des bases et de lichess pour l'affichage et
@@ -31,6 +33,9 @@ raccourcis clavier de la fenêtre.
   marquée d'une étoile.
 - **Copie de sauvegarde** d'une base et **restauration**.
 - Filtre de la liste des bases (Ctrl+F).
+- **Ouvrir un fichier PGN…** directement : une base à son nom est créée et ouverte. Dans les
+  Paramètres, **Associer les .pgn à Chess DB** pour les ouvrir d'un double-clic.
+- Bouton **Nouvelle partie** pour jouer depuis la position initiale.
 
 ## Faire entrer des parties
 
@@ -127,6 +132,7 @@ raccourcis clavier de la fenêtre.
 - Menu contextuel façon ChessBase : signes, commentaire, promouvoir ou supprimer une
   variante, supprimer la suite, tout effacer.
 - Variantes repliables (triangle au début de chaque variante).
+- Les coups cités dans les commentaires (`Cc5+`, `5...Fe7`) s'affichent en figurines.
 - **Barre des signes d'annotation** pour annoter en un clic.
 - Navigation au clavier : flèches, Début, Fin, variante voisine (Maj+↑ / Maj+↓) ;
   menu des variantes en avançant.
@@ -145,6 +151,8 @@ raccourcis clavier de la fenêtre.
   ferme.
 - **Arbre des ouvertures** : coups joués dans la position, nombre de parties, score,
   Elo moyen, joueurs notables.
+- Zone **Référence** : **Copier la partie en variante dans la partie courante** ; la variante se termine
+  par l'en-tête de la partie citée.
 - Nom de l'**ouverture** (classification lichess) en tête de la notation.
 
 ## Imprimer en PDF ou en Word
@@ -159,8 +167,12 @@ raccourcis clavier de la fenêtre.
   (**Documents PDF** ou **Documents Word**, .docx). Le fichier Word est modifiable ; la police EB Garamond
   y est incorporée, il a donc le même aspect sur tout ordinateur. Le PDF est produit par le moteur
   d'affichage de Windows (WebView2), sans boîte d'impression.
-- **Mise en page de livre** : A4, texte en deux colonnes, police EB Garamond, figurines dans la
-  notation et les commentaires, même mise en page en PDF et en Word.
+- **Mise en page de livre** : A4, texte en deux colonnes, commentaires en EB Garamond, coups et en-têtes
+  en Franklin Print, figurines dans la notation et les commentaires, même mise en page en PDF et en
+  Word. En-tête de chaque partie : noms complets des joueurs avec leur Elo, puis tournoi, lieu et date,
+  et le nom de l'ouverture en italique.
+- **Mise en page des parties** (Paramètres › Impression) : à la suite, ou une partie par page.
+- Le bilan de l'IA s'imprime en liste à puces, chaque point sur sa ligne.
 - **Diagrammes** : seulement après les coups que vous avez marqués (voir ci-dessous). Le programme n'en
   ajoute aucun, même pour une partie analysée par le moteur.
 - **Marqueur « Diagramme »** : pour imposer un diagramme après un coup de la ligne principale, bouton
@@ -170,8 +182,9 @@ raccourcis clavier de la fenêtre.
 - **Taille des diagrammes** : **Paramètres › Impression › Taille des diagrammes** : ajustée à la
   colonne (par défaut), un pourcentage de la colonne, ou une largeur fixe en cm ou en px. Une largeur
   fixe plus grande que la colonne est ramenée à la largeur de la colonne (8,05 cm).
-- **Figurines** : la police **FigurineCB** est utilisée si elle est installée sur l'ordinateur et si sa
-  licence permet de l'incorporer dans le PDF ; sinon, la police fournie avec le programme.
+- **Figurines** : **Paramètres › Impression › Police des figurines et des signes** : automatique (la
+  police **FigurineCB** si elle est installée et si sa licence permet de l'incorporer, sinon la police
+  fournie avec le programme), Unicode, ou une police FigurineCB installée au choix.
 
 ## Moteurs et analyse
 
@@ -184,8 +197,11 @@ raccourcis clavier de la fenêtre.
   l'échiquier, imprécisions, erreurs et gaffes de chaque joueur, précision ; le
   meilleur coup est ajouté en variante avec un commentaire. L'analyse est
   enregistrée dans la base et réaffichée sans relancer le moteur.
+- Les signes, commentaires et lignes du moteur sont **ajoutés automatiquement** à la partie à la fin
+  de l'analyse (à enregistrer ensuite, Ctrl+S).
 - Analyse d'une **sélection** ou d'une **base entière**, avec la durée estimée avant de
-  lancer.
+  lancer ; chaque partie est annotée et enregistrée dans la base, y compris les parties déjà
+  analysées.
 - **Mémoire (Hash)** d'un moteur plafonnée à la moitié de la mémoire vive de l'ordinateur : une valeur
   trop grande est ramenée à ce plafond au lancement (la fenêtre des moteurs le signale), au lieu de
   empêcher le moteur de démarrer.
@@ -218,6 +234,18 @@ raccourcis clavier de la fenêtre.
 - **Tester** : pose une question courte au modèle choisi et affiche sa réponse, le modèle réel et la
   durée, ou la cause de l'échec (clé refusée, adresse injoignable, délai de 60 s dépassé).
 
+**Commentaires de l'IA**
+- Dans la fenêtre d'analyse, case **Ajouter les commentaires de l'IA** : après l'analyse du moteur, l'IA
+  active commente la partie : introduction, commentaires des coups, et un bilan en quelques points à la
+  fin.
+- **Réflexion de l'IA** : Faible, Moyen ou Élevé (sans effet si le modèle ne la règle pas).
+- Le nombre de jetons et le coût sont estimés avant de lancer (pas de coût au jeton avec l'abonnement
+  Claude Code).
+- Pour une **sélection** ou une base : nombre de requêtes et coût estimés, confirmation, puis les parties
+  commentées une à une (barre d'état). Les parties déjà commentées par une IA sont sautées, sauf si on
+  coche **Commenter aussi les parties déjà commentées par une IA**.
+- Les commentaires de l'IA s'ajoutent à ceux qui existent déjà : rien n'est retiré de la partie.
+
 **Claude (abonnement)**
 - Utilise le Claude Code que vous avez installé, dans lequel vous êtes connecté : il faut donc
   l'installer et vous y connecter d'abord. **Vérifier** indique s'il est trouvé, sa version et si
@@ -235,4 +263,6 @@ vitesse des pièces, signes sur l'échiquier, flèche du meilleur coup, clic dro
 (reprendre le coup ou dessiner), Heumas (profondeur, analyse assistée), promotion
 automatique en dame, notation en
 colonnes ou en ligne et sa police, sons et volume, liste compacte ou aérée, base de
-référence, index des positions automatique, évaluations dans l'export PGN, taille des diagrammes à l'impression.
+référence, index des positions automatique, association des fichiers .pgn, évaluations dans l'export
+PGN ; à l'impression : taille des diagrammes, mise en page des parties, police des figurines et des
+signes ; fournisseurs d'intelligence artificielle.
